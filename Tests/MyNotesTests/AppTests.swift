@@ -1,0 +1,274 @@
+import XCTest
+import AppKit
+@testable import MyNotes
+@testable import MyNotesCore
+
+@MainActor
+private func makeTextView(_ controller: EditorController) -> NoteTextView {
+    let storage = NSTextStorage(), layout = NSLayoutManager()
+    storage.addLayoutManager(layout)
+    let container = NSTextContainer(size: NSSize(width: 500, height: CGFloat.greatestFiniteMagnitude))
+    layout.addTextContainer(container)
+    let tv = NoteTextView(frame: NSRect(x: 0, y: 0, width: 500, height: 400), textContainer: container)
+    tv.controller = controller; tv.delegate = controller; tv.isRichText = true; tv.allowsUndo = true
+    controller.adopt(tv)
+    return tv
+}
+
+@MainActor
+final class RichTextTests: XCTestCase {
+    let standard = TextStandard(face: "", size: 15)
+    let sample = Doc(paras: [
+        Para(runs: [Run("Plain, "), Run("bold", bold: true), Run(" and "), Run("both", bold: true, italic: true), Run(" then "), Run("under", underline: true)]),
+        Para(kind: .bullet, runs: [Run("a bullet")]),
+        Para(kind: .bullet, indent: 1, runs: [Run("sub with "), Run("Georgia", face: "Georgia", size: 18)]),
+        Para(kind: .check(false), runs: [Run("to do")]),
+        Para(kind: .check(true), indent: 2, runs: [Run("done", italic: true)]),
+        Para(indent: 3, runs: [Run("tabbed over")]),
+        Para(),
+        Para(runs: [Run("See "), Run("the dashboard", link: "https://example.com/a?x=1"), Run(" and "), Run("diagram.png", link: Doc.attachmentLink("my diagram.png"))]),
+        Para(kind: .bullet),
+        Para(runs: [Run("last", face: "Menlo")]),
+    ])
+
+    func testWhatTheEditorShowsReadsBackAsTheSameText() {
+        let a = RichText.attributed(sample, standard: standard)
+        XCTAssertEqual(RichText.doc(from: a, standard: standard), sample.tidied)
+        // and with another standard typeface and size, nothing is recorded as "chosen" that wasn't
+        let other = TextStandard(face: "Georgia", size: 13)
+        let plain = Doc(paras: [Para(runs: [Run("just text "), Run("bold", bold: true)])])
+        XCTAssertEqual(RichText.doc(from: RichText.attributed(plain, standard: other), standard: other), plain)
+        XCTAssertEqual(RichText.doc(from: NSAttributedString(string: ""), standard: standard), Doc(paras: [Para()]))
+        XCTAssertEqual(RichText.doc(from: RichText.attributed(Doc(paras: [Para(runs: [Run("a")]), Para()]), standard: standard), standard: standard).paras.count, 2)
+    }
+
+    func testAPictureShownInTheNoteIsStillItsFilesLink() {
+        let image = NSImage(size: NSSize(width: 800, height: 400))
+        let doc = Doc(paras: [Para(runs: [Run("see "), Run("my words", link: Doc.attachmentLink("pic.png")), Run(" ok")])])
+        let a = RichText.attributed(doc, standard: standard, pictureWidth: 200, pictures: { $0 == "pic.png" ? image : nil })
+        XCTAssertTrue(a.string.contains("\u{FFFC}"))
+        let att = a.attribute(.attachment, at: 4, effectiveRange: nil) as? NSTextAttachment
+        XCTAssertEqual(att?.bounds.size, NSSize(width: 200, height: 100))
+        XCTAssertEqual(RichText.doc(from: a, standard: standard), doc, "the link's own words come back when pictures are links again")
+        XCTAssertEqual(RichText.fileName(RichText.fileURL("my diagram (1).png")), "my diagram (1).png")
+        XCTAssertNil(RichText.fileName(URL(string: "https://example.com/x.png")))
+    }
+
+    func testListsContinueNestAndEnd() {
+        let c = EditorController(); let tv = makeTextView(c)
+        c.load(Doc(paras: [Para(runs: [Run("one")])]))
+        tv.setSelectedRange(NSRange(location: 3, length: 0))
+        c.toggleChecklist()
+        XCTAssertEqual(c.currentDoc().paras, [Para(kind: .check(false), runs: [Run("one")])])
+        tv.insertNewline(nil); tv.insertText("two", replacementRange: tv.selectedRange())
+        tv.insertTab(nil)
+        XCTAssertEqual(c.currentDoc().paras, [Para(kind: .check(false), runs: [Run("one")]), Para(kind: .check(false), indent: 1, runs: [Run("two")])])
+        // Return on an empty item steps out a level, then ends the list
+        tv.insertNewline(nil)
+        XCTAssertEqual(c.currentDoc().paras.last, Para(kind: .check(false), indent: 1))
+        tv.insertNewline(nil)
+        XCTAssertEqual(c.currentDoc().paras.last, Para(kind: .check(false), indent: 0))
+        tv.insertNewline(nil)
+        XCTAssertEqual(c.currentDoc().paras.last, Para())
+        tv.insertText("plain", replacementRange: tv.selectedRange())
+        XCTAssertEqual(c.currentDoc().paras.last, Para(runs: [Run("plain")]), "typing after a list is not part of a marker")
+        // tick the first box, turn the second into a bullet, then back to plain with backspace at its start
+        tv.setParagraph(tv.paragraph(at: 0), kind: .check(true), indent: 0)
+        XCTAssertEqual(c.currentDoc().paras[0].kind, .check(true))
+        let second = tv.paragraph(at: (tv.string as NSString).range(of: "two").location)
+        tv.setSelectedRange(NSRange(location: second.location + 2, length: 0))
+        c.toggleBullets()
+        XCTAssertEqual(c.currentDoc().paras[1], Para(kind: .bullet, indent: 1, runs: [Run("two")]))
+        tv.setSelectedRange(NSRange(location: tv.paragraph(at: second.location).location + 2, length: 0))
+        tv.deleteBackward(nil)
+        XCTAssertEqual(c.currentDoc().paras[1], Para(indent: 1, runs: [Run("two")]))
+        tv.setSelectedRange(NSRange(location: tv.paragraph(at: second.location).location, length: 0))
+        tv.deleteBackward(nil)
+        XCTAssertEqual(c.currentDoc().paras[1], Para(runs: [Run("two")]))
+        XCTAssertTrue(c.dirty)
+    }
+
+    func testStylesApplyToTheSelectionAndToWhatIsTypedNext() {
+        let c = EditorController(); let tv = makeTextView(c)
+        c.load(Doc(paras: [Para(runs: [Run("hello world")])]))
+        tv.setSelectedRange(NSRange(location: 0, length: 5))
+        c.toggleBold(); c.toggleUnderline(); c.setFace("Georgia"); c.setSize(20)
+        XCTAssertEqual(c.currentDoc().paras[0].runs, [Run("hello", bold: true, underline: true, face: "Georgia", size: 20), Run(" world")])
+        XCTAssertTrue(c.state.bold && c.state.underline); XCTAssertEqual(c.state.face, "Georgia")
+        c.toggleBold(); c.setFace("")
+        XCTAssertEqual(c.currentDoc().paras[0].runs, [Run("hello", underline: true, size: 20), Run(" world")])
+        tv.setSelectedRange(NSRange(location: 11, length: 0))
+        c.toggleItalic()
+        tv.insertText("!", replacementRange: tv.selectedRange())
+        XCTAssertEqual(c.currentDoc().paras[0].runs.last, Run("!", italic: true))
+        // a link, then the words after it are not part of it
+        c.insertLink(name: "site", target: "https://example.com")
+        tv.insertText(" after", replacementRange: tv.selectedRange())
+        let runs = c.currentDoc().paras[0].runs
+        XCTAssertEqual(runs[runs.count - 2].link, "https://example.com"); XCTAssertNil(runs.last?.link)
+        // files in, then one out
+        c.insertFiles(["a.pdf", "b.png"])
+        XCTAssertEqual(c.currentDoc().attachmentNames, ["a.pdf", "b.png"])
+        XCTAssertTrue(c.removeLinks(toFile: "A.PDF"))
+        XCTAssertEqual(c.currentDoc().attachmentNames, ["b.png"])
+    }
+
+    func testANewTextViewTakesOverWhatTheOldOneShowed() {
+        let c = EditorController()
+        var first: NoteTextView? = makeTextView(c)
+        c.load(sample)
+        first?.insertText("X", replacementRange: NSRange(location: 0, length: 0))
+        let edited = c.currentDoc()
+        let second = makeTextView(c)
+        XCTAssertEqual(c.currentDoc(), edited); XCTAssertTrue(c.dirty)
+        XCTAssertTrue(c.textView === second)
+        first = nil
+        // and with no view at all, what was loaded is still there for the next one
+        let d = EditorController(); d.load(sample)
+        XCTAssertEqual(d.currentDoc(), sample)
+        _ = makeTextView(d)
+        XCTAssertEqual(d.currentDoc(), sample.tidied)
+    }
+}
+
+@MainActor
+final class AppModelTests: XCTestCase {
+    private var base: URL!
+
+    private func makeModel() throws -> (AppModel, NoteTextView) {
+        base = FileManager.default.temporaryDirectory.appendingPathComponent("mynotes-app-\(UUID().uuidString)")
+        let home = base.appendingPathComponent("Home")
+        var s = AppSettings(); s.notesFolder = base.appendingPathComponent("Notes").path
+        try SettingsStore(home: home).save(s)
+        let model = AppModel(home: home)
+        let trash = base.appendingPathComponent("Trash")
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        model.store.trash = { try FileManager.default.moveItem(at: $0, to: trash.appendingPathComponent(UUID().uuidString + "-" + $0.lastPathComponent)) }
+        model.confirm = { _, _, _ in true }
+        return (model, makeTextView(model.editor))
+    }
+
+    override func tearDown() async throws { if let base { try? FileManager.default.removeItem(at: base) } }
+
+    func testWritingANoteSavesItAsAReadableFile() throws {
+        let (m, tv) = try makeModel()
+        XCTAssertEqual(m.library.tabs.map(\.title), ["Notes"], "a new notes folder starts with one tab")
+        let tab = try XCTUnwrap(m.currentTab)
+        m.createDirectory("project 1", in: tab.id)
+        let dir = try XCTUnwrap(m.library.tabs[0].children.first)
+        m.createNote("How I deploy", in: dir.id)
+        let id = try XCTUnwrap(m.openNoteID)
+        XCTAssertTrue(m.expanded.contains(dir.id)); XCTAssertEqual(m.selected, id)
+        tv.insertText("Back up first", replacementRange: tv.selectedRange())
+        m.editor.toggleChecklist()
+        m.saveNow()
+        let file = base.appendingPathComponent("Notes/Notes_tab/project_1/How_I_deploy_note/note.yaml")
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(text.contains("title: \"How I deploy\"\n")); XCTAssertTrue(text.contains("body: |2-\n  - [ ] Back up first\n"), text)
+        XCTAssertEqual(m.library.node(id)?.text, "Back up first")
+        XCTAssertEqual(m.hits.count, 0)
+        m.query = "back up"
+        XCTAssertEqual(m.hits.map(\.title), ["How I deploy"])
+        m.query = ""
+
+        // renamed while open: the folder follows and typing still saves to it
+        m.rename(id, to: "Deploying")
+        tv.insertText(" always", replacementRange: NSRange(location: tv.string.count, length: 0))
+        m.saveNow()
+        let moved = base.appendingPathComponent("Notes/Notes_tab/project_1/Deploying_note/note.yaml")
+        XCTAssertTrue(try String(contentsOf: moved, encoding: .utf8).contains("- [ ] Back up first always"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertEqual(m.openNote?.title, "Deploying")
+
+        // tags and the picture switch
+        m.setTags(id, ["ops", "#deploy"])
+        XCTAssertEqual(m.openNote?.tags, ["ops", "deploy"])
+        m.setShowPictures(false)
+        XCTAssertTrue(try String(contentsOf: moved, encoding: .utf8).contains("pictures: \"links\""))
+        XCTAssertNil(m.problem)
+    }
+
+    func testAttachedFilesAndDeletingThem() throws {
+        let (m, _) = try makeModel()
+        m.createNote("n", in: try XCTUnwrap(m.currentTab).id)
+        let id = try XCTUnwrap(m.openNoteID)
+        let src = base.appendingPathComponent("my doc.txt"); try "hello".write(to: src, atomically: true, encoding: .utf8)
+        m.attach([src, base])
+        XCTAssertEqual(m.notice, "Folders can't be attached, only files.")
+        m.attachPicture(Data([1, 2, 3]), ext: "png")
+        m.saveNow()
+        let note = try XCTUnwrap(m.library.node(id))
+        XCTAssertEqual(m.store.attachments(of: note.url).count, 2)
+        XCTAssertEqual(m.editor.currentDoc().attachmentNames.count, 2)
+        XCTAssertTrue(m.deleteAttachment("my_doc.txt", note: id))
+        XCTAssertEqual(m.store.attachments(of: note.url).count, 1)
+        XCTAssertEqual(m.editor.currentDoc().attachmentNames.count, 1)
+        // the link taken out by hand: the file goes when the note is left, not before
+        m.editor.removeLinks(toFile: m.store.attachments(of: note.url)[0])
+        m.saveNow()
+        XCTAssertEqual(m.store.attachments(of: note.url).count, 1)
+        m.closeNote()
+        XCTAssertEqual(m.store.attachments(of: note.url).count, 0)
+        // a note that is not open
+        let name = try m.store.attach(src, to: note.url)
+        try m.store.saveNote(note.url, body: "see [x](\(Doc.attachmentLink(name))) there", showPictures: false, pictureWidth: 320, keepVersions: 0)
+        XCTAssertTrue(m.deleteAttachment(name, note: id))
+        XCTAssertEqual(try m.store.readNote(note.url).body, "see  there")
+    }
+
+    func testDeletingIsGuardedAndMovingWorksAcrossTabs() throws {
+        let (m, _) = try makeModel()
+        let tab = try XCTUnwrap(m.currentTab)
+        m.createTab("Other")
+        let other = try XCTUnwrap(m.currentTab); XCTAssertEqual(other.title, "Other")
+        m.selectTab(tab.id)
+        m.createDirectory("d", in: tab.id)
+        let d = try XCTUnwrap(m.library.tabs[0].children.first)
+        m.createNote("inside", in: d.id)
+        let note = try XCTUnwrap(m.openNoteID)
+        m.delete(d.id)
+        XCTAssertEqual(m.problem, "The directory “d” still holds 1 note. Move or delete what is in it first.")
+        m.problem = nil
+        XCTAssertNotNil(m.library.node(d.id))
+        // to the other tab: at its top level; the open note stays open
+        m.move(d.id, into: other.id)
+        XCTAssertEqual(m.library.trail(to: note).map(\.title), ["Other", "d", "inside"])
+        XCTAssertEqual(m.openNoteID, note)
+        m.drop(note, on: other.id)
+        XCTAssertEqual(m.library.trail(to: note).map(\.title), ["Other", "inside"])
+        m.createNote("second", in: other.id)
+        let second = try XCTUnwrap(m.openNoteID)
+        m.drop(second, on: note)
+        XCTAssertEqual(m.library.tabs[1].children.map(\.title), ["d", "second", "inside"], "dropped on a note = placed before it")
+        // the switch in Settings
+        m.move(note, into: d.id)
+        m.settings.allowDeletingWithData = true
+        m.open(note)
+        m.delete(other.id)
+        XCTAssertNil(m.problem)
+        XCTAssertEqual(m.library.tabs.map(\.title), ["Notes"])
+        XCTAssertNil(m.openNoteID, "the open note went with its tab")
+        XCTAssertEqual(SettingsStore(home: m.home).load().allowDeletingWithData, true)
+    }
+
+    func testVersionsAndReveal() throws {
+        let (m, tv) = try makeModel()
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        m.store.now = { clock }
+        m.createNote("n", in: try XCTUnwrap(m.currentTab).id)
+        let id = try XCTUnwrap(m.openNoteID)
+        tv.insertText("first", replacementRange: tv.selectedRange()); m.saveNow()
+        clock += 3600
+        tv.insertText(" second", replacementRange: tv.selectedRange()); m.saveNow()
+        XCTAssertEqual(m.versions.map { m.versionText($0).plainText }, ["first"])
+        m.restore(m.versions[0])
+        XCTAssertEqual(m.editor.currentDoc().plainText, "first")
+        XCTAssertEqual(m.versions.map { m.versionText($0).plainText }, ["first second", "first"])
+        m.closeNote(); m.selected = nil
+        m.reveal(id)
+        XCTAssertEqual(m.openNoteID, id)
+        // a second model on the same folder opens where the first left off
+        let again = AppModel(home: m.home)
+        XCTAssertEqual(again.openNoteID, id)
+    }
+}

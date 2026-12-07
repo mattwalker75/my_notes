@@ -1,0 +1,68 @@
+// Appearance: the look (light / dark / follow the Mac), the accent colour, and the colours of the tabs.
+import SwiftUI
+import MyNotesCore
+
+enum Accent: String, CaseIterable, Identifiable {
+    case yellow, blue, purple, pink, red, orange, green, teal, graphite
+    var id: String { rawValue }
+    var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    var rgb: (Double, Double, Double) {
+        switch self {
+        case .yellow: return (0.80, 0.58, 0.04)
+        case .blue: return (0.04, 0.37, 0.84)
+        case .purple: return (0.56, 0.27, 0.68)
+        case .pink: return (0.91, 0.26, 0.52)
+        case .red: return (0.86, 0.22, 0.22)
+        case .orange: return (0.93, 0.53, 0.12)
+        case .green: return (0.16, 0.60, 0.33)
+        case .teal: return (0.10, 0.56, 0.62)
+        case .graphite: return (0.45, 0.45, 0.48)
+        }
+    }
+    /// As chosen in the light look; a brighter twin in the dark look (a deep colour sinks into a dark ground).
+    var nsColor: NSColor {
+        let (r, g, b) = rgb
+        let base = NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+        return NSColor(name: nil) { appearance in
+            guard appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua else { return base }
+            var h: CGFloat = 0, s: CGFloat = 0, br: CGFloat = 0, a: CGFloat = 1
+            base.getHue(&h, saturation: &s, brightness: &br, alpha: &a)
+            return s < 0.2 ? NSColor(hue: h, saturation: s, brightness: max(br, 0.8), alpha: 1) : NSColor(hue: h, saturation: min(s, 0.62), brightness: 1, alpha: 1)
+        }
+    }
+}
+
+/// What the views use. Set by AppModel whenever the settings change; read on the main thread.
+enum Theme {
+    nonisolated(unsafe) static var accentNS: NSColor = Accent.yellow.nsColor
+    static var accent: Color { Color(nsColor: accentNS) }
+
+    @MainActor static func apply(_ s: AppSettings) {
+        accentNS = (Accent(rawValue: s.accent) ?? .yellow).nsColor
+    }
+
+    /// A tab's colour: the sheet colours of the app's icon first.
+    static func tab(_ name: String?) -> Color {
+        switch name {
+        case "pink": return Color(red: 0.976, green: 0.659, blue: 0.831)
+        case "blue": return Color(red: 0.490, green: 0.827, blue: 0.988)
+        case "green": return Color(red: 0.525, green: 0.937, blue: 0.675)
+        case "orange": return Color(red: 0.992, green: 0.729, blue: 0.455)
+        case "purple": return Color(red: 0.769, green: 0.710, blue: 0.992)
+        case "teal": return Color(red: 0.369, green: 0.918, blue: 0.831)
+        case "red": return Color(red: 0.988, green: 0.647, blue: 0.647)
+        default: return Color(red: 0.992, green: 0.878, blue: 0.278)   // yellow
+        }
+    }
+    /// Text on a tab (the tab colours are all light).
+    static let tabText = Color(red: 0.12, green: 0.14, blue: 0.19)
+}
+
+extension Look {
+    var colorScheme: ColorScheme? {
+        switch self { case .system: return nil; case .light: return .light; case .dark: return .dark }
+    }
+    var label: String {
+        switch self { case .system: return "Match the Mac"; case .light: return "Light"; case .dark: return "Dark" }
+    }
+}

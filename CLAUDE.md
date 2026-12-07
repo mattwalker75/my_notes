@@ -1,0 +1,49 @@
+# My Notes — notes for Claude
+
+A native macOS app (Swift + SwiftUI, AppKit for the editor; macOS 14+; no dependencies) for taking and organizing
+notes. Owner: Matt (not a developer — every sentence the window shows is a plain sentence, no jargon). His reason for
+the app: notes must never be locked in a format only the app can read (his complaint about OneNote). So the notes
+folder is plain folders + YAML that mirror the window one for one. Same family as bookmark_manager, data_syncer,
+app_starter, web_app_admin and bolt_llm (look, scripts, docs, habits).
+
+Read Docs/Development.md for the layout, build / test commands and development hooks; Docs/Format.md for the on-disk
+format; Docs/Using.md and Docs/Backups.md for what the person sees.
+
+## Rules that exist for a reason
+
+- **The on-disk format is the product.** `Tab_tab/dir/dir/Title_note/{note.yaml, attachments/, versions/}`; exact
+  titles and order live in `_tab.yaml` / `_directory.yaml` / `_my_notes.yaml`. A change to it must keep reading what
+  older versions wrote and be written up in Docs/Format.md. The body is Markdown-style text in a YAML block
+  (`Markup.swift`); never a binary or app-only form.
+- Never delete for good: removal goes through `NotesStore.trash` (Trash). Writes are whole-file (`.atomic`). A
+  restore never overwrites (`Backup.restore`: `.whereItWas` puts back only what is missing; `.copy` brings in beside).
+- A tab or directory with anything in it can't be deleted unless Settings › "Allow deleting…" is on.
+- Compare paths with `standardizedFileURL` at the time of comparing, never stored: macOS spells a path differently
+  before and after the folder exists (/private/tmp vs /tmp). This lost a tab's `_tab` ending on the first real run
+  (test `testAStoreMadeBeforeItsFolderExistsStillKnowsItsTabs`).
+- The editor is TextKit 1 on purpose (attachment cells for checkboxes, hit-testing). List markers are real characters
+  marked `.noteMarker`; `RichText.doc(from:)` and `RichText.attributed` must stay exact inverses (RichTextTests).
+- SwiftUI can rebuild the editor's view: the new text view takes over through `EditorController.adopt` (never assign
+  `textView` directly). Plain view and Page view are ONE layout with different numbers, so switching keeps the editor.
+- Attached files the text no longer links to are removed when the note is LEFT (`leaveOpenNote`), not on every save,
+  so an undo can bring a link back.
+- Tests and development runs never touch real notes: `Home.isTesting`, scratch `MYNOTES_HOME`. Never start the app
+  for a check without `MYNOTES_HOME`. Pictures of the app come from `MYNOTES_SNAP` (it draws only its own windows).
+- One commit per change with a CHANGELOG entry; never push (Matt pushes). README stays high level and points into Docs/.
+
+## Matt's decisions (Dec 7 2026)
+
+- Everything is **version 0.5.0** until he says to move it.
+- Icon: "Stack of notes" (slate tile, blue / pink / yellow sheets) — `icon/icon.svg`.
+- Look: mockup **A · Classic** with the coloured index tabs of **E · Paper**; a switch between the plain view and E's
+  page view; the formatting bar always at the top.
+- One `note.yaml` per note (metadata + Markdown-style body). Tabs end `_tab`, notes `_note`, directories nothing.
+- Own order by dragging, plus Sort by Name. A tab can hold notes directly.
+- Deletes go to the Trash. Autosave. Versions per note, how many set in Settings.
+- Outside edits of the notes folder: tolerated (taken in at the next load), but nobody is expected to do it — don't
+  build features around it.
+- Pictures in a note: a per-note switch (shown or links) with a size control.
+- Automatic backups configurable in Settings. Restore is flexible: in place for what is missing, or as a copy with a
+  name ending (`_restore`) and, for a directory or note, another place.
+- Deleting an attached file (asked first) removes its link; removing its link removes the file.
+- BUILD_APP.sh / INSTALL_APP.sh are modelled on bolt_llm's.

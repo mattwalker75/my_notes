@@ -52,7 +52,11 @@ public final class NotesStore: @unchecked Sendable {
 
     private let fm = FileManager.default
 
-    public init(root: URL) { self.root = root.standardizedFileURL }
+    public init(root: URL) { self.root = root }
+
+    /// The notes folder's path in the one spelling used for comparing. Worked out each time, not once: the Mac spells
+    /// a path differently before and after the folder exists (/private/tmp and /tmp, for one).
+    private var rootPath: String { root.standardizedFileURL.path }
 
     /// Makes the notes folder if it is missing.
     public func prepare() throws {
@@ -139,8 +143,8 @@ public final class NotesStore: @unchecked Sendable {
 
     // MARK: - what a folder is, and its settings file
 
-    private func isRoot(_ folder: URL) -> Bool { folder.standardizedFileURL.path == root.path }
-    private func isTab(_ folder: URL) -> Bool { folder.standardizedFileURL.deletingLastPathComponent().path == root.path }
+    private func isRoot(_ folder: URL) -> Bool { folder.standardizedFileURL.path == rootPath }
+    private func isTab(_ folder: URL) -> Bool { folder.standardizedFileURL.deletingLastPathComponent().standardizedFileURL.path == rootPath }
 
     private func metaFile(_ folder: URL) -> URL {
         if isRoot(folder) { return folder.appendingPathComponent(Naming.rootFile) }

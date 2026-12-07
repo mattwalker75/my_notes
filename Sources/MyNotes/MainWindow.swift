@@ -1,0 +1,489 @@
+// The main window: coloured index tabs across the top, the folder tree on the left, and on the right the open note
+// under its formatting bar (or the search results while something is typed in the search box).
+import SwiftUI
+import UniformTypeIdentifiers
+import MyNotesCore
+
+/// What is dragged: an item's id, with "tab:" in front for a tab.
+private func dragItem(_ id: String, tab: Bool = false) -> NSItemProvider { NSItemProvider(object: ((tab ? "tab:" : "") + id) as NSString) }
+
+private func droppedID(_ providers: [NSItemProvider], _ done: @escaping @MainActor (String) -> Void) -> Bool {
+    guard let p = providers.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return false }
+    _ = p.loadObject(ofClass: NSString.self) { value, _ in
+        guard let s = value as? String else { return }
+        Task { @MainActor in done(s) }
+    }
+    return true
+}
+
+struct MainWindow: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TabStrip()
+            Divider()
+            HSplitView {
+                TreePane().frame(minWidth: 200, idealWidth: 260, maxWidth: 420)
+                Group {
+                    if model.isSearching { SearchResults() }
+                    else if model.openNoteID != nil { NotePane() }
+                    else { EmptyNote() }
+                }
+                .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) { SearchBox().frame(width: 360) }
+            ToolbarItem(placement: .primaryAction) {
+                SettingsLink { Image(systemName: "gearshape") }.help("Settings")
+            }
+        }
+        .sheet(item: $model.sheet) { SheetView(sheet: $0) }
+        .alert("My Notes", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
+            Button("OK") { model.problem = nil }
+        } message: { Text(model.problem ?? "") }
+        .overlay(alignment: .bottom) { Toast() }
+    }
+}
+
+/// A short message that goes away by itself ("The backup was saved…"), and the "working" line.
+private struct Toast: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        VStack(spacing: 8) {
+            if let busy = model.busy {
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(busy) }
+                    .padding(.horizontal, 14).padding(.vertical, 8).background(.regularMaterial, in: Capsule())
+            }
+            if let notice = model.notice {
+                Text(notice)
+                    .padding(.horizontal, 14).padding(.vertical, 8).background(.regularMaterial, in: Capsule())
+                    .onTapGesture { model.notice = nil }
+                    .task(id: notice) {
+                        try? await Task.sleep(nanoseconds: 6_000_000_000)
+                        if model.notice == notice { model.notice = nil }
+                    }
+            }
+        }
+        .font(DS.secondary)
+        .padding(.bottom, 14)
+        .animation(.easeOut(duration: 0.2), value: model.notice)
+    }
+}
+
+private struct SearchBox: View {
+    @EnvironmentObject var model: AppModel
+    @FocusState private var focused: Bool
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search every note and tag", text: $model.query)
+                .textFieldStyle(.plain).focused($focused)
+                .onExitCommand { model.query = "" }
+            if !model.query.isEmpty {
+                Button { model.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.plain).help("Clear the search")
+            }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.12)))
+        .onChange(of: model.focusSearch) { _, _ in focused = true }
+    }
+}
+
+// MARK: - tabs
+
+private struct TabStrip: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .bottom, spacing: 4) {
+                ForEach(model.library.tabs) { tab in TabButton(tab: tab) }
+                Button { model.sheet = .newTab } label: {
+                    Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain).help("New tab").padding(.leading, 2)
+            }
+            .padding(.horizontal, 12).padding(.top, 8)
+        }
+        .frame(height: 44, alignment: .bottom)
+        .background(DS.bar(scheme))
+    }
+}
+
+private struct TabButton: View {
+    @EnvironmentObject var model: AppModel
+    let tab: Node
+    @State private var targeted = false
+
+    var body: some View {
+        let on = tab.id == model.currentTab?.id
+        Button { model.selectTab(tab.id) } label: {
+            Text(tab.title)
+                .font(.system(size: 13, weight: on ? .bold : .medium))
+                .foregroundStyle(Theme.tabText)
+                .lineLimit(1)
+                .padding(.horizontal, 16)
+                .frame(height: on ? 34 : 29)
+                .background(Theme.tab(tab.color).opacity(on ? 1 : 0.72),
+                            in: UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 10))
+                .overlay(alignment: .top) {
+                    if targeted { Rectangle().fill(Theme.tabText.opacity(0.55)).frame(height: 3).padding(.horizontal, 6) }
+                }
+        }
+        .buttonStyle(.plain)
+        .help(tab.tags.isEmpty ? tab.title : "\(tab.title) — tags: \(tab.tags.joined(separator: ", "))")
+        .onDrag { dragItem(tab.id, tab: true) }
+        .onDrop(of: [UTType.text], isTargeted: $targeted) { providers in
+            droppedID(providers) { s in
+                if s.hasPrefix("tab:") { model.moveTab(String(s.dropFirst(4)), before: tab.id) }
+                else { model.move(s, into: tab.id) }   // from another tab: it lands at the top level of this one
+            }
+        }
+        .contextMenu {
+            Button("New Note…") { model.selectTab(tab.id); model.sheet = .newNote(parent: tab.id) }
+            Button("New Directory…") { model.selectTab(tab.id); model.sheet = .newDirectory(parent: tab.id) }
+            Divider()
+            Button("Rename…") { model.sheet = .rename(tab.id) }
+            Button("Tags…") { model.sheet = .tags(tab.id) }
+            Menu("Colour") {
+                ForEach(TabColors.all, id: \.self) { c in
+                    Button { model.setColor(c, tab: tab.id) } label: {
+                        Label(c.prefix(1).uppercased() + c.dropFirst(), systemImage: (tab.color ?? "yellow") == c ? "checkmark.circle.fill" : "circle.fill")
+                    }
+                }
+            }
+            Button("Sort by Name") { model.sortByName(tab.id) }
+            Divider()
+            Button("Back Up This Tab…") { model.backUp(tab.id) }
+            Button("Show in Finder") { model.showInFinder(tab.id) }
+            Divider()
+            Button("Delete…", role: .destructive) { model.delete(tab.id) }
+        }
+    }
+}
+
+// MARK: - the folder tree
+
+private struct TreePane: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+    @State private var targeted = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button { if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) } } label: {
+                    Label("Note", systemImage: "plus").frame(maxWidth: .infinity)
+                }
+                .help("New note in the selected directory")
+                Button { if let t = model.targetContainer { model.sheet = .newDirectory(parent: t.id) } } label: {
+                    Label("Directory", systemImage: "plus").frame(maxWidth: .infinity)
+                }
+                .help("New directory in the selected directory")
+            }
+            .controlSize(.regular)
+            .disabled(model.currentTab == nil)
+            .padding(10)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    if let tab = model.currentTab {
+                        if tab.children.isEmpty {
+                            Text("Nothing in this tab yet. Use the buttons above to add a note or a directory.")
+                                .font(DS.secondary).foregroundStyle(.secondary).padding(12)
+                        }
+                        TreeBranch(nodes: tab.children, depth: 0)
+                    } else {
+                        Text("Make a tab with the + at the top to start.").font(DS.secondary).foregroundStyle(.secondary).padding(12)
+                    }
+                }
+                .padding(.horizontal, 6).padding(.bottom, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            // a drop on the empty part of the pane puts the item at the top level of this tab
+            .onDrop(of: [UTType.text], isTargeted: $targeted) { providers in
+                droppedID(providers) { s in if !s.hasPrefix("tab:"), let t = model.currentTab { model.move(s, into: t.id) } }
+            }
+            .overlay { if targeted { RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.accent, lineWidth: 2).padding(3) } }
+        }
+        .background(DS.panel(scheme))
+    }
+}
+
+private struct TreeBranch: View {
+    @EnvironmentObject var model: AppModel
+    let nodes: [Node]
+    let depth: Int
+    var body: some View {
+        ForEach(nodes) { node in
+            TreeRow(node: node, depth: depth)
+            if node.isContainer && model.expanded.contains(node.id) {
+                TreeBranch(nodes: node.children, depth: depth + 1)
+            }
+        }
+    }
+}
+
+private struct TreeRow: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+    let node: Node
+    let depth: Int
+    @State private var hover = false
+    @State private var targeted = false
+
+    var body: some View {
+        let on = model.selected == node.id
+        let open = model.expanded.contains(node.id)
+        HStack(spacing: 6) {
+            if node.isContainer {
+                Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.secondary).frame(width: 12)
+            } else { Color.clear.frame(width: 12, height: 1) }
+            Image(systemName: node.isContainer ? (open ? "folder.fill" : "folder") : "doc.text")
+                .font(.system(size: 13)).foregroundStyle(node.isContainer ? Theme.accent : Color.secondary).frame(width: 18)
+            Text(node.title).font(.system(size: 13, weight: node.isContainer ? .medium : .regular)).lineLimit(1)
+            Spacer(minLength: 4)
+            if node.isContainer && !open && !node.children.isEmpty {
+                Text("\(node.children.count)").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.leading, 6 + CGFloat(depth) * 16).padding(.trailing, 8)
+        .frame(height: 28)
+        .background((on ? Theme.accent.opacity(scheme == .dark ? 0.38 : 0.28) : (hover ? DS.hover(scheme) : Color.clear)), in: RoundedRectangle(cornerRadius: DS.radiusSmall))
+        .overlay {
+            if targeted {
+                if node.isContainer { RoundedRectangle(cornerRadius: DS.radiusSmall).strokeBorder(Theme.accent, lineWidth: 2) }
+                else { VStack { Rectangle().fill(Theme.accent).frame(height: 2); Spacer() } }
+            }
+        }
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .onTapGesture {
+            if node.isContainer { model.selected = node.id; model.toggle(node.id) } else { model.open(node.id) }
+        }
+        .help(node.tags.isEmpty ? node.title : "\(node.title) — tags: \(node.tags.joined(separator: ", "))")
+        .onDrag { dragItem(node.id) }
+        .onDrop(of: [UTType.text], isTargeted: $targeted) { providers in
+            droppedID(providers) { s in if !s.hasPrefix("tab:") { model.drop(s, on: node.id) } }
+        }
+        .contextMenu {
+            if node.isContainer {
+                Button("New Note…") { model.sheet = .newNote(parent: node.id) }
+                Button("New Directory…") { model.sheet = .newDirectory(parent: node.id) }
+                Divider()
+            } else {
+                Button("Open") { model.open(node.id) }
+                Button("Open in a New Window") { Windows.showNote(node.id, model: model) }
+                Divider()
+            }
+            Button("Rename…") { model.sheet = .rename(node.id) }
+            Button("Tags…") { model.sheet = .tags(node.id) }
+            Menu("Move to Tab") {
+                ForEach(model.library.tabs.filter { $0.id != model.library.tab(containing: node.id)?.id }) { tab in
+                    Button(tab.title) { model.move(node.id, into: tab.id) }
+                }
+            }
+            if node.isContainer { Button("Sort by Name") { model.sortByName(node.id) } }
+            Divider()
+            Button(node.isContainer ? "Back Up This Directory…" : "Back Up This Note…") { model.backUp(node.id) }
+            Button("Show in Finder") { model.showInFinder(node.id) }
+            Divider()
+            Button("Delete…", role: .destructive) { model.delete(node.id) }
+        }
+    }
+}
+
+// MARK: - the note
+
+private struct EmptyNote: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "note.text").font(.system(size: 40)).foregroundStyle(.tertiary)
+            Text("No note is open").font(DS.heading)
+            Text("Choose a note on the left, or make a new one.").font(DS.secondary).foregroundStyle(.secondary)
+            Button("New Note…") { if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) } }
+                .disabled(model.currentTab == nil).padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .textBackgroundColor))
+    }
+}
+
+private struct NotePane: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(spacing: 0) {
+            FormatBar(editor: model.editor)
+            Divider()
+            // one layout for both views, so switching keeps the same editor: in the page view the note is a sheet
+            // of paper on a desk, in the plain view it fills the pane
+            let paper = model.settings.paperView
+            VStack(spacing: 0) {
+                NoteHeader().padding(.horizontal, paper ? 44 : 28).padding(.top, paper ? 34 : 22)
+                NoteEditorView(controller: model.editor, inset: NSSize(width: paper ? 40 : 24, height: paper ? 14 : 18))
+            }
+            .frame(maxWidth: paper ? 780 : .infinity)
+            .background(paper ? DS.page(scheme) : DS.noteGround(scheme))
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: paper ? 8 : 0, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: paper ? 8 : 0))
+            .shadow(color: paper ? .black.opacity(scheme == .dark ? 0.5 : 0.16) : .clear, radius: 12, y: 3)
+            .padding(.top, paper ? 22 : 0).padding(.horizontal, paper ? 24 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(paper ? DS.desk(scheme) : DS.noteGround(scheme))
+        }
+    }
+}
+
+/// Where the note is, its title (type to rename), its tags and when it was last saved.
+private struct NoteHeader: View {
+    @EnvironmentObject var model: AppModel
+    @State private var title = ""
+    @FocusState private var titleFocused: Bool
+    private static let time: DateFormatter = { let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short; f.doesRelativeDateFormatting = true; return f }()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let id = model.openNoteID {
+                Text(model.library.trail(to: id).dropLast().map(\.title).joined(separator: " › "))
+                    .font(DS.small).foregroundStyle(.secondary).lineLimit(1)
+            }
+            TextField("Title", text: $title)
+                .textFieldStyle(.plain).font(DS.title).focused($titleFocused)
+                .onSubmit { commit(); model.editor.focus() }
+                .onChange(of: titleFocused) { _, now in if !now { commit() } }
+            HStack(spacing: 6) {
+                ForEach(model.openNote?.tags ?? [], id: \.self) { TagChip(text: $0) }
+                Button { if let id = model.openNoteID { model.sheet = .tags(id) } } label: {
+                    Label((model.openNote?.tags.isEmpty ?? true) ? "Add tags" : "Edit", systemImage: "tag").font(DS.small)
+                }
+                .buttonStyle(.plain).foregroundStyle(.secondary).help("Tags help search find this note")
+                Spacer()
+                if let saved = model.savedAt {
+                    Text("Saved \(NoteHeader.time.string(from: saved))").font(DS.small).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 4)
+        .onAppear { title = model.openNote?.title ?? "" }
+        .onChange(of: model.openNoteID) { _, _ in title = model.openNote?.title ?? "" }
+        .onChange(of: model.openNote?.title) { _, new in if !titleFocused { title = new ?? "" } }
+    }
+
+    private func commit() {
+        guard let id = model.openNoteID else { return }
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { title = model.openNote?.title ?? "" } else { model.rename(id, to: t) }
+    }
+}
+
+/// The formatting controls. Always at the top of the note, in both views.
+struct FormatBar: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var editor: EditorController
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let s = editor.state
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                Menu {
+                    Button("Standard") { editor.setFace("") }
+                    Divider()
+                    ForEach(RichText.faces, id: \.self) { f in Button(f) { editor.setFace(f) } }
+                } label: { Text(s.face.isEmpty ? "Standard" : s.face).frame(width: 118, alignment: .leading) }
+                .menuStyle(.borderlessButton).fixedSize().help("Typeface")
+                Menu {
+                    ForEach(RichText.sizes, id: \.self) { z in Button(Doc.sizeLabel(z)) { editor.setSize(z) } }
+                } label: { Text(Doc.sizeLabel(s.size)).frame(width: 26, alignment: .leading) }
+                .menuStyle(.borderlessButton).fixedSize().help("Text size")
+                BarDivider()
+                BarButton(text: "B", on: s.bold, help: "Bold") { editor.toggleBold() }
+                BarButton(symbol: "italic", on: s.italic, help: "Italic") { editor.toggleItalic() }
+                BarButton(symbol: "underline", on: s.underline, help: "Underline") { editor.toggleUnderline() }
+                BarDivider()
+                BarButton(symbol: "list.bullet", on: s.kind == .bullet, help: "Bulleted list") { editor.toggleBullets() }
+                BarButton(symbol: "checklist", on: isCheck(s.kind), help: "Checklist") { editor.toggleChecklist() }
+                BarButton(symbol: "decrease.indent", help: "Move out (Shift-Tab)") { editor.outdent() }
+                BarButton(symbol: "increase.indent", help: "Move in (Tab)") { editor.indent() }
+                BarDivider()
+                BarButton(symbol: "link", help: "Add a link") { model.sheet = .link }
+                BarButton(symbol: "paperclip", help: "Attach files (or paste or drop them into the note)") { model.chooseFilesToAttach() }
+                BarButton(symbol: "photo", on: editor.showPictures, help: editor.showPictures ? "Pictures are shown in the note. Click to show them as links." : "Pictures are links. Click to show them in the note.") {
+                    model.setShowPictures(!editor.showPictures)
+                }
+                if editor.showPictures {
+                    Slider(value: Binding(get: { Double(editor.pictureWidth) }, set: { model.setPictureWidth(Int($0)) }), in: 80...900)
+                        .frame(width: 90).controlSize(.small).help("How large pictures are drawn in this note")
+                }
+                BarDivider()
+                BarButton(symbol: "clock.arrow.circlepath", help: "Earlier versions of this note") { model.sheet = .versions }
+                Spacer(minLength: 12)
+                Picker("", selection: $model.settings.paperView) {
+                    Image(systemName: "text.alignleft").tag(false).help("Plain view")
+                    Image(systemName: "doc.plaintext").tag(true).help("Page view")
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize().help("Plain view or page view")
+            }
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .frame(minWidth: 0)
+        }
+        .frame(maxWidth: .infinity)
+        .background(DS.bar(scheme))
+    }
+
+    private func isCheck(_ k: ParaKind) -> Bool { if case .check = k { return true }; return false }
+}
+
+extension Doc {
+    static func sizeLabel(_ d: Double) -> String { d == d.rounded() ? String(Int(d)) : String(format: "%.1f", d) }
+}
+
+// MARK: - search results
+
+private struct SearchResults: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let hits = model.hits
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.gap) {
+                Text(hits.isEmpty ? "Nothing found" : (hits.count == 1 ? "1 result" : "\(hits.count) results")).font(DS.heading)
+                if hits.isEmpty {
+                    Text("Every word you type must be in the title, the tags or the text. Put # in front of a word to look only at tags.")
+                        .font(DS.secondary).foregroundStyle(.secondary)
+                }
+                ForEach(hits) { hit in
+                    Button { model.reveal(hit.id) } label: {
+                        Card(padding: 12) {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: hit.kind == .note ? "doc.text" : (hit.kind == .tab ? "rectangle.topthird.inset.filled" : "folder"))
+                                    .foregroundStyle(hit.kind == .note ? Color.secondary : Theme.accent).frame(width: 20)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(hit.title).font(DS.section)
+                                    if !hit.place.isEmpty { Text(hit.place).font(DS.small).foregroundStyle(.secondary) }
+                                    if !hit.snippet.isEmpty { Text(hit.snippet).font(DS.secondary).foregroundStyle(.secondary).lineLimit(2) }
+                                    if !hit.tags.isEmpty { HStack(spacing: 6) { ForEach(hit.tags, id: \.self) { TagChip(text: $0) } } }
+                                }
+                                Spacer()
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+}

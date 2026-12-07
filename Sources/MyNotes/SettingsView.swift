@@ -1,0 +1,207 @@
+// Settings: where notes are kept and how many earlier versions, the look, and backups.
+import SwiftUI
+import MyNotesCore
+
+struct SettingsView: View {
+    var body: some View {
+        TabView {
+            GeneralPane().tabItem { Label("General", systemImage: "gearshape") }
+            AppearancePane().tabItem { Label("Appearance", systemImage: "paintbrush") }
+            BackupsPane().tabItem { Label("Backups", systemImage: "externaldrive") }
+        }
+        .frame(width: 620, height: 560)
+    }
+}
+
+private struct Pane<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.gap) { content }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct Hint: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(DS.small).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+}
+
+private struct GeneralPane: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        Pane {
+            SectionLabel("Notes folder")
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(model.store.root.path).font(DS.mono).textSelection(.enabled).lineLimit(2)
+                    HStack {
+                        Button("Choose…") { model.chooseNotesFolder() }
+                        Button("Show in Finder") { model.showNotesFolder() }
+                    }
+                    Hint("Your notes are ordinary folders and text files in this folder: one folder per tab, directory and note, laid out the same way as in the window. Choosing another folder does not move the notes you have.")
+                }
+            }
+            SectionLabel("Earlier versions")
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Keep the last")
+                        TextField("", value: $model.settings.versionsToKeep, format: .number).textFieldStyle(.roundedBorder).frame(width: 64).multilineTextAlignment(.trailing)
+                        Stepper("", value: $model.settings.versionsToKeep, in: AppSettings.versionsRange).labelsHidden()
+                        Text("versions of each note")
+                    }
+                    .onChange(of: model.settings.versionsToKeep) { _, v in
+                        let c = min(max(v, AppSettings.versionsRange.lowerBound), AppSettings.versionsRange.upperBound)
+                        if c != v { model.settings.versionsToKeep = c }
+                    }
+                    Hint("A version is kept each time you come back to a note and change it. The oldest are removed beyond this number; 0 keeps none. A lower number takes effect for a note the next time it is saved.")
+                }
+            }
+            SectionLabel("Deleting")
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("Allow deleting tabs and directories that still hold notes", isOn: $model.settings.allowDeletingWithData)
+                    Hint("Off, a tab or directory must be empty before it can be deleted, so a group of notes can't go by accident. Turn this on only to remove a lot at once, then turn it off again. Deleted things go to the Mac's Trash either way.")
+                }
+            }
+            SectionLabel("New notes")
+            Card {
+                Toggle("Show pictures inside new notes (each note has its own switch in the formatting bar)", isOn: $model.settings.showPicturesInNewNotes)
+            }
+        }
+    }
+}
+
+private struct AppearancePane: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        Pane {
+            SectionLabel("Look")
+            Card {
+                Picker("", selection: $model.settings.look) {
+                    ForEach(Look.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 360)
+            }
+            SectionLabel("Accent colour")
+            Card {
+                HStack(spacing: 10) {
+                    ForEach(Accent.allCases) { a in
+                        Button { model.settings.accent = a.rawValue } label: {
+                            Circle().fill(Color(nsColor: a.nsColor)).frame(width: 24, height: 24)
+                                .overlay { if model.settings.accent == a.rawValue { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white) } }
+                        }
+                        .buttonStyle(.plain).help(a.label).accessibilityLabel(a.label)
+                    }
+                }
+            }
+            SectionLabel("Text in notes")
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Picker("Standard typeface", selection: $model.settings.standardFace) {
+                            Text("The Mac's own").tag("")
+                            ForEach(RichText.faces, id: \.self) { Text($0).tag($0) }
+                        }
+                        .frame(maxWidth: 320)
+                        Picker("Size", selection: $model.settings.standardSize) {
+                            ForEach([12.0, 13, 14, 15, 16, 18, 20], id: \.self) { Text(Doc.sizeLabel($0)).tag($0) }
+                        }
+                        .frame(maxWidth: 130)
+                    }
+                    Hint("What text looks like until you choose another typeface or size for it in a note.")
+                }
+            }
+            SectionLabel("Note view")
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    Picker("", selection: $model.settings.paperView) {
+                        Text("Plain — the note fills the window").tag(false)
+                        Text("Page — the note is a sheet of paper on a desk").tag(true)
+                    }
+                    .pickerStyle(.radioGroup).labelsHidden()
+                    Hint("The same switch is at the right end of the formatting bar.")
+                }
+            }
+        }
+    }
+}
+
+private struct BackupsPane: View {
+    @EnvironmentObject var model: AppModel
+    @State private var scope = ""
+    private static let time: DateFormatter = { let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short; f.doesRelativeDateFormatting = true; return f }()
+
+    private var places: [(id: String, label: String)] {
+        model.library.all.map { n in (n.id, model.library.trail(to: n.id).map(\.title).joined(separator: " › ")) }
+    }
+
+    var body: some View {
+        Pane {
+            SectionLabel("Back up now")
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Picker("What", selection: $scope) {
+                            Text("Everything").tag("")
+                            ForEach(places, id: \.id) { Text($0.label).tag($0.id) }
+                        }
+                        .frame(maxWidth: 360)
+                        Button("Back Up…") { model.backUp(scope.isEmpty ? nil : scope) }
+                    }
+                    Hint("A backup is an ordinary .zip file holding the same folders as your notes folder. You can back up everything, or one tab, directory or note (also from its right-click menu).")
+                }
+            }
+            SectionLabel("Restore")
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button("Restore From a Backup…") { model.chooseBackupToRestore() }
+                    Hint("Restoring never replaces anything. You choose between putting back only what is missing, or bringing the backup in as a copy under another name or in another place.")
+                }
+            }
+            SectionLabel("Automatic backups")
+            Card {
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle("Back up everything automatically", isOn: $model.settings.autoBackup)
+                    HStack {
+                        Picker("How often", selection: $model.settings.backupEvery) {
+                            ForEach(BackupEvery.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .frame(maxWidth: 240)
+                        Text("Keep the last")
+                        TextField("", value: $model.settings.backupsToKeep, format: .number).textFieldStyle(.roundedBorder).frame(width: 56).multilineTextAlignment(.trailing)
+                        Stepper("", value: $model.settings.backupsToKeep, in: AppSettings.backupsRange).labelsHidden()
+                    }
+                    .disabled(!model.settings.autoBackup)
+                    .onChange(of: model.settings.backupsToKeep) { _, v in
+                        let c = min(max(v, AppSettings.backupsRange.lowerBound), AppSettings.backupsRange.upperBound)
+                        if c != v { model.settings.backupsToKeep = c }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(model.backupFolder.path).font(DS.mono).textSelection(.enabled).lineLimit(2)
+                        HStack {
+                            Button("Choose Folder…") { model.chooseBackupFolder() }
+                            Button("Show in Finder") {
+                                try? FileManager.default.createDirectory(at: model.backupFolder, withIntermediateDirectories: true)
+                                NSWorkspace.shared.activateFileViewerSelecting([model.backupFolder])
+                            }
+                            Button("Back Up Now") { model.runAutomaticBackupIfDue(force: true) }
+                        }
+                    }
+                    Hint(status)
+                }
+            }
+            .onChange(of: model.settings.autoBackup) { _, on in if on { model.runAutomaticBackupIfDue() } }
+        }
+    }
+
+    private var status: String {
+        let count = model.automaticBackups.count
+        let last = model.settings.lastAutoBackup.map { "The last one was made \(BackupsPane.time.string(from: $0))." } ?? "None has been made yet."
+        return "Made while the app is open, when one is due. \(last) \(count == 1 ? "1 is" : "\(count) are") in the folder; the oldest are removed beyond the number kept. A good folder is one on another disk or in a cloud folder."
+    }
+}

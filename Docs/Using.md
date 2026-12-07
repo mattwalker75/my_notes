@@ -1,0 +1,108 @@
+# Using My Notes
+
+## The window
+
+- **Tabs** run across the top, each in its own colour. Click one to show it. The **+** makes a new tab. Right-click
+  a tab to rename it, change its colour, give it tags, sort it, back it up or delete it. Drag a tab onto another to
+  change the order.
+- **The folder tree** on the left shows the directories and notes of the tab. Directories start closed; click one to
+  open or close it. The two buttons at the top make a note or a directory inside whatever is selected.
+- **The note** you click opens on the right, under the formatting bar.
+- **The search box** is at the top of the window, and the gear beside it opens Settings.
+
+Right-click anything in the tree for: New Note, New Directory, Open in a New Window, Rename, Tags, Move to Tab,
+Sort by Name, Back Up, Show in Finder, Delete.
+
+## Moving things
+
+Drag a note or directory:
+
+- onto a **directory** to put it inside;
+- onto a **note** to place it just before that note (this is how you set your own order);
+- onto another **tab** to move it to the top level of that tab;
+- onto the empty part of the tree to move it to the top level of this tab.
+
+"Sort by Name" puts directories first, then notes, each in alphabetical order.
+
+## Writing
+
+Click in the note and type. It saves itself a moment after you stop, and whenever you leave it.
+
+| In the formatting bar | What it does |
+|---|---|
+| Typeface and size menus | Change the selected text, or what you type next |
+| **B**, *I*, U | Bold, italic, underline |
+| Bulleted list | Turns the lines into bullets (again to turn them back) |
+| Checklist | Turns the lines into checkboxes; click a box to tick it |
+| Move out / Move in | One level of indent less / more |
+| Link | A web address with a friendly name |
+| Paperclip | Attach files |
+| Picture | Show pictures inside this note, or as links; the slider beside it sets their size |
+| Clock | Earlier versions of this note |
+| The two-part switch at the right | Plain view or Page view |
+
+In a list, **Return** starts the next item, **Tab** makes it a sub-item, **Shift-Tab** moves it back out, and Return
+on an empty item ends the list. At the start of an ordinary line, Tab moves the whole paragraph in.
+
+The title at the top of the note can be typed over to rename it. "Add tags" under it gives the note tags.
+
+## Files and pictures
+
+Copy a file in Finder and paste it into the note, drop it on the note, or use the paperclip. The file is **copied**
+into the note's own `attachments` folder (the original stays where it was) and a link appears where the cursor is.
+A copied picture or screenshot can be pasted the same way.
+
+Click a link or a picture to open the file in its own window, which you can move anywhere. From there:
+
+- **Download…** saves a copy wherever you choose;
+- **Open** opens it in the Mac's usual app for that kind of file;
+- **Delete…** removes the file and takes its link out of the note.
+
+If you delete a file's link from the note yourself, the file is removed too (to the Trash) when you leave the note.
+
+## A note in its own window
+
+Right-click a note › **Open in a New Window** (or Shift-Command-O for the open note). It is for reading beside
+something else: links and files in it still open.
+
+## Search
+
+Type in the search box. Every word must be found in the item's title, tags or text; capitals and accents don't
+matter. Put `#` in front of a word to look only at tags (`#deploy`). Results show where each item is; click one to go
+there. Press Esc or the ✕ to leave the search.
+
+## Earlier versions
+
+Each time you come back to a note and change it, the way it was is kept. The clock button lists these versions; pick
+one to read it, and **Restore This Version** to make it the note's text again (what the note says now is kept as a
+version first). Settings › General sets how many are kept per note, from 0 to 1000.
+
+## Deleting
+
+A note can always be deleted. A tab or directory must be empty first, so a group of notes can't disappear by
+accident. To remove a lot at once, turn on **Settings › General › Allow deleting tabs and directories that still
+hold notes**, delete, and turn it off again. Everything deleted goes to the Mac's Trash.
+
+## Settings
+
+- **General**: the notes folder, how many versions to keep, the deleting rule, pictures in new notes.
+- **Appearance**: light / dark / match the Mac, the accent colour, the standard typeface and size, plain or page view.
+- **Backups**: see [Backups.md](Backups.md).
+
+## Keys
+
+| Key | Does |
+|---|---|
+| ⌘N / ⇧⌘N / ⌘T | New note / directory / tab |
+| ⌘1 … ⌘9 | Show that tab |
+| ⇧⌘F | Search |
+| ⌘F | Find inside the open note |
+| ⌘B / ⌘I / ⌘U | Bold / italic / underline |
+| ⌘+ / ⌘− | Bigger / smaller text |
+| ⇧⌘L / ⇧⌘C | Bulleted list / checklist |
+| ⌘] / ⌘[ | Move in / out |
+| ⌘K | Add a link |
+| ⇧⌘A | Attach files |
+| ⇧⌘O | Open the note in a new window |
+| ⌘S | Save now (it saves by itself anyway) |
+| ⌘, | Settings |

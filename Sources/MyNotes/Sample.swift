@@ -1,0 +1,46 @@
+// An example library for development runs and screenshots (MYNOTES_SAMPLE=1 on a scratch MYNOTES_HOME).
+import Foundation
+import MyNotesCore
+
+@MainActor
+enum Sample {
+    static func addIfEmpty(_ model: AppModel) {
+        guard model.library.all.filter({ $0.kind != .tab }).isEmpty else { return }
+        let store = model.store
+        do {
+            let work = try model.library.tabs.first?.url ?? store.createTab(title: "My work")
+            let workURL = try store.rename(work, to: "My work")
+            _ = try store.createTab(title: "Home"); _ = try store.createTab(title: "Ideas"); _ = try store.createTab(title: "Bolt LLM")
+            let p1 = try store.createDirectory(title: "project 1", in: workURL)
+            let info = try store.createDirectory(title: "deployment information", in: p1)
+            let note = try store.createNote(title: "How I do a deployment", in: info)
+            _ = try store.createNote(title: "Rollback steps", in: info)
+            _ = try store.createNote(title: "Server list", in: p1)
+            let p2 = try store.createDirectory(title: "project 2", in: workURL)
+            for t in ["Kickoff", "Budget", "Risks"] { _ = try store.createNote(title: t, in: p2) }
+            _ = try store.createDirectory(title: "Meeting notes", in: workURL)
+            _ = try store.createNote(title: "Quick thoughts", in: workURL)
+            let body = Doc(paras: [
+                Para(runs: [Run("Every release goes out the same way. "), Run("Never skip the backup step", bold: true), Run(", even for a "), Run("small", italic: true),
+                            Run(" change. The live status is on the "), Run("Deployment dashboard", link: "https://example.com/dashboard"), Run(".")]),
+                Para(),
+                Para(runs: [Run("Before you start", bold: true, size: 18)]),
+                Para(kind: .check(true), runs: [Run("Tell the team in the release channel")]),
+                Para(kind: .check(true), runs: [Run("Back up the database")]),
+                Para(kind: .check(false), runs: [Run("Run the full test suite")]),
+                Para(kind: .check(false), runs: [Run("Tag the release")]),
+                Para(),
+                Para(runs: [Run("Steps", bold: true, size: 18)]),
+                Para(kind: .bullet, runs: [Run("Copy the build to the server")]),
+                Para(kind: .bullet, indent: 1, runs: [Run("Check the free disk space first")]),
+                Para(kind: .bullet, runs: [Run("Restart the service and "), Run("watch the log", underline: true), Run(" for two minutes")]),
+                Para(),
+                Para(indent: 1, runs: [Run("A paragraph that is tabbed over, in Georgia.", face: "Georgia")]),
+            ])
+            try store.saveNote(note, body: body.markup, showPictures: true, pictureWidth: 320, keepVersions: 5)
+            try store.setTags(["deploy", "checklist"], of: note)
+            model.reload()
+            if let n = model.library.all.first(where: { $0.title == "How I do a deployment" }) { model.reveal(n.id) }
+        } catch { model.problem = error.localizedDescription }
+    }
+}

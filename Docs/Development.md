@@ -1,0 +1,72 @@
+# Development
+
+## Layout
+
+```
+Package.swift            SwiftPM: a core library, the app, two test targets. No dependencies.
+Sources/MyNotesCore/     no UI — everything about the notes on disk
+  Yaml.swift             the small part of YAML the files use (write + read)
+  Markup.swift           a note's text: Doc / Para / Run, and its Markdown-style written form
+  Naming.swift           titles → folder names
+  Models.swift           Node, Library, NoteFile, Tags
+  Store.swift            NotesStore: load, create, rename, delete, move, save, versions, attached files
+  Search.swift           search across the library
+  Backup.swift           zip backups, the restore modes, automatic backups
+  Settings.swift         the app's own folder, AppSettings, settings.json
+  Version.swift          the version (BUILD_APP.sh reads it)
+Sources/MyNotes/         the app (SwiftUI, with AppKit for the editor)
+  MyNotesApp.swift       scenes, menus, the app delegate, development hooks
+  AppModel.swift         the app's state and every action the windows ask for
+  MainWindow.swift       tabs, folder tree, note pane, formatting bar, search results
+  Editor.swift           NoteTextView (lists, checkboxes, paste and drop), EditorController, NoteEditorView
+  RichText.swift         Doc ⇄ the attributed text the editor shows
+  Sheets.swift           name, tags, link, versions, restore
+  Windows.swift          the file preview window and the read-only note window
+  SettingsView.swift     Settings
+  Design.swift, Themes.swift   colours, sizes, the look
+  Sample.swift           an example library for development runs
+Tests/                   MyNotesCoreTests (the core), MyNotesTests (editor + app logic)
+icon/                    icon.svg → MyNotes.icns (make_icns.sh)
+BUILD_APP.sh             builds build/My Notes.app
+INSTALL_APP.sh           checks, tests, builds, installs to /Applications
+```
+
+## Build and test
+
+```
+swift build                 # compile
+swift test                  # all tests
+./BUILD_APP.sh              # release app in build/ (-d debug, -t tests first)
+./INSTALL_APP.sh            # check, test, build, install (--check, --to DIR, --yes, --skip-tests)
+```
+
+Tests never touch the real notes: under XCTest the app's own folder is a temporary one (`Home.isTesting`), and every
+test makes its own scratch notes folder with a stand-in for the Trash.
+
+## Running on scratch data
+
+Never run a development build against the real notes. Set a scratch home:
+
+```
+MYNOTES_HOME=/tmp/mn MYNOTES_SAMPLE=1 .build/debug/MyNotes
+```
+
+| Variable | Does |
+|---|---|
+| `MYNOTES_HOME=<folder>` | the app's own folder; notes then go in `<folder>/Notes`. The hooks below work only with it. |
+| `MYNOTES_SAMPLE=1` | fills an empty notes folder with an example |
+| `MYNOTES_LOOK=light\|dark` | the look for this run |
+| `MYNOTES_PAGE=1\|0` | page view or plain view |
+| `MYNOTES_SEARCH=<words>` | starts with these words in the search box |
+| `MYNOTES_SHEET=versions\|link\|newNote\|tags\|noteWindow` | opens that sheet or window |
+| `MYNOTES_SETTINGS=1` | shows the Settings view in a plain window |
+| `MYNOTES_SNAP=<folder>` | after a moment draws each of the app's own windows into a PNG there, then quits (`MYNOTES_SNAP_WAIT=<seconds>`) |
+
+## Rules
+
+- Notes must stay readable without the app: any change to what is written on disk goes in [Format.md](Format.md),
+  and the reader keeps understanding what older versions wrote.
+- Nothing is deleted for good: removal goes through `NotesStore.trash` (the Mac's Trash). Files are written whole
+  (`.atomic`).
+- A restore never overwrites.
+- One commit per change, with a CHANGELOG entry. The version stays 0.5.0 until Matt says to move it.

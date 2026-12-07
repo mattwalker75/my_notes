@@ -27,6 +27,26 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(lib.parent(of: n.id)?.title, "deployment information")
     }
 
+    /// Found on the first real run: the store was made before its folder existed, the Mac then spelled the folder's
+    /// path another way, and a renamed tab lost its "_tab" ending.
+    func testAStoreMadeBeforeItsFolderExistsStillKnowsItsTabs() throws {
+        let base = URL(fileURLWithPath: "/private/tmp/mynotes-late-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let store = NotesStore(root: base.appendingPathComponent("Notes"))
+        try store.prepare()
+        let tab = try store.createTab(title: "Notes")
+        let loaded = try XCTUnwrap(store.load().tabs.first)
+        let renamed = try store.rename(loaded.url, to: "My work")
+        XCTAssertEqual(renamed.lastPathComponent, "My_work_tab")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tab.path))
+        let names = try FileManager.default.contentsOfDirectory(atPath: store.root.path).sorted()
+        XCTAssertEqual(names, ["My_work_tab", "_my_notes.yaml"])
+        let dir = try store.createDirectory(title: "d", in: renamed)
+        XCTAssertNoThrow(try store.createNote(title: "n", in: store.load().tabs[0].children[0].url))
+        XCTAssertThrowsError(try store.move(store.load().tabs[0].url, into: dir))
+        XCTAssertEqual(store.load().tabs.map(\.title), ["My work"])
+    }
+
     func testSameTitlesGetDifferentFoldersAndKeepTheirExactTitles() throws {
         let s = try Scratch()
         let tab = try s.store.createTab(title: "T")

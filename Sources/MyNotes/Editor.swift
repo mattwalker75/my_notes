@@ -1,0 +1,577 @@
+// The note editor: an AppKit text view (SwiftUI's own can't do styled text, lists or pasted files) with the
+// behaviour a note needs — bullets and checkboxes that continue on Return and nest with Tab, checkboxes that
+// tick when clicked, files and pictures that become attachments when pasted or dropped — and the controller the
+// formatting bar talks to.
+import AppKit
+import SwiftUI
+import MyNotesCore
+
+/// What the formatting bar shows as "on" for the text at the insertion point.
+struct FormatState: Equatable {
+    var bold = false
+    var italic = false
+    var underline = false
+    var face = ""
+    var size = 15.0
+    var kind = ParaKind.plain
+}
+
+final class NoteTextView: NSTextView {
+    weak var controller: EditorController?
+    static let markupType = NSPasteboard.PasteboardType("com.mattwalker.mynotes.markup")
+
+    var standard: TextStandard { controller?.standard ?? TextStandard() }
+    private var ns: NSString { string as NSString }
+
+    // MARK: paragraphs
+
+    func paragraph(at location: Int) -> NSRange { ns.paragraphRange(for: NSRange(location: min(max(0, location), ns.length), length: 0)) }
+
+    /// The paragraphs the selection touches, last first (so changing one leaves the others' ranges right).
+    func selectedParagraphs() -> [NSRange] {
+        let sel = selectedRange()
+        var out: [NSRange] = []
+        var loc = sel.location
+        repeat {
+            let p = paragraph(at: loc)
+            out.append(p)
+            if NSMaxRange(p) <= loc { break }
+            loc = NSMaxRange(p)
+        } while loc < NSMaxRange(sel) && loc < ns.length
+        return out.reversed()
+    }
+
+    /// The marker at the start of a paragraph: its name and how many characters it takes.
+    func marker(in para: NSRange) -> (name: String, length: Int)? {
+        guard let ts = textStorage, para.length > 0, para.location < ts.length,
+              let name = ts.attribute(.noteMarker, at: para.location, effectiveRange: nil) as? String else { return nil }
+        var eff = NSRange()
+        _ = ts.attribute(.noteMarker, at: para.location, longestEffectiveRange: &eff, in: para)
+        return (name, eff.length)
+    }
+
+    func kind(of para: NSRange) -> ParaKind { RichText.kind(marker: marker(in: para)?.name) }
+
+    func indent(of para: NSRange) -> Int {
+        guard let ts = textStorage, ts.length > 0 else { return RichText.indent(of: typingAttributes[.paragraphStyle] as? NSParagraphStyle) }
+        let at = min(para.location, ts.length - 1)
+        if para.length == 0 && para.location >= ts.length { return RichText.indent(of: typingAttributes[.paragraphStyle] as? NSParagraphStyle) }
+        return RichText.indent(of: ts.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle)
+    }
+
+    /// Makes a paragraph plain, a bullet or a checkbox at an indent, keeping its text.
+    func setParagraph(_ para: NSRange, kind: ParaKind, indent rawIndent: Int) {
+        guard let ts = textStorage else { return }
+        let indent = max(0, min(Doc.maxIndent, rawIndent))
+        let style = RichText.paragraphStyle(kind: kind, indent: indent)
+        let oldLength = marker(in: para)?.length ?? 0
+        let new = RichText.marker(kind: kind, indent: indent, standard: standard)
+        let sel = selectedRange()
+        let markerRange = NSRange(location: para.location, length: oldLength)
+        guard shouldChangeText(in: NSRange(location: para.location, length: para.length), replacementString: nil) else { return }
+        ts.beginEditing()
+        ts.replaceCharacters(in: markerRange, with: new)
+        let newPara = NSRange(location: para.location, length: para.length - oldLength + new.length)
+        if newPara.length > 0 { ts.addAttribute(.paragraphStyle, value: style, range: newPara) }
+        ts.endEditing()
+        didChangeText()
+        // the insertion point stays with the text it was in
+        let delta = new.length - oldLength
+        var loc = sel.location
+        if loc >= para.location + oldLength { loc += delta } else if loc > para.location { loc = para.location + new.length }
+        setSelectedRange(NSRange(location: max(0, min(loc, ts.length)), length: sel.location >= para.location + oldLength ? min(sel.length, max(0, ts.length - loc)) : 0))
+        var typing = typingAttributes
+        typing[.paragraphStyle] = style
+        typingAttributes = typing
+    }
+
+    func toggleList(_ wanted: ParaKind) {
+        undoManager?.beginUndoGrouping()
+        let paras = selectedParagraphs()
+        // all of them already that kind of list: back to plain text
+        let same = paras.allSatisfy { p in
+            switch (kind(of: p), wanted) { case (.bullet, .bullet), (.check, .check): return true; default: return false }
+        }
+        for p in paras {
+            if same { setParagraph(p, kind: .plain, indent: indent(of: p)) }
+            else if case .check(let done) = kind(of: p), case .check = wanted { setParagraph(p, kind: .check(done), indent: indent(of: p)) }
+            else { setParagraph(p, kind: wanted, indent: indent(of: p)) }
+        }
+        undoManager?.endUndoGrouping()
+        controller?.refreshState()
+    }
+
+    func shiftIndent(_ by: Int) {
+        undoManager?.beginUndoGrouping()
+        for p in selectedParagraphs() { setParagraph(p, kind: kind(of: p), indent: indent(of: p) + by) }
+        undoManager?.endUndoGrouping()
+    }
+
+    // MARK: keys
+
+    override func insertNewline(_ sender: Any?) {
+        let sel = selectedRange()
+        let para = paragraph(at: sel.location)
+        guard let m = marker(in: para) else { super.insertNewline(sender); return }
+        let contentsLength = para.length - m.length - (ns.substring(with: para).hasSuffix("\n") ? 1 : 0)
+        if contentsLength <= 0 && sel.length == 0 {
+            // Return on an empty item ends the list (or steps out one level)
+            let level = indent(of: para)
+            if level > 0 { setParagraph(para, kind: kind(of: para), indent: level - 1) } else { setParagraph(para, kind: .plain, indent: 0) }
+            return
+        }
+        // the new line is the same kind of item, a checkbox unticked
+        var next = kind(of: para)
+        if case .check = next { next = .check(false) }
+        let level = indent(of: para)
+        undoManager?.beginUndoGrouping()
+        super.insertNewline(sender)
+        let newPara = paragraph(at: selectedRange().location)
+        if marker(in: newPara) == nil { setParagraph(newPara, kind: next, indent: level) }
+        undoManager?.endUndoGrouping()
+    }
+
+    override func insertTab(_ sender: Any?) {
+        let sel = selectedRange()
+        let para = paragraph(at: sel.location)
+        let contentStart = para.location + (marker(in: para)?.length ?? 0)
+        // in a list, with several lines selected, or at the start of a line: Tab moves the line in
+        if marker(in: para) != nil || sel.length > 0 || sel.location == contentStart { shiftIndent(1) } else { super.insertTab(sender) }
+    }
+
+    override func insertBacktab(_ sender: Any?) { shiftIndent(-1) }
+
+    override func deleteBackward(_ sender: Any?) {
+        let sel = selectedRange()
+        if sel.length == 0 {
+            let para = paragraph(at: sel.location)
+            if let m = marker(in: para), sel.location <= para.location + m.length {
+                setParagraph(para, kind: .plain, indent: indent(of: para)); return
+            }
+            if sel.location == para.location, indent(of: para) > 0, marker(in: para) == nil {
+                setParagraph(para, kind: .plain, indent: indent(of: para) - 1); return
+            }
+        }
+        super.deleteBackward(sender)
+    }
+
+    // MARK: the mouse
+
+    private func characterIndex(at event: NSEvent) -> Int? {
+        guard let lm = layoutManager, let tc = textContainer, let ts = textStorage, ts.length > 0 else { return nil }
+        var p = convert(event.locationInWindow, from: nil)
+        p.x -= textContainerOrigin.x; p.y -= textContainerOrigin.y
+        let glyph = lm.glyphIndex(for: p, in: tc)
+        guard lm.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: tc).insetBy(dx: -3, dy: -2).contains(p) else { return nil }
+        let i = lm.characterIndexForGlyph(at: glyph)
+        return i < ts.length ? i : nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if let i = characterIndex(at: event), let ts = textStorage {
+            // a click on a checkbox ticks or unticks it
+            if let name = ts.attribute(.noteMarker, at: i, effectiveRange: nil) as? String, name != "bullet", ts.attribute(.attachment, at: i, effectiveRange: nil) != nil {
+                let para = paragraph(at: i)
+                if isEditable { setParagraph(para, kind: .check(name == "check"), indent: indent(of: para)) }
+                return
+            }
+            // a click on a picture or file link opens it (also while editing, where a click would otherwise only select)
+            if let name = RichText.fileName(ts.attribute(.link, at: i, effectiveRange: nil)), event.clickCount == 1, !event.modifierFlags.contains(.shift) {
+                if ts.attribute(.attachment, at: i, effectiveRange: nil) != nil { controller?.onOpenFile?(name); return }
+            }
+        }
+        super.mouseDown(with: event)
+    }
+
+    // MARK: copy, paste, drop
+
+    override func copy(_ sender: Any?) {
+        super.copy(sender)
+        addMarkup()
+    }
+
+    override func cut(_ sender: Any?) {
+        let sel = selectedRange()
+        let markup = sel.length > 0 ? textStorage.map { RichText.doc(from: $0.attributedSubstring(from: sel), standard: standard).markup } : nil
+        super.cut(sender)
+        if let markup { NSPasteboard.general.addTypes([NoteTextView.markupType], owner: nil); NSPasteboard.general.setString(markup, forType: NoteTextView.markupType) }
+    }
+
+    /// Beside what AppKit copies, the selection in the note file's own form, so a paste inside the app keeps its
+    /// styling, lists and links.
+    private func addMarkup() {
+        let sel = selectedRange()
+        guard sel.length > 0, let ts = textStorage else { return }
+        let markup = RichText.doc(from: ts.attributedSubstring(from: sel), standard: standard).markup
+        NSPasteboard.general.addTypes([NoteTextView.markupType], owner: nil)
+        NSPasteboard.general.setString(markup, forType: NoteTextView.markupType)
+    }
+
+    override func paste(_ sender: Any?) {
+        let pb = NSPasteboard.general
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            controller?.onAttachFiles?(urls); return
+        }
+        if let markup = pb.string(forType: NoteTextView.markupType), let c = controller {
+            insertStyled(c.render(Doc.parse(markup))); return
+        }
+        if pb.string(forType: .string) != nil { pasteAsPlainText(sender); return }
+        for type in [NSPasteboard.PasteboardType.png, .tiff] {
+            if let data = pb.data(forType: type) { controller?.onAttachPicture?(data, type == .png ? "png" : "tiff"); return }
+        }
+        super.paste(sender)
+    }
+
+    /// Puts styled text in place of the selection, as one step that can be undone.
+    func insertStyled(_ text: NSAttributedString) {
+        guard let ts = textStorage else { return }
+        let sel = selectedRange()
+        guard shouldChangeText(in: sel, replacementString: text.string) else { return }
+        ts.replaceCharacters(in: sel, with: text)
+        didChangeText()
+        setSelectedRange(NSRange(location: sel.location + text.length, length: 0))
+        tidyMarkers()
+    }
+
+    /// After a paste: a list marker that ended up in the middle of a line is taken out (a marker only means
+    /// something at the start of its paragraph).
+    func tidyMarkers() {
+        guard let ts = textStorage else { return }
+        var stray: [NSRange] = []
+        ts.enumerateAttribute(.noteMarker, in: NSRange(location: 0, length: ts.length)) { value, range, _ in
+            guard value != nil else { return }
+            let para = self.ns.paragraphRange(for: NSRange(location: range.location, length: 0))
+            if range.location != para.location { stray.append(range) }
+        }
+        for r in stray.reversed() where shouldChangeText(in: r, replacementString: "") {
+            ts.replaceCharacters(in: r, with: ""); didChangeText()
+        }
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if isEditable, sender.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) { return .copy }
+        return super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if isEditable, sender.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) { return .copy }
+        return super.draggingUpdated(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if isEditable, let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            let p = convert(sender.draggingLocation, from: nil)
+            setSelectedRange(NSRange(location: characterIndexForInsertion(at: p), length: 0))
+            controller?.onAttachFiles?(urls)
+            return true
+        }
+        return super.performDragOperation(sender)
+    }
+}
+
+/// The editor as the rest of the app drives it: load a note's text, read it back, apply a style, and hear about changes.
+@MainActor
+final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
+    private(set) weak var textView: NoteTextView?
+    @Published var state = FormatState()
+    /// True from the first change until the text is read back for saving.
+    private(set) var dirty = false
+
+    var standard = TextStandard()
+    var showPictures = false
+    var pictureWidth = NoteFile.defaultPictureWidth
+    /// The picture for an attached file's name (nil = not a picture, or it is gone).
+    var pictureProvider: ((String) -> NSImage?)?
+
+    var onChange: (() -> Void)?
+    var onOpenFile: ((String) -> Void)?
+    var onOpenLink: ((URL) -> Void)?
+    var onAttachFiles: (([URL]) -> Void)?
+    var onAttachPicture: ((Data, String) -> Void)?
+
+    /// The text last loaded or saved: what a newly made text view starts with when the old one is already gone.
+    private var shadow: Doc?
+    private var loading = false
+
+    /// A text view made by SwiftUI takes over: it shows what the previous one showed (the window was rebuilt, the
+    /// view was switched), or the text waiting to be shown.
+    func adopt(_ tv: NoteTextView) {
+        guard tv !== textView else { return }
+        let doc = textView?.textStorage.map { RichText.doc(from: $0, standard: standard) } ?? shadow
+        let wasDirty = dirty
+        textView = tv
+        if let doc { apply(doc); dirty = wasDirty }
+    }
+
+    func render(_ doc: Doc) -> NSAttributedString {
+        RichText.attributed(doc, standard: standard, pictureWidth: pictureWidth, pictures: showPictures ? pictureProvider : nil)
+    }
+
+    /// Shows this text (replacing what was there; nothing to undo back to).
+    func load(_ doc: Doc) {
+        shadow = doc
+        dirty = false
+        apply(doc)
+    }
+
+    private func apply(_ doc: Doc) {
+        guard let tv = textView, let ts = tv.textStorage else { return }
+        loading = true
+        ts.setAttributedString(render(doc))
+        tv.undoManager?.removeAllActions()
+        tv.typingAttributes = baseTyping()
+        tv.setSelectedRange(NSRange(location: 0, length: 0))
+        tv.scroll(.zero)
+        loading = false
+        dirty = false
+        refreshState()
+    }
+
+    private func baseTyping() -> [NSAttributedString.Key: Any] {
+        var a = RichText.attributes(Run(""), standard: standard)
+        a[.paragraphStyle] = RichText.paragraphStyle(kind: .plain, indent: 0)
+        return a
+    }
+
+    /// The text as it is now.
+    func currentDoc() -> Doc {
+        guard let ts = textView?.textStorage else { return shadow ?? Doc() }
+        return RichText.doc(from: ts, standard: standard)
+    }
+
+    /// Called once the text has been saved.
+    func markSaved(_ doc: Doc) { dirty = false; shadow = doc }
+
+    /// Draws the same text again (after "show pictures" or their size changed), keeping the place.
+    func redraw() {
+        guard let tv = textView, let ts = tv.textStorage else { return }
+        let doc = currentDoc()
+        let sel = tv.selectedRange(), visible = tv.visibleRect.origin
+        let wasDirty = dirty
+        loading = true
+        ts.setAttributedString(render(doc))
+        loading = false
+        dirty = wasDirty
+        tv.setSelectedRange(NSRange(location: min(sel.location, ts.length), length: 0))
+        tv.scroll(visible)
+    }
+
+    func focus() { if let tv = textView { tv.window?.makeFirstResponder(tv) } }
+
+    // MARK: styles
+
+    private func changeFont(_ change: (NSFont, [NSAttributedString.Key: Any]) -> (NSFont, String?)) {
+        guard let tv = textView, let ts = tv.textStorage else { return }
+        let sel = tv.selectedRange()
+        func applied(_ a: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any] {
+            var out = a
+            let font = (a[.font] as? NSFont) ?? RichText.font(face: standard.face, size: standard.size, bold: false, italic: false)
+            let (f, face) = change(font, a)
+            out[.font] = f
+            if let face { if face.isEmpty { out.removeValue(forKey: .noteFace) } else { out[.noteFace] = face } }
+            return out
+        }
+        if sel.length == 0 { tv.typingAttributes = applied(tv.typingAttributes); refreshState(); return }
+        guard tv.shouldChangeText(in: sel, replacementString: nil) else { return }
+        ts.beginEditing()
+        ts.enumerateAttributes(in: sel) { a, range, _ in
+            if a[.noteMarker] != nil || a[.attachment] != nil { return }
+            let new = applied(a)
+            ts.addAttribute(.font, value: new[.font]!, range: range)
+            if let face = new[.noteFace] { ts.addAttribute(.noteFace, value: face, range: range) } else { ts.removeAttribute(.noteFace, range: range) }
+        }
+        ts.endEditing()
+        tv.didChangeText()
+        refreshState()
+    }
+
+    private func face(of a: [NSAttributedString.Key: Any]) -> String { (a[.noteFace] as? String) ?? standard.face }
+
+    func toggleBold() {
+        let on = !state.bold
+        changeFont { f, a in (RichText.font(face: self.face(of: a), size: Double(f.pointSize), bold: on, italic: RichText.isItalic(f)), nil) }
+    }
+
+    func toggleItalic() {
+        let on = !state.italic
+        changeFont { f, a in (RichText.font(face: self.face(of: a), size: Double(f.pointSize), bold: RichText.isBold(f), italic: on), nil) }
+    }
+
+    func setFace(_ face: String) {
+        changeFont { f, _ in (RichText.font(face: face.isEmpty ? self.standard.face : face, size: Double(f.pointSize), bold: RichText.isBold(f), italic: RichText.isItalic(f)), face) }
+    }
+
+    func setSize(_ size: Double) {
+        let s = min(max(size, 8), 96)
+        changeFont { f, a in (RichText.font(face: self.face(of: a), size: s, bold: RichText.isBold(f), italic: RichText.isItalic(f)), nil) }
+    }
+
+    func toggleUnderline() {
+        guard let tv = textView, let ts = tv.textStorage else { return }
+        let on = !state.underline
+        let sel = tv.selectedRange()
+        if sel.length == 0 {
+            var a = tv.typingAttributes
+            if on { a[.underlineStyle] = NSUnderlineStyle.single.rawValue } else { a.removeValue(forKey: .underlineStyle) }
+            tv.typingAttributes = a; refreshState(); return
+        }
+        guard tv.shouldChangeText(in: sel, replacementString: nil) else { return }
+        if on { ts.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: sel) } else { ts.removeAttribute(.underlineStyle, range: sel) }
+        tv.didChangeText()
+        refreshState()
+    }
+
+    func toggleBullets() { textView?.toggleList(.bullet) }
+    func toggleChecklist() { textView?.toggleList(.check(false)) }
+    func indent() { textView?.shiftIndent(1) }
+    func outdent() { textView?.shiftIndent(-1) }
+
+    /// The words selected (what a new link would be called).
+    var selectedText: String {
+        guard let tv = textView else { return "" }
+        return (tv.string as NSString).substring(with: tv.selectedRange()).replacingOccurrences(of: "\u{FFFC}", with: "")
+    }
+
+    /// Puts a link in place of the selection.
+    func insertLink(name: String, target: String) {
+        guard let tv = textView else { return }
+        var r = Run(name.isEmpty ? target : name, link: target)
+        r.bold = state.bold; r.italic = state.italic
+        tv.insertStyled(render(Doc(paras: [Para(runs: [r])])))
+        tv.typingAttributes = typingWithoutLink(tv.typingAttributes)
+    }
+
+    /// Puts links to attached files at the insertion point (pictures are drawn when the note shows pictures).
+    func insertFiles(_ names: [String]) {
+        guard let tv = textView, !names.isEmpty else { return }
+        var runs: [Run] = []
+        for (i, n) in names.enumerated() {
+            if i > 0 { runs.append(Run(" ")) }
+            runs.append(Run(n, link: Doc.attachmentLink(n)))
+        }
+        runs.append(Run(" "))
+        tv.insertStyled(render(Doc(paras: [Para(runs: runs)])))
+        tv.typingAttributes = typingWithoutLink(tv.typingAttributes)
+    }
+
+    /// Takes every link to this attached file out of the text. Returns true when there was one.
+    @discardableResult
+    func removeLinks(toFile name: String) -> Bool {
+        guard let tv = textView, let ts = tv.textStorage else { return false }
+        var ranges: [NSRange] = []
+        ts.enumerateAttribute(.link, in: NSRange(location: 0, length: ts.length)) { value, range, _ in
+            if RichText.fileName(value)?.lowercased() == name.lowercased() { ranges.append(range) }
+        }
+        for r in ranges.reversed() where tv.shouldChangeText(in: r, replacementString: "") {
+            ts.replaceCharacters(in: r, with: ""); tv.didChangeText()
+        }
+        return !ranges.isEmpty
+    }
+
+    private func typingWithoutLink(_ a: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any] {
+        var out = a
+        for k in [NSAttributedString.Key.link, .attachment, .noteMarker, .noteLinkText] { out.removeValue(forKey: k) }
+        out[.foregroundColor] = NSColor.labelColor
+        return out
+    }
+
+    // MARK: what the bar shows
+
+    func refreshState() {
+        guard let tv = textView, let ts = tv.textStorage else { return }
+        let sel = tv.selectedRange()
+        var a = tv.typingAttributes
+        if sel.length > 0, sel.location < ts.length {
+            // the first real character of the selection speaks for it
+            var at = sel.location
+            while at < NSMaxRange(sel) - 1, ts.attribute(.noteMarker, at: at, effectiveRange: nil) != nil { at += 1 }
+            a = ts.attributes(at: at, effectiveRange: nil)
+        }
+        let font = (a[.font] as? NSFont) ?? RichText.font(face: standard.face, size: standard.size, bold: false, italic: false)
+        var s = FormatState()
+        s.bold = RichText.isBold(font); s.italic = RichText.isItalic(font)
+        s.underline = ((a[.underlineStyle] as? Int) ?? 0) != 0
+        s.face = (a[.noteFace] as? String) ?? ""
+        s.size = Double(font.pointSize)
+        s.kind = tv.kind(of: tv.paragraph(at: sel.location))
+        if s != state { state = s }
+    }
+
+    // MARK: NSTextViewDelegate
+
+    func textDidChange(_ notification: Notification) {
+        guard !loading else { return }
+        dirty = true
+        onChange?()
+        refreshState()
+    }
+
+    func textViewDidChangeSelection(_ notification: Notification) { if !loading { refreshState() } }
+
+    func textView(_ textView: NSTextView, shouldChangeTypingAttributes old: [String: Any] = [:], toAttributes new: [NSAttributedString.Key: Any] = [:]) -> [NSAttributedString.Key: Any] {
+        // what is typed next is never part of a marker, a link or a picture
+        typingWithoutLink(new)
+    }
+
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        if let name = RichText.fileName(link) { onOpenFile?(name); return true }
+        if let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:)) { onOpenLink?(url); return true }
+        return false
+    }
+}
+
+/// The editor in a SwiftUI layout.
+struct NoteEditorView: NSViewRepresentable {
+    let controller: EditorController
+    var editable = true
+    var inset = NSSize(width: 24, height: 18)
+
+    func makeNSView(context: Context) -> NSScrollView {
+        // TextKit 1 on purpose: attachment cells (the checkboxes) and exact hit-testing need its layout manager
+        let storage = NSTextStorage()
+        let layout = NSLayoutManager()
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: NSSize(width: 400, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        layout.addTextContainer(container)
+        let tv = NoteTextView(frame: .zero, textContainer: container)
+        tv.controller = controller
+        tv.delegate = controller
+        tv.isEditable = editable
+        tv.isSelectable = true
+        tv.isRichText = true
+        tv.importsGraphics = false
+        tv.allowsUndo = true
+        tv.usesFindBar = true
+        tv.isIncrementalSearchingEnabled = true
+        tv.drawsBackground = false
+        tv.isAutomaticQuoteSubstitutionEnabled = false
+        tv.isAutomaticDashSubstitutionEnabled = false
+        tv.isAutomaticLinkDetectionEnabled = false
+        tv.isAutomaticTextReplacementEnabled = false
+        tv.isContinuousSpellCheckingEnabled = true
+        tv.textContainerInset = inset
+        tv.isVerticallyResizable = true
+        tv.isHorizontallyResizable = false
+        tv.autoresizingMask = [.width]
+        tv.minSize = NSSize(width: 0, height: 0)
+        tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        tv.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .underlineStyle: NSUnderlineStyle.single.rawValue, .cursor: NSCursor.pointingHand]
+        tv.insertionPointColor = Theme.accentNS
+        tv.registerForDraggedTypes([.fileURL])
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = tv
+        controller.adopt(tv)
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let tv = scroll.documentView as? NoteTextView else { return }
+        if tv.isEditable != editable { tv.isEditable = editable }
+        if tv.textContainerInset != inset { tv.textContainerInset = inset }
+        tv.insertionPointColor = Theme.accentNS
+    }
+}

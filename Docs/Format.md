@@ -1,0 +1,105 @@
+# How notes are kept on disk
+
+Everything is in the **notes folder** (Settings › General; to begin with `~/My Notes`). The folders mirror the
+window one for one, so the notes can be read, copied or rescued with Finder and a text editor.
+
+## Folders
+
+```
+<notes folder>/
+  _my_notes.yaml                         the order of the tabs
+  My_work_tab/                           a tab — the folder name ends in _tab
+    _tab.yaml                            the tab's exact title, colour, tags, and the order of what it holds
+    Quick_thoughts_note/                 a note directly in the tab
+    project_1/                           a directory — no ending
+      _directory.yaml                    the directory's exact title, tags, and the order of what it holds
+      deployment_information/
+        _directory.yaml
+        How_I_do_a_deployment_note/      a note — the folder name ends in _note
+          note.yaml                      the note
+          attachments/                   its attached files, under their own names
+          versions/                      earlier copies of note.yaml, named by date and time
+```
+
+### Names
+
+A folder's name comes from the title:
+
+- spaces become underscores, and so do the three characters a folder name can't hold (`/`, `:`, `\`);
+- a tab gets `_tab` at the end and a note `_note`; a directory gets nothing;
+- if the name is taken, a number is added: `Plan_note`, `Plan_2_note`.
+
+The **exact title is kept inside the YAML file**, so "My notes" and "My_notes" can both exist and nothing about a
+title is lost. Renaming in the app renames the folder too.
+
+What makes a folder a note is the `note.yaml` inside it, not its name. A folder at the top of the notes folder is a
+tab; any other folder without a `note.yaml` is a directory.
+
+## The files
+
+All of them are plain YAML: `key: value` lines you can read and edit.
+
+`_tab.yaml` / `_directory.yaml`:
+
+```yaml
+id: "6F2C…"                 # stays the same when the item is renamed or moved
+title: "My work"
+color: "yellow"             # tabs only: yellow, pink, blue, green, orange, purple, teal, red
+tags: []
+order:                      # the folder names of what it holds, in the order shown
+  - "project_1"
+  - "Quick_thoughts_note"
+```
+
+`note.yaml`:
+
+```yaml
+id: "A91B…"
+title: "How I do a deployment"
+tags:
+  - "deploy"
+  - "checklist"
+created: "2026-12-07T15:42:10Z"
+modified: "2026-12-07T16:03:55Z"
+pictures: "shown"           # "shown" = pictures are drawn in the note; "links" = they are links
+picture_width: "320"        # how wide they are drawn, in points
+body: |2-
+  Every release goes out the same way. **Never skip the backup step**.
+
+  - [x] Tell the team
+  - [ ] Back up the database
+      - a sub-bullet (four spaces in)
+  See the [Deployment dashboard](https://example.com) and [diagram.png](attachments/diagram.png).
+```
+
+### The text (`body`)
+
+One line per paragraph, written Markdown-style. Every line of the body is two spaces in (that is YAML's rule for a
+block of text; `|2-` says so).
+
+| Written | Means |
+|---|---|
+| `plain text` | a paragraph |
+| four spaces before a line | one level of indent (tabbed over); eight spaces = two levels |
+| `- text` | a bullet (indent it for a sub-bullet) |
+| `- [ ] text` / `- [x] text` | a checkbox, empty / ticked |
+| `**bold**`, `*italic*`, `<u>underline</u>` | styles |
+| `<font face="Georgia" size="18">text</font>` | another typeface and / or size (either part may be left out) |
+| `[name](https://example.com)` | a link |
+| `[name](attachments/file.png)` | an attached file (in the note's `attachments` folder) |
+| `\*`, `\[`, `\<`, `\\`, `\-` at the start | a backslash keeps the next character as plain text |
+
+## Doing things by hand
+
+The app is meant to be the only thing that changes the notes folder, but it copes when something else does:
+
+- **A folder made or copied by hand** is taken in the next time the app opens: it gets a title from its name
+  (underscores become spaces) and its own `id`.
+- **A missing or damaged `_tab.yaml` / `_directory.yaml`** only loses the exact title, tags and order; the notes
+  inside are untouched.
+- **A note whose `note.yaml` you edit by hand** shows your changes the next time it is opened. Plain values without
+  quotes, `[a, b]` lists and `#` comments are understood.
+- Quit the app before changing things by hand, so it does not save over your change.
+
+The app's own settings are not in the notes folder: they are in `~/Library/Application Support/My Notes/settings.json`
+(automatic backups go in `Backups` there unless you choose another folder).
