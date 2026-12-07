@@ -1,0 +1,457 @@
+// The notes folder on disk, and everything that changes it. The layout mirrors what the window shows, one folder
+// per item, so the notes can be read without the app (Docs/Format.md):
+//
+//   <notes folder>/_my_notes.yaml                         the order of the tabs
+//   <notes folder>/My_work_tab/_tab.yaml                  the tab's exact title, colour, tags, order of what it holds
+//   <notes folder>/My_work_tab/project_1/_directory.yaml  the same for a directory
+//   …/How_I_do_a_deployment_note/note.yaml                the note: title, tags, dates and its text
+//   …/How_I_do_a_deployment_note/attachments/             its attached files
+//   …/How_I_do_a_deployment_note/versions/                earlier copies of note.yaml
+//
+// Nothing here deletes for good: what is removed goes to the Mac's Trash (`trash`), and files are written whole or
+// not at all.
+import Foundation
+
+public enum StoreError: LocalizedError, Equatable {
+    case notEmpty(title: String, kind: NodeKind, notes: Int, directories: Int)
+    case intoItself
+    case wrongPlace(String)
+    case missing(String)
+    case failed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notEmpty(let title, let kind, let notes, let directories):
+            var parts: [String] = []
+            if notes > 0 { parts.append(notes == 1 ? "1 note" : "\(notes) notes") }
+            if directories > 0 { parts.append(directories == 1 ? "1 directory" : "\(directories) directories") }
+            let what = kind == .tab ? "The tab" : "The directory"
+            return "\(what) “\(title)” still holds \(parts.joined(separator: " and ")). Move or delete what is in it first."
+        case .intoItself: return "A directory can't be moved into itself."
+        case .wrongPlace(let s): return s
+        case .missing(let s): return "“\(s)” is no longer in the notes folder."
+        case .failed(let s): return s
+        }
+    }
+}
+
+/// An earlier copy of a note.
+public struct NoteVersion: Identifiable, Equatable, Sendable {
+    public var url: URL
+    public var date: Date
+    public var id: String { url.lastPathComponent }
+}
+
+public final class NotesStore: @unchecked Sendable {
+    public let root: URL
+    /// How something is removed. The app sends it to the Mac's Trash; tests replace this.
+    public var trash: (URL) throws -> Void = { url in try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+    /// A new earlier copy is kept only when the newest one is at least this old (so one sitting of typing is one version).
+    public var versionGap: TimeInterval = 10 * 60
+    public var now: () -> Date = { Date() }
+
+    private let fm = FileManager.default
+
+    public init(root: URL) { self.root = root.standardizedFileURL }
+
+    /// Makes the notes folder if it is missing.
+    public func prepare() throws {
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    // MARK: - reading
+
+    public func load() -> Library {
+        var seen = Set<String>()
+        let rootOrder = readYaml(root.appendingPathComponent(Naming.rootFile)).list("order")
+        let tabs = folders(in: root, order: rootOrder).map { loadContainer($0, kind: .tab, seen: &seen) }
+        return Library(root: root, tabs: tabs)
+    }
+
+    private func loadContainer(_ folder: URL, kind: NodeKind, seen: inout Set<String>) -> Node {
+        let file = folder.appendingPathComponent(kind == .tab ? Naming.tabFile : Naming.directoryFile)
+        var y = readYaml(file)
+        var id = y.string("id") ?? ""
+        if id.isEmpty || seen.contains(id) {
+            // a folder made or copied outside the app: it gets its own id, written down so it stays the same
+            id = UUID().uuidString; y["id"] = .string(id)
+            if y.string("title") == nil { y["title"] = .string(Naming.title(fromFolder: folder.lastPathComponent, suffix: kind == .tab ? Naming.tabSuffix : "")) }
+            try? write(y, to: file)
+        }
+        seen.insert(id)
+        let title = y.string("title").flatMap { $0.isEmpty ? nil : $0 }
+            ?? Naming.title(fromFolder: folder.lastPathComponent, suffix: kind == .tab ? Naming.tabSuffix : "")
+        var node = Node(id: id, kind: kind, title: title, tags: Tags.clean(y.list("tags")), url: folder)
+        if kind == .tab { node.color = y.string("color") }
+        for child in folders(in: folder, order: y.list("order")) {
+            if isNote(child) { node.children.append(loadNote(child, seen: &seen)) }
+            else { node.children.append(loadContainer(child, kind: .directory, seen: &seen)) }
+        }
+        return node
+    }
+
+    private func loadNote(_ folder: URL, seen: inout Set<String>) -> Node {
+        let file = folder.appendingPathComponent(Naming.noteFile)
+        let y = readYaml(file)
+        var note = NoteFile(yaml: y, fallbackTitle: Naming.title(fromFolder: folder.lastPathComponent, suffix: Naming.noteSuffix))
+        if y.string("id") == nil || seen.contains(note.id) {
+            if seen.contains(note.id) { note.id = UUID().uuidString }
+            try? write(note.yaml, to: file)
+        }
+        seen.insert(note.id)
+        var node = Node(id: note.id, kind: .note, title: note.title, tags: note.tags, url: folder)
+        node.modified = note.modified
+        node.text = note.doc.plainText
+        return node
+    }
+
+    public func isNote(_ folder: URL) -> Bool { fm.fileExists(atPath: folder.appendingPathComponent(Naming.noteFile).path) }
+
+    /// The sub-folders of `folder` (hidden ones left out), in the kept order; ones the order doesn't know come last, by name.
+    private func folders(in folder: URL, order: [String]) -> [URL] {
+        let names = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { name in
+            guard !name.hasPrefix(".") else { return false }
+            var isDir: ObjCBool = false
+            return fm.fileExists(atPath: folder.appendingPathComponent(name).path, isDirectory: &isDir) && isDir.boolValue
+        }
+        var rank: [String: Int] = [:]
+        for (i, n) in order.enumerated() where rank[n] == nil { rank[n] = i }
+        let sorted = names.sorted { a, b in
+            switch (rank[a], rank[b]) {
+            case let (x?, y?): return x < y
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return a.localizedStandardCompare(b) == .orderedAscending
+            }
+        }
+        return sorted.map { folder.appendingPathComponent($0, isDirectory: true) }
+    }
+
+    func readYaml(_ file: URL) -> YamlDoc {
+        guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) else { return YamlDoc() }
+        return YamlDoc.parse(text)
+    }
+
+    /// Written whole or not at all.
+    func write(_ y: YamlDoc, to file: URL) throws {
+        try Data(y.text.utf8).write(to: file, options: .atomic)
+    }
+
+    // MARK: - what a folder is, and its settings file
+
+    private func isRoot(_ folder: URL) -> Bool { folder.standardizedFileURL.path == root.path }
+    private func isTab(_ folder: URL) -> Bool { folder.standardizedFileURL.deletingLastPathComponent().path == root.path }
+
+    private func metaFile(_ folder: URL) -> URL {
+        if isRoot(folder) { return folder.appendingPathComponent(Naming.rootFile) }
+        if isNote(folder) { return folder.appendingPathComponent(Naming.noteFile) }
+        return folder.appendingPathComponent(isTab(folder) ? Naming.tabFile : Naming.directoryFile)
+    }
+
+    private func change(_ folder: URL, _ edit: (inout YamlDoc) -> Void) throws {
+        let file = metaFile(folder)
+        var y = readYaml(file)
+        edit(&y)
+        try write(y, to: file)
+    }
+
+    private func order(of folder: URL) -> [String] {
+        folders(in: folder, order: readYaml(metaFile(folder)).list("order")).map(\.lastPathComponent)
+    }
+
+    private func setOrder(_ names: [String], of folder: URL) throws {
+        try change(folder) { $0["order"] = .list(names) }
+    }
+
+    private func inside(_ child: URL, _ parent: URL) -> Bool {
+        let c = child.standardizedFileURL.pathComponents, p = parent.standardizedFileURL.pathComponents
+        return c.count >= p.count && Array(c.prefix(p.count)) == p
+    }
+
+    private func check(_ folder: URL) throws {
+        guard inside(folder, root), fm.fileExists(atPath: folder.path) else { throw StoreError.missing(folder.lastPathComponent) }
+    }
+
+    // MARK: - making
+
+    @discardableResult
+    public func createTab(title: String) throws -> URL {
+        try prepare()
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = Naming.unique(t, suffix: Naming.tabSuffix, in: root)
+        let folder = root.appendingPathComponent(name, isDirectory: true)
+        let existing = order(of: root)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        var y = YamlDoc()
+        y["id"] = .string(UUID().uuidString); y["title"] = .string(t.isEmpty ? "Untitled" : t)
+        y["color"] = .string(TabColors.all[existing.count % TabColors.all.count])
+        y["tags"] = .list([]); y["order"] = .list([])
+        try write(y, to: folder.appendingPathComponent(Naming.tabFile))
+        try setOrder(existing + [name], of: root)
+        return folder
+    }
+
+    @discardableResult
+    public func createDirectory(title: String, in parent: URL) throws -> URL {
+        try check(parent)
+        guard !isRoot(parent), !isNote(parent) else { throw StoreError.wrongPlace("A directory goes in a tab or in another directory.") }
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        // a directory may not take a note's or a tab's ending by accident — it is told apart by what it holds
+        let name = Naming.unique(t, suffix: "", in: parent)
+        let folder = parent.appendingPathComponent(name, isDirectory: true)
+        let existing = order(of: parent)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        var y = YamlDoc()
+        y["id"] = .string(UUID().uuidString); y["title"] = .string(t.isEmpty ? "Untitled" : t); y["tags"] = .list([]); y["order"] = .list([])
+        try write(y, to: folder.appendingPathComponent(Naming.directoryFile))
+        try setOrder(existing + [name], of: parent)
+        return folder
+    }
+
+    @discardableResult
+    public func createNote(title: String, in parent: URL) throws -> URL {
+        try check(parent)
+        guard !isRoot(parent), !isNote(parent) else { throw StoreError.wrongPlace("A note goes in a tab or in a directory.") }
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = Naming.unique(t, suffix: Naming.noteSuffix, in: parent)
+        let folder = parent.appendingPathComponent(name, isDirectory: true)
+        let existing = order(of: parent)
+        try fm.createDirectory(at: folder.appendingPathComponent(Naming.attachments), withIntermediateDirectories: true)
+        let note = NoteFile(title: t.isEmpty ? "Untitled" : t, created: now(), modified: now())
+        try write(note.yaml, to: folder.appendingPathComponent(Naming.noteFile))
+        try setOrder(existing + [name], of: parent)
+        return folder
+    }
+
+    // MARK: - changing
+
+    /// Gives the item a new title; its folder is renamed to match. Returns the folder's new place.
+    @discardableResult
+    public func rename(_ folder: URL, to title: String) throws -> URL {
+        try check(folder)
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { throw StoreError.failed("A name can't be empty.") }
+        let parent = folder.deletingLastPathComponent()
+        let suffix = isNote(folder) ? Naming.noteSuffix : (isTab(folder) ? Naming.tabSuffix : "")
+        try change(folder) { $0["title"] = .string(t) }
+        let old = folder.lastPathComponent
+        var name = Naming.base(t) + suffix
+        if name.lowercased() != old.lowercased() { name = Naming.unique(t, suffix: suffix, in: parent) }
+        guard name != old else { return folder }
+        let names = order(of: parent)
+        let dest = parent.appendingPathComponent(name, isDirectory: true)
+        if name.lowercased() == old.lowercased() {
+            // only the letters' case changes: go by way of another name, as the disk treats both as one
+            let mid = parent.appendingPathComponent(".renaming-\(UUID().uuidString)")
+            try fm.moveItem(at: folder, to: mid); try fm.moveItem(at: mid, to: dest)
+        } else {
+            try fm.moveItem(at: folder, to: dest)
+        }
+        try setOrder(names.map { $0 == old ? name : $0 }, of: parent)
+        return dest
+    }
+
+    public func setTags(_ tags: [String], of folder: URL) throws {
+        try check(folder)
+        try change(folder) { $0["tags"] = .list(Tags.clean(tags)) }
+    }
+
+    public func setColor(_ color: String, ofTab folder: URL) throws {
+        try check(folder)
+        try change(folder) { $0["color"] = .string(color) }
+    }
+
+    /// Removes the item (to the Trash). A tab or directory that still holds something is refused unless
+    /// `allowNonEmpty` (the switch in Settings for removing a lot at once).
+    public func delete(_ folder: URL, allowNonEmpty: Bool) throws {
+        try check(folder)
+        guard !isRoot(folder) else { throw StoreError.failed("The notes folder itself can't be deleted here.") }
+        if !isNote(folder) && !allowNonEmpty {
+            var seen = Set<String>()
+            let node = loadContainer(folder, kind: isTab(folder) ? .tab : .directory, seen: &seen)
+            if !node.children.isEmpty {
+                throw StoreError.notEmpty(title: node.title, kind: node.kind, notes: node.noteCount, directories: node.directoryCount)
+            }
+        }
+        let parent = folder.deletingLastPathComponent()
+        let names = order(of: parent)
+        try trash(folder)
+        try setOrder(names.filter { $0 != folder.lastPathComponent }, of: parent)
+    }
+
+    /// Moves a note or directory into `newParent` (a tab or directory), placed before the item named `before`
+    /// (nil = at the end). The same call reorders within one place. Returns the folder's new place.
+    @discardableResult
+    public func move(_ folder: URL, into newParent: URL, before: String? = nil) throws -> URL {
+        try check(folder); try check(newParent)
+        guard !isRoot(folder), !isTab(folder) else { throw StoreError.wrongPlace("A tab can't be put inside something else.") }
+        guard !isRoot(newParent), !isNote(newParent) else { throw StoreError.wrongPlace("Notes and directories go in a tab or in a directory.") }
+        guard !inside(newParent, folder) else { throw StoreError.intoItself }
+        let oldParent = folder.deletingLastPathComponent()
+        let old = folder.lastPathComponent
+        func place(_ name: String, in names: [String]) -> [String] {
+            var n = names.filter { $0 != name }
+            if let before, before != name, let i = n.firstIndex(of: before) { n.insert(name, at: i) } else { n.append(name) }
+            return n
+        }
+        if oldParent.standardizedFileURL.path == newParent.standardizedFileURL.path {
+            try setOrder(place(old, in: order(of: oldParent)), of: oldParent)
+            return folder
+        }
+        var name = old
+        let taken = Set(((try? fm.contentsOfDirectory(atPath: newParent.path)) ?? []).map { $0.lowercased() })
+        if taken.contains(name.lowercased()) {
+            let suffix = isNote(folder) ? Naming.noteSuffix : ""
+            name = Naming.unique(Naming.title(fromFolder: old, suffix: suffix), suffix: suffix, in: newParent)
+        }
+        let oldNames = order(of: oldParent), newNames = order(of: newParent)
+        let dest = newParent.appendingPathComponent(name, isDirectory: true)
+        try fm.moveItem(at: folder, to: dest)
+        try setOrder(oldNames.filter { $0 != old }, of: oldParent)
+        try setOrder(place(name, in: newNames), of: newParent)
+        return dest
+    }
+
+    /// Puts a tab before another one (nil = last).
+    public func moveTab(_ folder: URL, before: String?) throws {
+        try check(folder)
+        guard isTab(folder) else { return }
+        var names = order(of: root).filter { $0 != folder.lastPathComponent }
+        if let before, let i = names.firstIndex(of: before) { names.insert(folder.lastPathComponent, at: i) } else { names.append(folder.lastPathComponent) }
+        try setOrder(names, of: root)
+    }
+
+    /// Orders what a tab or directory holds: directories first, then notes, each by title.
+    public func sortByName(_ folder: URL) throws {
+        try check(folder)
+        var seen = Set<String>()
+        let node = loadContainer(folder, kind: isTab(folder) ? .tab : .directory, seen: &seen)
+        let sorted = node.children.sorted { a, b in
+            if a.isContainer != b.isContainer { return a.isContainer }
+            return a.title.localizedStandardCompare(b.title) == .orderedAscending
+        }
+        try setOrder(sorted.map { $0.url.lastPathComponent }, of: folder)
+    }
+
+    // MARK: - notes
+
+    public func readNote(_ folder: URL) throws -> NoteFile {
+        let file = folder.appendingPathComponent(Naming.noteFile)
+        guard fm.fileExists(atPath: file.path) else { throw StoreError.missing(folder.lastPathComponent) }
+        return NoteFile(yaml: readYaml(file), fallbackTitle: Naming.title(fromFolder: folder.lastPathComponent, suffix: Naming.noteSuffix))
+    }
+
+    /// Saves a note's text and picture settings. Before the file is replaced, the copy on disk is kept as an earlier
+    /// version when the newest kept one is old enough; then versions beyond `keepVersions` are removed, oldest first.
+    /// Returns false when nothing had changed (nothing is written then).
+    @discardableResult
+    public func saveNote(_ folder: URL, body: String, showPictures: Bool, pictureWidth: Int, keepVersions: Int) throws -> Bool {
+        var note = try readNote(folder)
+        let clean = Yaml.cleanBlock(body)
+        guard note.body != clean || note.showPictures != showPictures || note.pictureWidth != pictureWidth else { return false }
+        if note.body != clean { try keepVersion(of: folder, current: note, keep: keepVersions, force: false) }
+        note.body = clean; note.showPictures = showPictures; note.pictureWidth = pictureWidth; note.modified = now()
+        if note.created == nil { note.created = note.modified }
+        try write(note.yaml, to: folder.appendingPathComponent(Naming.noteFile))
+        return true
+    }
+
+    // MARK: - versions
+
+    private static let versionStamp: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd_HH-mm-ss"; return f
+    }()
+
+    /// Earlier copies of the note, newest first.
+    public func versions(of folder: URL) -> [NoteVersion] {
+        let dir = folder.appendingPathComponent(Naming.versions)
+        let names = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+        return names.compactMap { name -> NoteVersion? in
+            guard name.hasSuffix(".yaml"), let d = NotesStore.versionStamp.date(from: String(name.dropLast(5).prefix(19))) else { return nil }
+            return NoteVersion(url: dir.appendingPathComponent(name), date: d)
+        }.sorted { $0.date > $1.date || ($0.date == $1.date && $0.url.lastPathComponent > $1.url.lastPathComponent) }
+    }
+
+    public func readVersion(_ v: NoteVersion) -> NoteFile {
+        NoteFile(yaml: readYaml(v.url), fallbackTitle: "")
+    }
+
+    private func keepVersion(of folder: URL, current: NoteFile, keep: Int, force: Bool) throws {
+        let dir = folder.appendingPathComponent(Naming.versions)
+        var existing = versions(of: folder)
+        let worthKeeping = !current.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let due = force || existing.first.map { now().timeIntervalSince($0.date) >= versionGap } ?? true
+        if keep > 0 && worthKeeping && due {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            var name = NotesStore.versionStamp.string(from: now()), n = 2
+            while fm.fileExists(atPath: dir.appendingPathComponent(name + ".yaml").path) { name = NotesStore.versionStamp.string(from: now()) + "_\(n)"; n += 1 }
+            try write(current.yaml, to: dir.appendingPathComponent(name + ".yaml"))
+            existing = versions(of: folder)
+        }
+        // the oldest go first; a version is a copy of something already saved, so these are removed outright
+        for old in existing.dropFirst(max(0, keep)) { try? fm.removeItem(at: old.url) }
+    }
+
+    /// Removes earlier copies beyond `keep` (after the number in Settings was lowered).
+    public func pruneVersions(of folder: URL, keep: Int) {
+        for old in versions(of: folder).dropFirst(max(0, keep)) { try? fm.removeItem(at: old.url) }
+    }
+
+    /// Makes an earlier copy the note's text again. What the note says now is kept as a version first.
+    public func restoreVersion(_ v: NoteVersion, of folder: URL, keepVersions: Int) throws {
+        let old = readVersion(v)
+        var note = try readNote(folder)
+        guard note.body != old.body else { return }
+        try keepVersion(of: folder, current: note, keep: max(keepVersions, 1), force: true)
+        note.body = old.body; note.modified = now()
+        try write(note.yaml, to: folder.appendingPathComponent(Naming.noteFile))
+    }
+
+    // MARK: - attached files
+
+    public func attachmentsFolder(_ note: URL) -> URL { note.appendingPathComponent(Naming.attachments, isDirectory: true) }
+    public func attachmentURL(_ name: String, of note: URL) -> URL { attachmentsFolder(note).appendingPathComponent(name) }
+
+    /// The attached files that are there (hidden files left out).
+    public func attachments(of note: URL) -> [String] {
+        ((try? fm.contentsOfDirectory(atPath: attachmentsFolder(note).path)) ?? []).filter { !$0.hasPrefix(".") }.sorted()
+    }
+
+    /// Copies a file into the note's attachments folder; returns the name it has there.
+    public func attach(_ source: URL, to note: URL) throws -> String {
+        guard isNote(note) else { throw StoreError.missing(note.lastPathComponent) }
+        let dir = attachmentsFolder(note)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let name = Naming.uniqueFile(source.lastPathComponent, in: dir)
+        try fm.copyItem(at: source, to: dir.appendingPathComponent(name))
+        return name
+    }
+
+    /// Saves data (a pasted picture) as an attached file; returns the name it has there.
+    public func attach(_ data: Data, named original: String, to note: URL) throws -> String {
+        guard isNote(note) else { throw StoreError.missing(note.lastPathComponent) }
+        let dir = attachmentsFolder(note)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let name = Naming.uniqueFile(original, in: dir)
+        try data.write(to: dir.appendingPathComponent(name), options: .atomic)
+        return name
+    }
+
+    public func removeAttachment(_ name: String, of note: URL) throws {
+        let url = attachmentURL(name, of: note)
+        guard fm.fileExists(atPath: url.path) else { return }
+        try trash(url)
+    }
+
+    /// Removes (to the Trash) the attached files the note's text no longer refers to. Returns their names.
+    @discardableResult
+    public func removeUnusedAttachments(of note: URL) -> [String] {
+        guard let file = try? readNote(note) else { return [] }
+        let used = Set(file.doc.attachmentNames.map { $0.lowercased() })
+        var gone: [String] = []
+        for name in attachments(of: note) where !used.contains(name.lowercased()) {
+            if (try? trash(attachmentURL(name, of: note))) != nil { gone.append(name) }
+        }
+        return gone
+    }
+}

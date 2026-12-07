@@ -1,0 +1,138 @@
+// The app's own folder (settings, the automatic backups unless another folder is chosen) and the settings file.
+// The notes themselves are NOT in here: they are in the notes folder the person chooses in Settings.
+import Foundation
+
+public enum Home {
+    public static let environmentKey = "MYNOTES_HOME"
+    public static let folderName = "My Notes"
+
+    /// True inside a test run: the real folders are then never used.
+    public static var isTesting: Bool {
+        NSClassFromString("XCTestCase") != nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
+    private static let testFolder: URL = {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("mynotes-tests-\(ProcessInfo.processInfo.processIdentifier)")
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }()
+
+    /// `$MYNOTES_HOME` when set, a temporary folder inside a test run, otherwise ~/Library/Application Support/My Notes.
+    public static func folder(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        if let raw = environment[environmentKey]?.trimmingCharacters(in: .whitespaces), !raw.isEmpty {
+            return URL(fileURLWithPath: (raw as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        if isTesting { return testFolder }
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return support.appendingPathComponent(folderName, isDirectory: true)
+    }
+
+    /// Where notes go until the person chooses another folder: "My Notes" in the home folder (inside the app's own
+    /// folder when that was moved with `$MYNOTES_HOME`, or in a test run).
+    public static func defaultNotesFolder(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        if isTesting || !(environment[environmentKey] ?? "").isEmpty { return folder(environment: environment).appendingPathComponent("Notes", isDirectory: true) }
+        return URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("My Notes", isDirectory: true)
+    }
+}
+
+public enum Look: String, Codable, CaseIterable, Sendable { case system, light, dark }
+
+public enum BackupEvery: String, Codable, CaseIterable, Sendable {
+    case day, week, month
+    public var seconds: TimeInterval {
+        switch self { case .day: return 86_400; case .week: return 7 * 86_400; case .month: return 30 * 86_400 }
+    }
+    public var label: String {
+        switch self { case .day: return "Every day"; case .week: return "Every week"; case .month: return "Every month" }
+    }
+}
+
+public struct AppSettings: Codable, Equatable, Sendable {
+    /// Where the notes are kept; nil = `Home.defaultNotesFolder()`.
+    public var notesFolder: String?
+    public var look = Look.system
+    /// The accent colour's name (Themes.swift in the app).
+    public var accent = "yellow"
+    /// Tabs and directories that still hold something can be deleted (for removing a lot at once). Off by default.
+    public var allowDeletingWithData = false
+    /// How many earlier copies of each note are kept.
+    public var versionsToKeep = 20
+    /// The note is shown as a page on a desk instead of filling the window.
+    public var paperView = false
+    /// New notes draw their pictures inside the note.
+    public var showPicturesInNewNotes = true
+    /// The typeface and size text has until another is chosen ("" = the Mac's own typeface).
+    public var standardFace = ""
+    public var standardSize = 15.0
+
+    public var autoBackup = false
+    public var backupEvery = BackupEvery.day
+    public var backupsToKeep = 10
+    /// Where automatic backups go; nil = "Backups" in the app's own folder.
+    public var backupFolder: String?
+    public var lastAutoBackup: Date?
+
+    /// What the window was showing, so it opens the same way.
+    public var expanded: [String] = []
+    public var lastTab: String?
+    public var lastNote: String?
+
+    public static let versionsRange = 0...1000
+    public static let backupsRange = 1...500
+
+    public init() {}
+
+    // a settings file from an older or newer copy of the app still loads: every key is optional
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AppSettings()
+        notesFolder = try? c.decodeIfPresent(String.self, forKey: .notesFolder)
+        look = (try? c.decodeIfPresent(Look.self, forKey: .look)) ?? d.look
+        accent = (try? c.decodeIfPresent(String.self, forKey: .accent)) ?? d.accent
+        allowDeletingWithData = (try? c.decodeIfPresent(Bool.self, forKey: .allowDeletingWithData)) ?? d.allowDeletingWithData
+        versionsToKeep = AppSettings.clamp((try? c.decodeIfPresent(Int.self, forKey: .versionsToKeep)) ?? d.versionsToKeep, AppSettings.versionsRange)
+        paperView = (try? c.decodeIfPresent(Bool.self, forKey: .paperView)) ?? d.paperView
+        showPicturesInNewNotes = (try? c.decodeIfPresent(Bool.self, forKey: .showPicturesInNewNotes)) ?? d.showPicturesInNewNotes
+        standardFace = (try? c.decodeIfPresent(String.self, forKey: .standardFace)) ?? d.standardFace
+        standardSize = min(max((try? c.decodeIfPresent(Double.self, forKey: .standardSize)) ?? d.standardSize, 9), 48)
+        autoBackup = (try? c.decodeIfPresent(Bool.self, forKey: .autoBackup)) ?? d.autoBackup
+        backupEvery = (try? c.decodeIfPresent(BackupEvery.self, forKey: .backupEvery)) ?? d.backupEvery
+        backupsToKeep = AppSettings.clamp((try? c.decodeIfPresent(Int.self, forKey: .backupsToKeep)) ?? d.backupsToKeep, AppSettings.backupsRange)
+        backupFolder = try? c.decodeIfPresent(String.self, forKey: .backupFolder)
+        lastAutoBackup = try? c.decodeIfPresent(Date.self, forKey: .lastAutoBackup)
+        expanded = (try? c.decodeIfPresent([String].self, forKey: .expanded)) ?? []
+        lastTab = try? c.decodeIfPresent(String.self, forKey: .lastTab)
+        lastNote = try? c.decodeIfPresent(String.self, forKey: .lastNote)
+    }
+
+    static func clamp(_ v: Int, _ r: ClosedRange<Int>) -> Int { min(max(v, r.lowerBound), r.upperBound) }
+
+    public func notesURL(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        if let p = notesFolder, !p.isEmpty { return URL(fileURLWithPath: (p as NSString).expandingTildeInPath, isDirectory: true) }
+        return Home.defaultNotesFolder(environment: environment)
+    }
+
+    public func backupURL(home: URL) -> URL {
+        if let p = backupFolder, !p.isEmpty { return URL(fileURLWithPath: (p as NSString).expandingTildeInPath, isDirectory: true) }
+        return home.appendingPathComponent("Backups", isDirectory: true)
+    }
+}
+
+/// settings.json in the app's own folder.
+public struct SettingsStore: Sendable {
+    public let home: URL
+    public init(home: URL = Home.folder()) { self.home = home }
+    public var file: URL { home.appendingPathComponent("settings.json") }
+
+    public func load() -> AppSettings {
+        guard let data = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(AppSettings.self, from: data) else { return AppSettings() }
+        return s
+    }
+
+    public func save(_ s: AppSettings) throws {
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try e.encode(s).write(to: file, options: .atomic)
+    }
+}
