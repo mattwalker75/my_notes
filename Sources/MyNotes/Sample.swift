@@ -36,6 +36,8 @@ enum Sample {
                 Para(kind: .bullet, runs: [Run("Restart the service and "), Run("watch the log", underline: true), Run(" for two minutes")]),
                 Para(),
                 Para(indent: 1, runs: [Run("A paragraph that is tabbed over, in Georgia.", face: "Georgia")]),
+                Para(align: .center, runs: [Run("A centred line", italic: true)]),
+                Para(align: .right, runs: [Run("and one on the right")]),
             ])
             try store.saveNote(note, body: body.markup, showPictures: true, pictureWidth: 320, keepVersions: 5)
             try store.setTags(["deploy", "checklist"], of: note)

@@ -83,11 +83,12 @@ block of text; `|2-` says so).
 | four spaces before a line | one level of indent (tabbed over); eight spaces = two levels |
 | `- text` | a bullet (indent it for a sub-bullet) |
 | `- [ ] text` / `- [x] text` | a checkbox, empty / ticked |
+| `{center} text` / `{right} text` | a centred / right-aligned paragraph (left-aligned needs nothing) |
 | `**bold**`, `*italic*`, `<u>underline</u>` | styles |
 | `<font face="Georgia" size="18">text</font>` | another typeface and / or size (either part may be left out) |
 | `[name](https://example.com)` | a link |
 | `[name](attachments/file.png)` | an attached file (in the note's `attachments` folder) |
-| `\*`, `\[`, `\<`, `\\`, `\-` at the start | a backslash keeps the next character as plain text |
+| `\*`, `\[`, `\<`, `\\`, and `\-` or `\{` at the start | a backslash keeps the next character as plain text |
 
 ## Doing things by hand
 

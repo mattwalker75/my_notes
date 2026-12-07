@@ -85,8 +85,9 @@ enum RichText {
 
     // MARK: paragraphs
 
-    static func paragraphStyle(kind: ParaKind, indent: Int) -> NSParagraphStyle {
+    static func paragraphStyle(kind: ParaKind, indent: Int, align: ParaAlign = .left) -> NSParagraphStyle {
         let p = NSMutableParagraphStyle()
+        p.alignment = align == .center ? .center : (align == .right ? .right : .left)
         let left = CGFloat(indent) * indentStep
         p.firstLineHeadIndent = left
         p.lineSpacing = 3
@@ -102,6 +103,10 @@ enum RichText {
     static func indent(of style: NSParagraphStyle?) -> Int {
         guard let style else { return 0 }
         return max(0, min(Doc.maxIndent, Int((style.firstLineHeadIndent / indentStep).rounded())))
+    }
+
+    static func align(of style: NSParagraphStyle?) -> ParaAlign {
+        switch style?.alignment { case .center?: return .center; case .right?: return .right; default: return .left }
     }
 
     static func markerName(_ kind: ParaKind) -> String? {
@@ -172,7 +177,7 @@ enum RichText {
             para.append(marker(kind: p.kind, indent: p.indent, standard: standard))
             for r in p.runs { para.append(run(r, standard: standard, pictureWidth: pictureWidth, pictures: pictures)) }
             if i < doc.paras.count - 1 { para.append(NSAttributedString(string: "\n", attributes: attributes(Run(""), standard: standard))) }
-            para.addAttribute(.paragraphStyle, value: paragraphStyle(kind: p.kind, indent: p.indent), range: NSRange(location: 0, length: para.length))
+            para.addAttribute(.paragraphStyle, value: paragraphStyle(kind: p.kind, indent: p.indent, align: p.align), range: NSRange(location: 0, length: para.length))
             out.append(para)
         }
         return out
@@ -235,7 +240,7 @@ enum RichText {
                     if !r.text.isEmpty { runs.append(r) }
                 }
             }
-            paras.append(Para(kind: kind, indent: indent(of: style), runs: runs))
+            paras.append(Para(kind: kind, indent: indent(of: style), align: align(of: style), runs: runs))
             if end >= ns.length {
                 // text that ends with a line break has one more, empty, paragraph after it
                 if end > contentsEnd && end == ns.length { paras.append(Para()) }

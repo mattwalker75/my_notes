@@ -415,6 +415,10 @@ struct FormatBar: View {
                 BarButton(symbol: "decrease.indent", help: "Move out (Shift-Tab)") { editor.outdent() }
                 BarButton(symbol: "increase.indent", help: "Move in (Tab)") { editor.indent() }
                 BarDivider()
+                BarButton(symbol: "text.alignleft", on: s.align == .left, help: "Line up on the left") { editor.setAlign(.left) }
+                BarButton(symbol: "text.aligncenter", on: s.align == .center, help: "Centre") { editor.setAlign(.center) }
+                BarButton(symbol: "text.alignright", on: s.align == .right, help: "Line up on the right") { editor.setAlign(.right) }
+                BarDivider()
                 BarButton(symbol: "link", help: "Add a link") { model.sheet = .link }
                 BarButton(symbol: "paperclip", help: "Attach files (or paste or drop them into the note)") { model.chooseFilesToAttach() }
                 BarButton(symbol: "photo", on: editor.showPictures, help: editor.showPictures ? "Pictures are shown in the note. Click to show them as links." : "Pictures are links. Click to show them in the note.") {
@@ -428,7 +432,7 @@ struct FormatBar: View {
                 BarButton(symbol: "clock.arrow.circlepath", help: "Earlier versions of this note") { model.sheet = .versions }
                 Spacer(minLength: 12)
                 Picker("", selection: $model.settings.paperView) {
-                    Image(systemName: "text.alignleft").tag(false).help("Plain view")
+                    Image(systemName: "rectangle").tag(false).help("Plain view")
                     Image(systemName: "doc.plaintext").tag(true).help("Page view")
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize().help("Plain view or page view")

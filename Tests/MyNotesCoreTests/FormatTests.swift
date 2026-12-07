@@ -76,6 +76,10 @@ final class MarkupTests: XCTestCase {
             Para(kind: .check(false), runs: [Run("to do")]),
             Para(kind: .check(true), indent: 2, runs: [Run("done", italic: true)]),
             Para(indent: 3, runs: [Run("tabbed over")]),
+            Para(align: .center, runs: [Run("centred", bold: true)]),
+            Para(kind: .check(false), indent: 1, align: .right, runs: [Run("a right-aligned checkbox")]),
+            Para(align: .right),
+            Para(runs: [Run("{center} only looks like it")]),
             Para(),
             Para(runs: [Run("See the "), Run("Deployment dashboard", link: "https://example.com/a_(b)?x=1"), Run(" and "), Run("diagram.png", bold: true, link: Doc.attachmentLink("my diagram (1).png"))]),
             Para(runs: [Run("size only", size: 22.5), Run(" face only", face: "Menlo")]),
@@ -86,6 +90,10 @@ final class MarkupTests: XCTestCase {
         XCTAssertEqual(d.markup.components(separatedBy: "\n")[3], "- [ ] to do")
         XCTAssertEqual(d.markup.components(separatedBy: "\n")[4], "        - [x] *done*")
         XCTAssertEqual(d.attachmentNames, ["my diagram (1).png"])
+        XCTAssertEqual(d.markup.components(separatedBy: "\n")[6], "{center} **centred**")
+        XCTAssertEqual(d.markup.components(separatedBy: "\n")[7], "    {right} - [ ] a right-aligned checkbox")
+        XCTAssertEqual(d.markup.components(separatedBy: "\n")[8], "{right} ")
+        XCTAssertEqual(d.markup.components(separatedBy: "\n")[9], "\\{center} only looks like it")
     }
 
     func testTextThatLooksLikeMarkupStaysText() {
@@ -123,11 +131,11 @@ final class MarkupTests: XCTestCase {
                     runs.append(r)
                 }
                 let kind: ParaKind = [.plain, .bullet, .check(true), .check(false)].randomElement(using: &g)!
-                paras.append(Para(kind: kind, indent: Int.random(in: 0...3, using: &g), runs: runs))
+                paras.append(Para(kind: kind, indent: Int.random(in: 0...3, using: &g), align: ParaAlign.allCases.randomElement(using: &g)!, runs: runs))
             }
             var d = Doc(paras: paras)
             // a tab inside text is kept; trailing empty paragraphs are not (the file has no trailing blank lines)
-            while let last = d.paras.last, last.runs.allSatisfy({ $0.text.isEmpty }), last.kind == .plain, last.indent == 0 { d.paras.removeLast() }
+            while let last = d.paras.last, last.runs.allSatisfy({ $0.text.isEmpty }), last.kind == .plain, last.indent == 0, last.align == .left { d.paras.removeLast() }
             if d.paras.isEmpty { continue }
             let text = d.markup
             XCTAssertEqual(Doc.parse(text), d.tidied, text)

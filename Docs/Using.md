@@ -35,6 +35,7 @@ Click in the note and type. It saves itself a moment after you stop, and wheneve
 | Bulleted list | Turns the lines into bullets (again to turn them back) |
 | Checklist | Turns the lines into checkboxes; click a box to tick it |
 | Move out / Move in | One level of indent less / more |
+| Left / centre / right | Lines the paragraph up on the left, in the middle or on the right |
 | Link | A web address with a friendly name |
 | Paperclip | Attach files |
 | Picture | Show pictures inside this note, or as links; the slider beside it sets their size |
@@ -101,6 +102,7 @@ hold notes**, delete, and turn it off again. Everything deleted goes to the Mac'
 | ⌘+ / ⌘− | Bigger / smaller text |
 | ⇧⌘L / ⇧⌘C | Bulleted list / checklist |
 | ⌘] / ⌘[ | Move in / out |
+| ⇧⌘[ / ⇧⌘\ / ⇧⌘] | Align left / centre / right |
 | ⌘K | Add a link |
 | ⇧⌘A | Attach files |
 | ⇧⌘O | Open the note in a new window |

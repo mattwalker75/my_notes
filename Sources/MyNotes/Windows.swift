@@ -60,7 +60,8 @@ private struct QuickLook: NSViewRepresentable {
         return v
     }
     func updateNSView(_ v: QLPreviewView, context: Context) {}
-    static func dismantleNSView(_ v: QLPreviewView, coordinator: ()) { v.close() }
+    // No close() when the view goes away: Quick Look closes the view itself when its window closes, and closing it a
+    // second time makes Quick Look stop the whole app (the crash on closing a preview window, Dec 7 2026).
 }
 
 /// Text files Quick Look shows poorly (YAML, some code) are shown as plain text instead.

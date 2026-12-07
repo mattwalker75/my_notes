@@ -25,6 +25,8 @@ final class RichTextTests: XCTestCase {
         Para(kind: .check(false), runs: [Run("to do")]),
         Para(kind: .check(true), indent: 2, runs: [Run("done", italic: true)]),
         Para(indent: 3, runs: [Run("tabbed over")]),
+        Para(align: .center, runs: [Run("centred")]),
+        Para(kind: .bullet, indent: 1, align: .right, runs: [Run("right bullet")]),
         Para(),
         Para(runs: [Run("See "), Run("the dashboard", link: "https://example.com/a?x=1"), Run(" and "), Run("diagram.png", link: Doc.attachmentLink("my diagram.png"))]),
         Para(kind: .bullet),
@@ -111,6 +113,25 @@ final class RichTextTests: XCTestCase {
         XCTAssertEqual(c.currentDoc().attachmentNames, ["a.pdf", "b.png"])
         XCTAssertTrue(c.removeLinks(toFile: "A.PDF"))
         XCTAssertEqual(c.currentDoc().attachmentNames, ["b.png"])
+    }
+
+    func testAlignmentAppliesToTheSelectedParagraphsAndSurvivesListChanges() {
+        let c = EditorController(); let tv = makeTextView(c)
+        c.load(Doc(paras: [Para(runs: [Run("one")]), Para(runs: [Run("two")]), Para(runs: [Run("three")])]))
+        tv.setSelectedRange(NSRange(location: 1, length: 5))   // in "one" and "two"
+        c.setAlign(.center)
+        XCTAssertEqual(c.currentDoc().paras.map(\.align), [.center, .center, .left])
+        XCTAssertEqual(c.state.align, .center)
+        tv.setSelectedRange(NSRange(location: 5, length: 0))
+        c.toggleBullets(); c.indent()
+        XCTAssertEqual(c.currentDoc().paras[1], Para(kind: .bullet, indent: 1, align: .center, runs: [Run("two")]))
+        c.setAlign(.right)
+        XCTAssertEqual(c.currentDoc().paras.map(\.align), [.center, .right, .left])
+        tv.setSelectedRange(NSRange(location: tv.string.count, length: 0))
+        XCTAssertEqual(c.state.align, .left)
+        c.setAlign(.left)
+        XCTAssertFalse(c.currentDoc().markup.contains("{left}"))
+        XCTAssertEqual(c.currentDoc().markup, "{center} one\n    {right} - two\nthree")
     }
 
     func testANewTextViewTakesOverWhatTheOldOneShowed() {

@@ -25,3 +25,9 @@
 - **Settings**: the notes folder, versions kept, the deleting switch, light / dark look, accent colour, standard
   typeface and size, backups.
 - The app icon (a stack of notes), `BUILD_APP.sh` and `INSTALL_APP.sh`.
+
+Added the same day, after Matt's first try:
+
+- **Left, centre and right alignment** in the formatting bar (and the Format menu). In the note file a centred or
+  right-aligned line starts with `{center}` or `{right}`.
+- **Fixed: closing an attached file's preview window quit the app.** The preview was being closed twice.

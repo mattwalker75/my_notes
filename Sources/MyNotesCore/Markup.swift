@@ -5,6 +5,7 @@
 //       indented text                  four spaces in = one level of indent
 //   - a bullet                         "- " starts a bullet; indent it for a sub-bullet
 //   - [ ] to do   /   - [x] done       a checkbox
+//   {center} text   /   {right} text   a centred / right-aligned paragraph (left needs nothing)
 //   **bold**  *italic*  <u>underline</u>
 //   <font face="Georgia" size="18">…</font>      another typeface and / or size
 //   [friendly name](https://example.com)         a link
@@ -38,13 +39,16 @@ public enum ParaKind: Equatable, Sendable {
     case check(Bool)
 }
 
+public enum ParaAlign: String, Equatable, Sendable, CaseIterable { case left, center, right }
+
 /// One paragraph (one line of the note file).
 public struct Para: Equatable, Sendable {
     public var kind: ParaKind
     /// 0 = at the margin; each level is one step in.
     public var indent: Int
+    public var align: ParaAlign
     public var runs: [Run]
-    public init(kind: ParaKind = .plain, indent: Int = 0, runs: [Run] = []) { self.kind = kind; self.indent = indent; self.runs = runs }
+    public init(kind: ParaKind = .plain, indent: Int = 0, align: ParaAlign = .left, runs: [Run] = []) { self.kind = kind; self.indent = indent; self.align = align; self.runs = runs }
     public var text: String { runs.map(\.text).joined() }
 }
 
@@ -86,7 +90,7 @@ public struct Doc: Equatable, Sendable {
             for r in p.runs where !r.text.isEmpty {
                 if let last = runs.last, last.sameStyle(r), r.link == nil { runs[runs.count - 1].text += r.text } else { runs.append(r) }
             }
-            return Para(kind: p.kind, indent: max(0, min(Doc.maxIndent, p.indent)), runs: runs)
+            return Para(kind: p.kind, indent: max(0, min(Doc.maxIndent, p.indent)), align: p.align, runs: runs)
         })
     }
 
@@ -98,6 +102,7 @@ public struct Doc: Equatable, Sendable {
 
     static func line(_ p: Para) -> String {
         var out = String(repeating: "    ", count: p.indent)
+        if p.align != .left { out += "{\(p.align.rawValue)} " }
         switch p.kind {
         case .plain: break
         case .bullet: out += "- "
@@ -133,7 +138,8 @@ public struct Doc: Equatable, Sendable {
         closeAll(nil)
         // a plain paragraph must not read back as a bullet or as indent
         if p.kind == .plain {
-            if body.hasPrefix("- ") { body = "\\" + body }
+            if body.hasPrefix("- ") || body == "-" { body = "\\" + body }
+            if p.align == .left, body.hasPrefix("{center}") || body.hasPrefix("{right}") { body = "\\" + body }
             if body.hasPrefix(" ") || body.hasPrefix("\t") { body = "\\" + body }
         }
         return out + body
@@ -166,7 +172,13 @@ public struct Doc: Equatable, Sendable {
         let indent = min(Doc.maxIndent, spaces / 4)
         chars = Array(chars[i...])
         var kind = ParaKind.plain
+        var align = ParaAlign.left
         func starts(_ s: String) -> Bool { chars.count >= s.count && String(chars[0..<s.count]).lowercased() == s }
+        for a in [ParaAlign.center, .right] {
+            let mark = "{\(a.rawValue)}"
+            if starts(mark + " ") { align = a; chars = Array(chars.dropFirst(mark.count + 1)); break }
+            if String(chars).lowercased() == mark { align = a; chars = []; break }
+        }
         if starts("- [ ] ") || String(chars) == "- [ ]" { kind = .check(false); chars = Array(chars.dropFirst(6)) }
         else if starts("- [x] ") || String(chars).lowercased() == "- [x]" { kind = .check(true); chars = Array(chars.dropFirst(6)) }
         else if starts("- ") { kind = .bullet; chars = Array(chars.dropFirst(2)) }
@@ -207,7 +219,7 @@ public struct Doc: Equatable, Sendable {
             cur.text.append(ch); k += 1
         }
         flush()
-        return Para(kind: kind, indent: indent, runs: runs)
+        return Para(kind: kind, indent: indent, align: align, runs: runs)
     }
 
     /// `[text](target)` starting at `at`; nil when it isn't one.

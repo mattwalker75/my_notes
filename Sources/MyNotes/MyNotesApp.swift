@@ -50,6 +50,10 @@ struct MyNotesApp: App {
                 Button("Move In") { model.editor.indent() }.keyboardShortcut("]")
                 Button("Move Out") { model.editor.outdent() }.keyboardShortcut("[")
                 Divider()
+                Button("Align Left") { model.editor.setAlign(.left) }.keyboardShortcut("{", modifiers: .command)
+                Button("Centre") { model.editor.setAlign(.center) }.keyboardShortcut("|", modifiers: .command)
+                Button("Align Right") { model.editor.setAlign(.right) }.keyboardShortcut("}", modifiers: .command)
+                Divider()
                 Button("Add a Link…") { model.sheet = .link }.keyboardShortcut("k")
                 Button("Attach Files…") { model.chooseFilesToAttach() }.keyboardShortcut("a", modifiers: [.command, .shift])
                 Button("Earlier Versions…") { model.sheet = .versions }
@@ -128,6 +132,19 @@ enum DevHooks {
             case "newNote": if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) }
             case "tags": if let id = model.openNoteID { model.sheet = .tags(id) }
             case "noteWindow": if let id = model.openNoteID { Windows.showNote(id, model: model) }
+            case "preview", "previewClose":
+                // attaches a small picture to the open note and opens its preview; "previewClose" then closes that window
+                if let note = model.openNoteNode, let tiff = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)?.tiffRepresentation,
+                   let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]),
+                   let name = try? model.store.attach(png, named: "sample picture.png", to: note.url) {
+                    model.editor.insertFiles([name]); model.saveNow()
+                    model.preview(name)
+                    if s == "previewClose" {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                            for w in NSApp.windows where w.title == name { w.performClose(nil) }
+                        }
+                    }
+                }
             default: break
             }
         }

@@ -14,6 +14,7 @@ struct FormatState: Equatable {
     var face = ""
     var size = 15.0
     var kind = ParaKind.plain
+    var align = ParaAlign.left
 }
 
 final class NoteTextView: NSTextView {
@@ -59,11 +60,26 @@ final class NoteTextView: NSTextView {
         return RichText.indent(of: ts.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle)
     }
 
-    /// Makes a paragraph plain, a bullet or a checkbox at an indent, keeping its text.
-    func setParagraph(_ para: NSRange, kind: ParaKind, indent rawIndent: Int) {
+    func align(of para: NSRange) -> ParaAlign {
+        guard let ts = textStorage, ts.length > 0, !(para.length == 0 && para.location >= ts.length) else {
+            return RichText.align(of: typingAttributes[.paragraphStyle] as? NSParagraphStyle)
+        }
+        return RichText.align(of: ts.attribute(.paragraphStyle, at: min(para.location, ts.length - 1), effectiveRange: nil) as? NSParagraphStyle)
+    }
+
+    /// Lines the selected paragraphs up left, centred or right.
+    func setAlign(_ align: ParaAlign) {
+        undoManager?.beginUndoGrouping()
+        for p in selectedParagraphs() { setParagraph(p, kind: kind(of: p), indent: indent(of: p), align: align) }
+        undoManager?.endUndoGrouping()
+        controller?.refreshState()
+    }
+
+    /// Makes a paragraph plain, a bullet or a checkbox at an indent, keeping its text (and its alignment unless one is given).
+    func setParagraph(_ para: NSRange, kind: ParaKind, indent rawIndent: Int, align: ParaAlign? = nil) {
         guard let ts = textStorage else { return }
         let indent = max(0, min(Doc.maxIndent, rawIndent))
-        let style = RichText.paragraphStyle(kind: kind, indent: indent)
+        let style = RichText.paragraphStyle(kind: kind, indent: indent, align: align ?? self.align(of: para))
         let oldLength = marker(in: para)?.length ?? 0
         let new = RichText.marker(kind: kind, indent: indent, standard: standard)
         let sel = selectedRange()
@@ -423,6 +439,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
 
     func toggleBullets() { textView?.toggleList(.bullet) }
     func toggleChecklist() { textView?.toggleList(.check(false)) }
+    func setAlign(_ a: ParaAlign) { textView?.setAlign(a) }
     func indent() { textView?.shiftIndent(1) }
     func outdent() { textView?.shiftIndent(-1) }
 
@@ -494,6 +511,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         s.face = (a[.noteFace] as? String) ?? ""
         s.size = Double(font.pointSize)
         s.kind = tv.kind(of: tv.paragraph(at: sel.location))
+        s.align = tv.align(of: tv.paragraph(at: sel.location))
         if s != state { state = s }
     }
 

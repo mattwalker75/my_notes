@@ -25,6 +25,8 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   marked `.noteMarker`; `RichText.doc(from:)` and `RichText.attributed` must stay exact inverses (RichTextTests).
 - SwiftUI can rebuild the editor's view: the new text view takes over through `EditorController.adopt` (never assign
   `textView` directly). Plain view and Page view are ONE layout with different numbers, so switching keeps the editor.
+- Never call `close()` on the `QLPreviewView` in the preview window: Quick Look closes it with its window, and a
+  second close aborts the whole app (Matt's first bug, Dec 7 2026; `MYNOTES_SHEET=previewClose` reproduces the path).
 - Attached files the text no longer links to are removed when the note is LEFT (`leaveOpenNote`), not on every save,
   so an undo can bring a link back.
 - Tests and development runs never touch real notes: `Home.isTesting`, scratch `MYNOTES_HOME`. Never start the app
