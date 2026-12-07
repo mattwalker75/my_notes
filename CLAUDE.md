@@ -23,6 +23,8 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   (test `testAStoreMadeBeforeItsFolderExistsStillKnowsItsTabs`).
 - The editor is TextKit 1 on purpose (attachment cells for checkboxes, hit-testing). List markers are real characters
   marked `.noteMarker`; `RichText.doc(from:)` and `RichText.attributed` must stay exact inverses (RichTextTests).
+- The view scale (Settings "Size of the note", `TextStandard.scale`) changes only what is DRAWN: every size the editor
+  shows goes through `standard.draw` and comes back through `standard.real`, so nothing scaled is ever saved.
 - SwiftUI can rebuild the editor's view: the new text view takes over through `EditorController.adopt` (never assign
   `textView` directly). Plain view and Page view are ONE layout with different numbers, so switching keeps the editor.
 - Never call `close()` on the `QLPreviewView` in the preview window: Quick Look closes it with its window, and a

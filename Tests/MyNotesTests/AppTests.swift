@@ -115,6 +115,35 @@ final class RichTextTests: XCTestCase {
         XCTAssertEqual(c.currentDoc().attachmentNames, ["b.png"])
     }
 
+    func testTheViewScaleChangesWhatIsDrawnAndNeverTheNote() {
+        // at any scale, what is shown reads back as exactly the same note
+        for scale in [0.5, 0.9, 1.3, 1.5, 2.0, 3.0] {
+            let st = TextStandard(face: "", size: 15, scale: scale)
+            XCTAssertEqual(RichText.doc(from: RichText.attributed(sample, standard: st), standard: st), sample.tidied, "scale \(scale)")
+        }
+        let c = EditorController(); let tv = makeTextView(c)
+        c.load(sample)
+        let before = c.currentDoc()
+        XCTAssertEqual((tv.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize, 15)
+        c.setScale(2)
+        XCTAssertEqual((tv.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize, 30)
+        XCTAssertEqual(c.currentDoc(), before); XCTAssertFalse(c.dirty, "looking larger is not a change to the note")
+        // working while enlarged: sizes chosen are real sizes, lists and indents still count in levels
+        XCTAssertEqual(c.state.size, 15)
+        tv.setSelectedRange(NSRange(location: 0, length: 5))
+        c.setSize(20)
+        XCTAssertEqual(c.state.size, 20)
+        XCTAssertEqual(c.currentDoc().paras[0].runs[0], Run("Plain", size: 20))
+        tv.setSelectedRange(NSRange(location: tv.string.count, length: 0))
+        tv.insertNewline(nil); tv.insertText("typed big", replacementRange: tv.selectedRange())
+        c.toggleBullets(); c.indent(); c.indent()
+        XCTAssertEqual(c.currentDoc().paras.last, Para(kind: .bullet, indent: 2, runs: [Run("typed big", face: "Menlo")]))
+        let enlarged = c.currentDoc()
+        c.setScale(0.7); c.setScale(1)
+        XCTAssertEqual(c.currentDoc(), enlarged)
+        XCTAssertTrue(c.dirty)
+    }
+
     func testAlignmentAppliesToTheSelectedParagraphsAndSurvivesListChanges() {
         let c = EditorController(); let tv = makeTextView(c)
         c.load(Doc(paras: [Para(runs: [Run("one")]), Para(runs: [Run("two")]), Para(runs: [Run("three")])]))
@@ -270,6 +299,12 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(m.library.tabs.map(\.title), ["Notes"])
         XCTAssertNil(m.openNoteID, "the open note went with its tab")
         XCTAssertEqual(SettingsStore(home: m.home).load().allowDeletingWithData, true)
+        // the view scale: in steps, inside its range, kept in settings
+        m.zoom(2); XCTAssertEqual(m.settings.noteZoom, 120); XCTAssertEqual(m.editor.standard.scale, 1.2)
+        m.zoom(100); XCTAssertEqual(m.settings.noteZoom, 300)
+        m.zoom(-100); XCTAssertEqual(m.settings.noteZoom, 50)
+        XCTAssertEqual(SettingsStore(home: m.home).load().noteZoom, 50)
+        m.zoom(0); XCTAssertEqual(m.settings.noteZoom, 100)
     }
 
     func testVersionsAndReveal() throws {

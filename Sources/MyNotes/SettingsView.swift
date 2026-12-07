@@ -9,7 +9,7 @@ struct SettingsView: View {
             AppearancePane().tabItem { Label("Appearance", systemImage: "paintbrush") }
             BackupsPane().tabItem { Label("Backups", systemImage: "externaldrive") }
         }
-        .frame(width: 620, height: 560)
+        .frame(width: 620, height: 640)
     }
 }
 
@@ -114,6 +114,21 @@ private struct AppearancePane: View {
                         .frame(maxWidth: 130)
                     }
                     Hint("What text looks like until you choose another typeface or size for it in a note.")
+                }
+            }
+            SectionLabel("Size of the note")
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        Button { model.zoom(-1) } label: { Image(systemName: "minus") }.help("Smaller").disabled(model.settings.noteZoom <= AppSettings.zoomRange.lowerBound)
+                        Slider(value: Binding(get: { Double(model.settings.noteZoom) }, set: { model.settings.noteZoom = Int(($0 / 10).rounded()) * 10 }),
+                               in: Double(AppSettings.zoomRange.lowerBound)...Double(AppSettings.zoomRange.upperBound))
+                            .frame(maxWidth: 280)
+                        Button { model.zoom(1) } label: { Image(systemName: "plus") }.help("Larger").disabled(model.settings.noteZoom >= AppSettings.zoomRange.upperBound)
+                        Text("\(model.settings.noteZoom)%").monospacedDigit().frame(width: 50, alignment: .trailing)
+                        Button("Actual Size") { model.zoom(0) }.disabled(model.settings.noteZoom == 100)
+                    }
+                    Hint("Draws everything in a note larger or smaller: text, lists, checkboxes and pictures. Only the view changes; the notes themselves and the sizes you chose in them stay as they are. Also in the View menu (Option-Command-plus and minus).")
                 }
             }
             SectionLabel("Note view")

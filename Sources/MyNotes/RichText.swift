@@ -18,6 +18,15 @@ extension NSAttributedString.Key {
 struct TextStandard: Equatable {
     var face = ""
     var size = 15.0
+    /// How large the note is drawn (1 = actual size). Only what is shown is scaled: sizes kept in the note file are
+    /// the real ones, so a note looks the same again at 100%.
+    var scale = 1.0
+
+    /// The standard size as it is drawn.
+    var shown: Double { size * scale }
+    /// A size kept in the note → as drawn, and back (to the nearest quarter point, so scaling never invents sizes).
+    func draw(_ points: Double) -> Double { points * scale }
+    func real(_ drawn: Double) -> Double { ((drawn / scale) * 4).rounded() / 4 }
 }
 
 /// The checkbox at the start of a checklist paragraph, drawn in the colours of the look in force.
@@ -75,7 +84,7 @@ enum RichText {
     /// The attributes of ordinary text in this style.
     static func attributes(_ r: Run, standard: TextStandard) -> [NSAttributedString.Key: Any] {
         var a: [NSAttributedString.Key: Any] = [
-            .font: font(face: r.face ?? standard.face, size: r.size ?? standard.size, bold: r.bold, italic: r.italic),
+            .font: font(face: r.face ?? standard.face, size: standard.draw(r.size ?? standard.size), bold: r.bold, italic: r.italic),
             .foregroundColor: NSColor.labelColor,
         ]
         if let face = r.face, !face.isEmpty { a[.noteFace] = face }
@@ -85,24 +94,25 @@ enum RichText {
 
     // MARK: paragraphs
 
-    static func paragraphStyle(kind: ParaKind, indent: Int, align: ParaAlign = .left) -> NSParagraphStyle {
+    static func paragraphStyle(kind: ParaKind, indent: Int, align: ParaAlign = .left, scale: Double = 1) -> NSParagraphStyle {
         let p = NSMutableParagraphStyle()
+        let k = CGFloat(scale)
         p.alignment = align == .center ? .center : (align == .right ? .right : .left)
-        let left = CGFloat(indent) * indentStep
+        let left = CGFloat(indent) * indentStep * k
         p.firstLineHeadIndent = left
-        p.lineSpacing = 3
-        p.paragraphSpacing = 3
+        p.lineSpacing = 3 * k
+        p.paragraphSpacing = 3 * k
         if kind == .plain { p.headIndent = left } else {
-            p.headIndent = left + markerWidth
-            p.tabStops = [NSTextTab(textAlignment: .left, location: left + markerWidth)]
+            p.headIndent = left + markerWidth * k
+            p.tabStops = [NSTextTab(textAlignment: .left, location: left + markerWidth * k)]
         }
-        p.defaultTabInterval = indentStep
+        p.defaultTabInterval = indentStep * k
         return p
     }
 
-    static func indent(of style: NSParagraphStyle?) -> Int {
+    static func indent(of style: NSParagraphStyle?, scale: Double = 1) -> Int {
         guard let style else { return 0 }
-        return max(0, min(Doc.maxIndent, Int((style.firstLineHeadIndent / indentStep).rounded())))
+        return max(0, min(Doc.maxIndent, Int((style.firstLineHeadIndent / (indentStep * CGFloat(scale))).rounded())))
     }
 
     static func align(of style: NSParagraphStyle?) -> ParaAlign {
@@ -121,13 +131,13 @@ enum RichText {
     static func marker(kind: ParaKind, indent: Int, standard: TextStandard) -> NSAttributedString {
         guard let name = markerName(kind) else { return NSAttributedString() }
         let base: [NSAttributedString.Key: Any] = [
-            .font: font(face: standard.face, size: standard.size, bold: false, italic: false),
+            .font: font(face: standard.face, size: standard.shown, bold: false, italic: false),
             .foregroundColor: NSColor.secondaryLabelColor, .noteMarker: name,
         ]
         let out = NSMutableAttributedString()
         if case .check(let done) = kind {
             let att = NSTextAttachment()
-            att.attachmentCell = CheckboxCell(checked: done, side: CGFloat(standard.size) + 1)
+            att.attachmentCell = CheckboxCell(checked: done, side: CGFloat(standard.shown) + 1)
             let s = NSMutableAttributedString(attachment: att)
             s.addAttributes(base, range: NSRange(location: 0, length: s.length))
             out.append(s)
@@ -175,9 +185,9 @@ enum RichText {
         for (i, p) in doc.paras.enumerated() {
             let para = NSMutableAttributedString()
             para.append(marker(kind: p.kind, indent: p.indent, standard: standard))
-            for r in p.runs { para.append(run(r, standard: standard, pictureWidth: pictureWidth, pictures: pictures)) }
+            for r in p.runs { para.append(run(r, standard: standard, pictureWidth: Int((Double(pictureWidth) * standard.scale).rounded()), pictures: pictures)) }
             if i < doc.paras.count - 1 { para.append(NSAttributedString(string: "\n", attributes: attributes(Run(""), standard: standard))) }
-            para.addAttribute(.paragraphStyle, value: paragraphStyle(kind: p.kind, indent: p.indent, align: p.align), range: NSRange(location: 0, length: para.length))
+            para.addAttribute(.paragraphStyle, value: paragraphStyle(kind: p.kind, indent: p.indent, align: p.align, scale: standard.scale), range: NSRange(location: 0, length: para.length))
             out.append(para)
         }
         return out
@@ -224,11 +234,12 @@ enum RichText {
             if content.length > 0 {
                 text.enumerateAttributes(in: content) { a, range, _ in
                     if a[.noteMarker] != nil { return }   // a marker that strayed from the start of its paragraph
-                    let font = (a[.font] as? NSFont) ?? RichText.font(face: standard.face, size: standard.size, bold: false, italic: false)
+                    let font = (a[.font] as? NSFont) ?? RichText.font(face: standard.face, size: standard.shown, bold: false, italic: false)
                     var r = Run(ns.substring(with: range), bold: isBold(font), italic: isItalic(font))
                     r.underline = ((a[.underlineStyle] as? Int) ?? 0) != 0
                     if let face = a[.noteFace] as? String, !face.isEmpty, face != standard.face { r.face = face }
-                    if abs(Double(font.pointSize) - standard.size) > 0.01 { r.size = Double(font.pointSize) }
+                    let real = standard.real(Double(font.pointSize))
+                    if abs(real - standard.size) > 0.01 { r.size = real }
                     if let name = fileName(a[.link]) {
                         r.link = Doc.attachmentLink(name)
                         if a[.attachment] != nil { r.text = (a[.noteLinkText] as? String) ?? name; r.size = nil }
@@ -240,7 +251,7 @@ enum RichText {
                     if !r.text.isEmpty { runs.append(r) }
                 }
             }
-            paras.append(Para(kind: kind, indent: indent(of: style), align: align(of: style), runs: runs))
+            paras.append(Para(kind: kind, indent: indent(of: style, scale: standard.scale), align: align(of: style), runs: runs))
             if end >= ns.length {
                 // text that ends with a line break has one more, empty, paragraph after it
                 if end > contentsEnd && end == ns.length { paras.append(Para()) }

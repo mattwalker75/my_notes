@@ -54,10 +54,10 @@ final class NoteTextView: NSTextView {
     func kind(of para: NSRange) -> ParaKind { RichText.kind(marker: marker(in: para)?.name) }
 
     func indent(of para: NSRange) -> Int {
-        guard let ts = textStorage, ts.length > 0 else { return RichText.indent(of: typingAttributes[.paragraphStyle] as? NSParagraphStyle) }
+        guard let ts = textStorage, ts.length > 0 else { return RichText.indent(of: typingAttributes[.paragraphStyle] as? NSParagraphStyle, scale: standard.scale) }
         let at = min(para.location, ts.length - 1)
-        if para.length == 0 && para.location >= ts.length { return RichText.indent(of: typingAttributes[.paragraphStyle] as? NSParagraphStyle) }
-        return RichText.indent(of: ts.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle)
+        if para.length == 0 && para.location >= ts.length { return RichText.indent(of: typingAttributes[.paragraphStyle] as? NSParagraphStyle, scale: standard.scale) }
+        return RichText.indent(of: ts.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle, scale: standard.scale)
     }
 
     func align(of para: NSRange) -> ParaAlign {
@@ -79,7 +79,7 @@ final class NoteTextView: NSTextView {
     func setParagraph(_ para: NSRange, kind: ParaKind, indent rawIndent: Int, align: ParaAlign? = nil) {
         guard let ts = textStorage else { return }
         let indent = max(0, min(Doc.maxIndent, rawIndent))
-        let style = RichText.paragraphStyle(kind: kind, indent: indent, align: align ?? self.align(of: para))
+        let style = RichText.paragraphStyle(kind: kind, indent: indent, align: align ?? self.align(of: para), scale: standard.scale)
         let oldLength = marker(in: para)?.length ?? 0
         let new = RichText.marker(kind: kind, indent: indent, standard: standard)
         let sel = selectedRange()
@@ -345,7 +345,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
 
     private func baseTyping() -> [NSAttributedString.Key: Any] {
         var a = RichText.attributes(Run(""), standard: standard)
-        a[.paragraphStyle] = RichText.paragraphStyle(kind: .plain, indent: 0)
+        a[.paragraphStyle] = RichText.paragraphStyle(kind: .plain, indent: 0, scale: standard.scale)
         return a
     }
 
@@ -372,6 +372,23 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         tv.scroll(visible)
     }
 
+    /// Draws the note larger or smaller (1 = actual size). The text itself, and what is saved, do not change.
+    func setScale(_ scale: Double) {
+        guard abs(scale - standard.scale) > 0.001 else { return }
+        guard let tv = textView, let ts = tv.textStorage else { standard.scale = scale; return }
+        let doc = RichText.doc(from: ts, standard: standard)   // read at the old scale
+        let sel = tv.selectedRange(), wasDirty = dirty
+        standard.scale = scale
+        loading = true
+        ts.setAttributedString(render(doc))
+        loading = false
+        dirty = wasDirty
+        tv.typingAttributes = baseTyping()
+        tv.setSelectedRange(NSRange(location: min(sel.location, ts.length), length: 0))
+        tv.scrollRangeToVisible(tv.selectedRange())
+        refreshState()
+    }
+
     func focus() { if let tv = textView { tv.window?.makeFirstResponder(tv) } }
 
     // MARK: styles
@@ -381,7 +398,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         let sel = tv.selectedRange()
         func applied(_ a: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any] {
             var out = a
-            let font = (a[.font] as? NSFont) ?? RichText.font(face: standard.face, size: standard.size, bold: false, italic: false)
+            let font = (a[.font] as? NSFont) ?? RichText.font(face: standard.face, size: standard.shown, bold: false, italic: false)
             let (f, face) = change(font, a)
             out[.font] = f
             if let face { if face.isEmpty { out.removeValue(forKey: .noteFace) } else { out[.noteFace] = face } }
@@ -418,7 +435,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     }
 
     func setSize(_ size: Double) {
-        let s = min(max(size, 8), 96)
+        let s = standard.draw(min(max(size, 8), 96))
         changeFont { f, a in (RichText.font(face: self.face(of: a), size: s, bold: RichText.isBold(f), italic: RichText.isItalic(f)), nil) }
     }
 
@@ -504,12 +521,12 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
             while at < NSMaxRange(sel) - 1, ts.attribute(.noteMarker, at: at, effectiveRange: nil) != nil { at += 1 }
             a = ts.attributes(at: at, effectiveRange: nil)
         }
-        let font = (a[.font] as? NSFont) ?? RichText.font(face: standard.face, size: standard.size, bold: false, italic: false)
+        let font = (a[.font] as? NSFont) ?? RichText.font(face: standard.face, size: standard.shown, bold: false, italic: false)
         var s = FormatState()
         s.bold = RichText.isBold(font); s.italic = RichText.isItalic(font)
         s.underline = ((a[.underlineStyle] as? Int) ?? 0) != 0
         s.face = (a[.noteFace] as? String) ?? ""
-        s.size = Double(font.pointSize)
+        s.size = standard.real(Double(font.pointSize))
         s.kind = tv.kind(of: tv.paragraph(at: sel.location))
         s.align = tv.align(of: tv.paragraph(at: sel.location))
         if s != state { state = s }

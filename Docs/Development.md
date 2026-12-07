@@ -57,6 +57,7 @@ MYNOTES_HOME=/tmp/mn MYNOTES_SAMPLE=1 .build/debug/MyNotes
 | `MYNOTES_SAMPLE=1` | fills an empty notes folder with an example |
 | `MYNOTES_LOOK=light\|dark` | the look for this run |
 | `MYNOTES_PAGE=1\|0` | page view or plain view |
+| `MYNOTES_ZOOM=<percent>` | the size the note is drawn at (50–300) |
 | `MYNOTES_SEARCH=<words>` | starts with these words in the search box |
 | `MYNOTES_SHEET=versions\|link\|newNote\|tags\|noteWindow` | opens that sheet or window |
 | `MYNOTES_SETTINGS=1` | shows the Settings view in a plain window |

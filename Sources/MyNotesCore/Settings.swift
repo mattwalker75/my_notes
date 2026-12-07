@@ -65,6 +65,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// The typeface and size text has until another is chosen ("" = the Mac's own typeface).
     public var standardFace = ""
     public var standardSize = 15.0
+    /// How large notes are drawn, in percent (100 = actual size). Only the view changes, never the notes.
+    public var noteZoom = 100
 
     public var autoBackup = false
     public var backupEvery = BackupEvery.day
@@ -78,6 +80,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var lastTab: String?
     public var lastNote: String?
 
+    public static let zoomRange = 50...300
+    public static let zoomStep = 10
     public static let versionsRange = 0...1000
     public static let backupsRange = 1...500
 
@@ -96,6 +100,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         showPicturesInNewNotes = (try? c.decodeIfPresent(Bool.self, forKey: .showPicturesInNewNotes)) ?? d.showPicturesInNewNotes
         standardFace = (try? c.decodeIfPresent(String.self, forKey: .standardFace)) ?? d.standardFace
         standardSize = min(max((try? c.decodeIfPresent(Double.self, forKey: .standardSize)) ?? d.standardSize, 9), 48)
+        noteZoom = AppSettings.clamp((try? c.decodeIfPresent(Int.self, forKey: .noteZoom)) ?? d.noteZoom, AppSettings.zoomRange)
         autoBackup = (try? c.decodeIfPresent(Bool.self, forKey: .autoBackup)) ?? d.autoBackup
         backupEvery = (try? c.decodeIfPresent(BackupEvery.self, forKey: .backupEvery)) ?? d.backupEvery
         backupsToKeep = AppSettings.clamp((try? c.decodeIfPresent(Int.self, forKey: .backupsToKeep)) ?? d.backupsToKeep, AppSettings.backupsRange)

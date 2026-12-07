@@ -31,3 +31,5 @@ Added the same day, after Matt's first try:
 - **Left, centre and right alignment** in the formatting bar (and the Format menu). In the note file a centred or
   right-aligned line starts with `{center}` or `{right}`.
 - **Fixed: closing an attached file's preview window quit the app.** The preview was being closed twice.
+- **Size of the note** (Settings › Appearance, and the View menu): draw notes larger or smaller, 50% to 300%. Only
+  the view changes; the notes and the text sizes chosen in them stay as they are.

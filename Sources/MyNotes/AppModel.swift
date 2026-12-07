@@ -92,7 +92,7 @@ final class AppModel: ObservableObject {
     }
 
     private func wireEditor() {
-        editor.standard = TextStandard(face: settings.standardFace, size: settings.standardSize)
+        editor.standard = TextStandard(face: settings.standardFace, size: settings.standardSize, scale: Double(settings.noteZoom) / 100)
         editor.onChange = { [weak self] in self?.scheduleSave() }
         editor.onOpenFile = { [weak self] name in self?.preview(name) }
         editor.onOpenLink = { url in NSWorkspace.shared.open(url) }
@@ -105,14 +105,22 @@ final class AppModel: ObservableObject {
         try? settingsStore.save(settings)
         Theme.apply(settings)
         if old.standardFace != settings.standardFace || old.standardSize != settings.standardSize {
+            saveNow()   // read at the old standard, then shown again at the new one
             let doc = editor.currentDoc()
-            editor.standard = TextStandard(face: settings.standardFace, size: settings.standardSize)
+            editor.standard = TextStandard(face: settings.standardFace, size: settings.standardSize, scale: Double(settings.noteZoom) / 100)
             if openNoteID != nil { editor.load(doc) }
         }
+        if old.noteZoom != settings.noteZoom { editor.setScale(Double(settings.noteZoom) / 100) }
         if old.accent != settings.accent { editor.redraw() }
     }
 
     private func fail(_ error: Error) { problem = error.localizedDescription }
+
+    /// Draws notes larger or smaller: `steps` of 10% up or down, or back to actual size with 0.
+    func zoom(_ steps: Int) {
+        let z = steps == 0 ? 100 : settings.noteZoom + steps * AppSettings.zoomStep
+        settings.noteZoom = min(max(z, AppSettings.zoomRange.lowerBound), AppSettings.zoomRange.upperBound)
+    }
 
     // MARK: - what is showing
 

@@ -58,6 +58,12 @@ struct MyNotesApp: App {
                 Button("Attach Files…") { model.chooseFilesToAttach() }.keyboardShortcut("a", modifiers: [.command, .shift])
                 Button("Earlier Versions…") { model.sheet = .versions }
             }
+            CommandGroup(after: .toolbar) {
+                Button("Make the Note Larger") { model.zoom(1) }.keyboardShortcut("+", modifiers: [.command, .option]).disabled(model.settings.noteZoom >= AppSettings.zoomRange.upperBound)
+                Button("Make the Note Smaller") { model.zoom(-1) }.keyboardShortcut("-", modifiers: [.command, .option]).disabled(model.settings.noteZoom <= AppSettings.zoomRange.lowerBound)
+                Button("Actual Size") { model.zoom(0) }.keyboardShortcut("0", modifiers: [.command, .option]).disabled(model.settings.noteZoom == 100)
+                Divider()
+            }
             CommandMenu("Go") {
                 Button("Search…") { model.focusSearch += 1 }.keyboardShortcut("f", modifiers: [.command, .shift])
                 Divider()
@@ -117,6 +123,7 @@ enum DevHooks {
         if env["MYNOTES_SAMPLE"] == "1" { Sample.addIfEmpty(model) }
         if let look = env["MYNOTES_LOOK"].flatMap(Look.init(rawValue:)) { model.settings.look = look }
         if let page = env["MYNOTES_PAGE"] { model.settings.paperView = page == "1" }
+        if let z = env["MYNOTES_ZOOM"].flatMap(Int.init) { model.settings.noteZoom = min(max(z, AppSettings.zoomRange.lowerBound), AppSettings.zoomRange.upperBound) }
         if let q = env["MYNOTES_SEARCH"], !q.isEmpty { model.query = q }
         if env["MYNOTES_SETTINGS"] == "1" {
             // the Settings scene can't be opened from code on every macOS: for pictures, the same view in a plain window

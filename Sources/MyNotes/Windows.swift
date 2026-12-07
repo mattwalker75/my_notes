@@ -138,12 +138,13 @@ private struct NoteReader: View {
         .onAppear(perform: load)
         // the note was saved again in the main window: show what it says now
         .onChange(of: model.library.node(noteID)?.modified) { _, _ in load() }
+        .onChange(of: model.settings.noteZoom) { _, _ in load() }
     }
 
     private func load() {
         guard let node = model.library.node(noteID), let f = try? model.store.readNote(node.url) else { return }
         file = f
-        reader.standard = TextStandard(face: model.settings.standardFace, size: model.settings.standardSize)
+        reader.standard = TextStandard(face: model.settings.standardFace, size: model.settings.standardSize, scale: Double(model.settings.noteZoom) / 100)
         reader.showPictures = f.showPictures; reader.pictureWidth = f.pictureWidth
         let store = model.store, url = node.url
         reader.pictureProvider = { name in RichText.isPicture(name) ? NSImage(contentsOf: store.attachmentURL(name, of: url)) : nil }

@@ -87,7 +87,15 @@ hold notes**, delete, and turn it off again. Everything deleted goes to the Mac'
 ## Settings
 
 - **General**: the notes folder, how many versions to keep, the deleting rule, pictures in new notes.
-- **Appearance**: light / dark / match the Mac, the accent colour, the standard typeface and size, plain or page view.
+- **Appearance**: light / dark / match the Mac, the accent colour, the standard typeface and size, the size of the
+  note, plain or page view.
+
+### Size of the note
+
+Settings › Appearance › **Size of the note** draws everything in a note larger or smaller, from 50% to 300%: text,
+lists, checkboxes and pictures. Only the view changes. The notes themselves, and the text sizes you chose in them,
+stay exactly as they are, so a note looks the same again at 100%. The same control is in the View menu: Make the
+Note Larger (⌥⌘+), Make the Note Smaller (⌥⌘−), Actual Size (⌥⌘0).
 - **Backups**: see [Backups.md](Backups.md).
 
 ## Keys
@@ -99,7 +107,8 @@ hold notes**, delete, and turn it off again. Everything deleted goes to the Mac'
 | ⇧⌘F | Search |
 | ⌘F | Find inside the open note |
 | ⌘B / ⌘I / ⌘U | Bold / italic / underline |
-| ⌘+ / ⌘− | Bigger / smaller text |
+| ⌘+ / ⌘− | Bigger / smaller text (changes the note) |
+| ⌥⌘+ / ⌥⌘− / ⌥⌘0 | Draw the note larger / smaller / at actual size (changes only the view) |
 | ⇧⌘L / ⇧⌘C | Bulleted list / checklist |
 | ⌘] / ⌘[ | Move in / out |
 | ⇧⌘[ / ⇧⌘\ / ⇧⌘] | Align left / centre / right |
