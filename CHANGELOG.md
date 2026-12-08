@@ -2,6 +2,10 @@
 
 ## 1.0.0 — Dec 7 2026 (the first release)
 
+- **Easier to make things at the top level of a tab.** A line under the Note / Directory buttons says where new
+  items will go, with a **Top Level** button beside it; clicking anywhere in the tree that is not a row selects
+  nothing; and right-clicking the empty part offers New Note / New Directory at the Top Level.
+
 - **Fixed after the release: a red "there is already one called that" message flashed** when a new tab, directory
   or note was made, although it had been made correctly. The name box was checking the name once more while it closed.
 

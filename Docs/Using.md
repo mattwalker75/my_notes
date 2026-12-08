@@ -8,8 +8,10 @@
   on a tab, hold and drag it onto another tab: its left half puts it before that tab, its right half after (a bar
   shows which).
 - **The folder tree** on the left shows the directories and notes of the tab. Directories start closed; click one to
-  open or close it. The two buttons at the top make a note or a directory inside whatever is selected; click on the
-  empty part of the tree to select nothing, and they then make it at the top level of the tab.
+  open or close it. The two buttons at the top make a note or a directory inside whatever is selected, and a line
+  under them says where ("New items go in "project 1""). To make things at the top level of the tab instead, select
+  nothing: click **Top Level** on that line, or click anywhere in the tree that is not a row. Right-clicking the
+  empty part of the tree also offers New Note / New Directory at the Top Level.
 - **Names**: two directories in the same place can't have the same name, and neither can two notes (capitals
   don't make a name different). The same name is fine in another tab or another directory, and a note may be called
   the same as a directory. Moving something to a place that already has one of its name is refused: rename one first.

@@ -318,6 +318,23 @@ final class AppModelTests: XCTestCase {
         // which part of a row means what
         XCTAssertEqual([2, 14, 26].map { AppModel.dropPlace(y: $0, height: 28, isContainer: true) }, [.before, .into, .after])
         XCTAssertEqual([2, 13, 15, 26].map { AppModel.dropPlace(y: $0, height: 28, isContainer: false) }, [.before, .before, .after, .after])
+        // where new things go: into the selected directory (or the directory of the selected note); with nothing
+        // selected, the top level of the tab — so several can be made there one after another
+        m.selectTab(other.id); m.selected = d.id
+        XCTAssertEqual(m.targetContainer?.id, d.id)
+        m.selected = nil
+        XCTAssertEqual(m.targetContainer?.id, other.id)
+        m.createDirectory("top one", in: m.targetContainer!.id)
+        XCTAssertEqual(m.targetContainer?.title, "top one", "the new directory is selected, as before")
+        m.selected = nil
+        m.createDirectory("top two", in: m.targetContainer!.id)
+        m.selected = nil
+        m.createNote("top note", in: m.targetContainer!.id)
+        XCTAssertEqual(Set(m.library.tabs[1].children.map(\.title)).isSuperset(of: ["top one", "top two", "top note"]), true)
+        XCTAssertEqual(m.targetContainer?.id, other.id, "a note at the top level: new things still go to the top level")
+        for id in m.library.tabs[1].children.filter({ ["top one", "top two", "top note"].contains($0.title) }).map(\.id) { m.delete(id) }
+        XCTAssertNil(m.problem)
+        m.selectTab(tab.id)
         // tabs need names of their own: said before anything is made, and refused if asked anyway
         XCTAssertEqual(m.tabNameProblem(" other "), "There is already a tab called “Other”. Each tab needs a name of its own.")
         XCTAssertNil(m.tabNameProblem("Other", except: other.id), "a tab may keep its own name")

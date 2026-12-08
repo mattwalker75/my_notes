@@ -216,39 +216,65 @@ private struct TreePane: View {
     @Environment(\.colorScheme) private var scheme
     @State private var targeted = false
 
+    /// Where the two buttons put a new note or directory, and whether that is the tab itself.
+    private var target: Node? { model.targetContainer }
+    private var inTab: Bool { target == nil || target?.id == model.currentTab?.id }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Button { if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) } } label: {
                     Label("Note", systemImage: "plus").frame(maxWidth: .infinity)
                 }
-                .help("New note in the selected directory")
+                .help(inTab ? "New note at the top level of this tab" : "New note in “\(target?.title ?? "")”")
                 Button { if let t = model.targetContainer { model.sheet = .newDirectory(parent: t.id) } } label: {
                     Label("Directory", systemImage: "plus").frame(maxWidth: .infinity)
                 }
-                .help("New directory in the selected directory")
+                .help(inTab ? "New directory at the top level of this tab" : "New directory in “\(target?.title ?? "")”")
             }
             .controlSize(.regular)
             .disabled(model.currentTab == nil)
-            .padding(10)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
-                    if let tab = model.currentTab {
-                        if tab.children.isEmpty {
-                            Text("Nothing in this tab yet. Use the buttons above to add a note or a directory.")
-                                .font(DS.secondary).foregroundStyle(.secondary).padding(12)
+            .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, inTab ? 10 : 4)
+            // where the two buttons put things, said in words, with the way back to the top level right there
+            if !inTab, let target {
+                HStack(spacing: 6) {
+                    Text("New items go in “\(target.title)”").font(DS.small).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    Button("Top Level") { model.selected = nil }
+                        .buttonStyle(.link).font(DS.small)
+                        .help("Select nothing, so new notes and directories go at the top level of this tab")
+                }
+                .padding(.horizontal, 12).padding(.bottom, 6)
+            }
+            GeometryReader { geo in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 1) {
+                        if let tab = model.currentTab {
+                            if tab.children.isEmpty {
+                                Text("Nothing in this tab yet. Use the buttons above to add a note or a directory.")
+                                    .font(DS.secondary).foregroundStyle(.secondary).padding(12)
+                            }
+                            TreeBranch(nodes: tab.children, depth: 0)
+                        } else {
+                            Text("Make a tab with the + at the top to start.").font(DS.secondary).foregroundStyle(.secondary).padding(12)
                         }
-                        TreeBranch(nodes: tab.children, depth: 0)
-                    } else {
-                        Text("Make a tab with the + at the top to start.").font(DS.secondary).foregroundStyle(.secondary).padding(12)
+                    }
+                    .padding(.horizontal, 6).padding(.bottom, 12)
+                    // as tall as the pane even with one row in it, so the empty space below the rows is part of
+                    // this view and a click there is heard (a click on the scroll view's own empty space is not)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .topLeading)
+                    .contentShape(Rectangle())
+                    // a click beside or below the rows selects nothing: new notes and directories then go at the
+                    // top level of the tab. (The rows answer their own clicks first.)
+                    .onTapGesture { model.selected = nil }
+                    .contextMenu {
+                        if let tab = model.currentTab {
+                            Button("New Note at the Top Level…") { model.selected = nil; model.sheet = .newNote(parent: tab.id) }
+                            Button("New Directory at the Top Level…") { model.selected = nil; model.sheet = .newDirectory(parent: tab.id) }
+                        }
                     }
                 }
-                .padding(.horizontal, 6).padding(.bottom, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            // a click on the empty part of the pane selects nothing: new notes and directories then go at the top level
-            // of the tab (before, a tab with one directory kept it selected for good)
-            .background(Color.clear.contentShape(Rectangle()).onTapGesture { model.selected = nil })
             // a drop on the empty part of the pane puts the item at the top level of this tab
             .onDrop(of: [UTType.text], isTargeted: $targeted) { providers in
                 droppedID(providers) { s in if !s.hasPrefix("tab:"), let t = model.currentTab { model.move(s, into: t.id) } }
