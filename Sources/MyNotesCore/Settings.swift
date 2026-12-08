@@ -68,6 +68,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// How large notes are drawn, in percent (100 = actual size). Only the view changes, never the notes.
     public var noteZoom = 100
 
+    /// A small item by the clock in the menu bar: search, recent notes, new note. Off to begin with.
+    public var menuBarItem = false
+
     public var autoBackup = false
     public var backupEvery = BackupEvery.day
     public var backupsToKeep = 10
@@ -101,6 +104,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         standardFace = (try? c.decodeIfPresent(String.self, forKey: .standardFace)) ?? d.standardFace
         standardSize = min(max((try? c.decodeIfPresent(Double.self, forKey: .standardSize)) ?? d.standardSize, 9), 48)
         noteZoom = AppSettings.clamp((try? c.decodeIfPresent(Int.self, forKey: .noteZoom)) ?? d.noteZoom, AppSettings.zoomRange)
+        menuBarItem = (try? c.decodeIfPresent(Bool.self, forKey: .menuBarItem)) ?? d.menuBarItem
         autoBackup = (try? c.decodeIfPresent(Bool.self, forKey: .autoBackup)) ?? d.autoBackup
         backupEvery = (try? c.decodeIfPresent(BackupEvery.self, forKey: .backupEvery)) ?? d.backupEvery
         backupsToKeep = AppSettings.clamp((try? c.decodeIfPresent(Int.self, forKey: .backupsToKeep)) ?? d.backupsToKeep, AppSettings.backupsRange)

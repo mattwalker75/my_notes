@@ -66,6 +66,17 @@ If you delete a file's link from the note yourself, the file is removed too (to 
 Right-click a note › **Open in a New Window** (or Shift-Command-O for the open note). It is for reading beside
 something else: links and files in it still open.
 
+## The item by the clock (optional)
+
+Turn on **Settings › General › Show My Notes by the clock in the menu bar** and a small note symbol appears at the
+top right of the screen while My Notes is open, also when its window is closed. Click it for a panel with:
+
+- a **search box** (the same search as in the window; Return opens the first result);
+- your six most **recently changed notes**;
+- **New Note…**, **Open My Notes** and **Quit**.
+
+Clicking a note or a result brings My Notes forward with that note open. It is off until you turn it on.
+
 ## Search
 
 Type in the search box. Every word must be found in the item's title, tags or text; capitals and accents don't
@@ -86,7 +97,7 @@ hold notes**, delete, and turn it off again. Everything deleted goes to the Mac'
 
 ## Settings
 
-- **General**: the notes folder, how many versions to keep, the deleting rule, pictures in new notes.
+- **General**: the notes folder, how many versions to keep, the deleting rule, the item by the clock, pictures in new notes.
 - **Appearance**: light / dark / match the Mac, the accent colour, the standard typeface and size, the size of the
   note, plain or page view.
 

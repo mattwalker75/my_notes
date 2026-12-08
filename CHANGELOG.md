@@ -33,3 +33,5 @@ Added the same day, after Matt's first try:
 - **Fixed: closing an attached file's preview window quit the app.** The preview was being closed twice.
 - **Size of the note** (Settings › Appearance, and the View menu): draw notes larger or smaller, 50% to 300%. Only
   the view changes; the notes and the text sizes chosen in them stay as they are.
+- **An optional item by the clock in the menu bar** (Settings › General; off to begin with), like Data Syncer's: a
+  search box, the six most recently changed notes, New Note, Open My Notes and Quit.

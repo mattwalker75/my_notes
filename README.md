@@ -36,7 +36,9 @@ My Notes/                                   the notes folder you choose in Setti
   deleted goes to the Mac's Trash.
 - **Backup and restore.** Back up everything, or one tab, directory or note, as an ordinary .zip file; optionally
   on a schedule. Restoring never replaces anything: put back only what is missing, or bring the backup in as a copy.
-- **Light and dark looks**, an accent colour, and a note open in a window of its own when you want two side by side.
+- **Light and dark looks**, an accent colour, a size control for reading notes larger or smaller, and a note open in
+  a window of its own when you want two side by side.
+- **An optional item by the clock** in the menu bar: search your notes, reopen a recent one or start a new one.
 
 ## Install
 

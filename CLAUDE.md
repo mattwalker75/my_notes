@@ -25,6 +25,10 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   marked `.noteMarker`; `RichText.doc(from:)` and `RichText.attributed` must stay exact inverses (RichTextTests).
 - The view scale (Settings "Size of the note", `TextStandard.scale`) changes only what is DRAWN: every size the editor
   shows goes through `standard.draw` and comes back through `standard.real`, so nothing scaled is ever saved.
+- A scene-level binding to something inside `model.settings` must only write when the value differs (see
+  `menuBarShown` in MyNotesApp.swift): `MenuBarExtra(isInserted:)` writes its value straight back, `@Published` fires
+  even for an equal value, and the app then rebuilds its scenes for ever and crashes at launch. After touching the
+  App's scenes or menus, run the built app on a scratch home (`MYNOTES_SNAP`) — the tests don't start the App.
 - SwiftUI can rebuild the editor's view: the new text view takes over through `EditorController.adopt` (never assign
   `textView` directly). Plain view and Page view are ONE layout with different numbers, so switching keeps the editor.
 - Never call `close()` on the `QLPreviewView` in the preview window: Quick Look closes it with its window, and a

@@ -323,6 +323,13 @@ final class AppModelTests: XCTestCase {
         m.closeNote(); m.selected = nil
         m.reveal(id)
         XCTAssertEqual(m.openNoteID, id)
+        // the menu bar panel's list: the notes changed most recently, newest first
+        clock += 60
+        m.createNote("later", in: try XCTUnwrap(m.currentTab).id)
+        XCTAssertEqual(MenuBarPanel.recent(m.library).map(\.title), ["later", "n"])
+        XCTAssertEqual(MenuBarPanel.recent(m.library, count: 1).map(\.title), ["later"])
+        XCTAssertFalse(AppSettings().menuBarItem, "off until turned on in Settings")
+        m.open(id)
         // a second model on the same folder opens where the first left off
         let again = AppModel(home: m.home)
         XCTAssertEqual(again.openNoteID, id)

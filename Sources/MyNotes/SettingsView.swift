@@ -67,6 +67,13 @@ private struct GeneralPane: View {
                     Hint("Off, a tab or directory must be empty before it can be deleted, so a group of notes can't go by accident. Turn this on only to remove a lot at once, then turn it off again. Deleted things go to the Mac's Trash either way.")
                 }
             }
+            SectionLabel("Menu bar")
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("Show My Notes by the clock in the menu bar", isOn: $model.settings.menuBarItem)
+                    Hint("A small panel for searching your notes, reopening a recent one or starting a new one without finding the window first. It is there while My Notes is open, also when its window is closed.")
+                }
+            }
             SectionLabel("New notes")
             Card {
                 Toggle("Show pictures inside new notes (each note has its own switch in the formatting bar)", isOn: $model.settings.showPicturesInNewNotes)

@@ -8,6 +8,13 @@ struct MyNotesApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel()
 
+    /// Whether the item by the clock is there. Written only when it really changes: macOS writes the value it was
+    /// given straight back, and a plain binding to the settings turned that into "the settings changed" → every
+    /// scene rebuilt → written back again, without end (the app crashed at launch, Dec 7 2026).
+    private var menuBarShown: Binding<Bool> {
+        Binding(get: { model.settings.menuBarItem }, set: { if $0 != model.settings.menuBarItem { model.settings.menuBarItem = $0 } })
+    }
+
     var body: some Scene {
         Window("My Notes", id: "main") {
             MainWindow()
@@ -23,55 +30,18 @@ struct MyNotesApp: App {
                 }
         }
         .defaultSize(width: 1240, height: 800)
-        .commands {
-            CommandGroup(replacing: .newItem) {
-                Button("New Note…") { if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) } }.keyboardShortcut("n").disabled(model.currentTab == nil)
-                Button("New Directory…") { if let t = model.targetContainer { model.sheet = .newDirectory(parent: t.id) } }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(model.currentTab == nil)
-                Button("New Tab…") { model.sheet = .newTab }.keyboardShortcut("t")
-                Divider()
-                Button("Open Note in a New Window") { if let id = model.openNoteID { model.saveNow(); Windows.showNote(id, model: model) } }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(model.openNoteID == nil)
-                Divider()
-                Button("Back Up Everything…") { model.backUp(nil) }
-                Button("Restore From a Backup…") { model.chooseBackupToRestore() }
-            }
-            CommandGroup(replacing: .saveItem) {
-                Button("Save Now") { model.saveNow() }.keyboardShortcut("s").disabled(model.openNoteID == nil)
-            }
-            CommandMenu("Format") {
-                Button("Bold") { model.editor.toggleBold() }.keyboardShortcut("b")
-                Button("Italic") { model.editor.toggleItalic() }.keyboardShortcut("i")
-                Button("Underline") { model.editor.toggleUnderline() }.keyboardShortcut("u")
-                Divider()
-                Button("Bigger Text") { model.editor.setSize(model.editor.state.size + 1) }.keyboardShortcut("+")
-                Button("Smaller Text") { model.editor.setSize(model.editor.state.size - 1) }.keyboardShortcut("-")
-                Divider()
-                Button("Bulleted List") { model.editor.toggleBullets() }.keyboardShortcut("l", modifiers: [.command, .shift])
-                Button("Checklist") { model.editor.toggleChecklist() }.keyboardShortcut("c", modifiers: [.command, .shift])
-                Button("Move In") { model.editor.indent() }.keyboardShortcut("]")
-                Button("Move Out") { model.editor.outdent() }.keyboardShortcut("[")
-                Divider()
-                Button("Align Left") { model.editor.setAlign(.left) }.keyboardShortcut("{", modifiers: .command)
-                Button("Centre") { model.editor.setAlign(.center) }.keyboardShortcut("|", modifiers: .command)
-                Button("Align Right") { model.editor.setAlign(.right) }.keyboardShortcut("}", modifiers: .command)
-                Divider()
-                Button("Add a Link…") { model.sheet = .link }.keyboardShortcut("k")
-                Button("Attach Files…") { model.chooseFilesToAttach() }.keyboardShortcut("a", modifiers: [.command, .shift])
-                Button("Earlier Versions…") { model.sheet = .versions }
-            }
-            CommandGroup(after: .toolbar) {
-                Button("Make the Note Larger") { model.zoom(1) }.keyboardShortcut("+", modifiers: [.command, .option]).disabled(model.settings.noteZoom >= AppSettings.zoomRange.upperBound)
-                Button("Make the Note Smaller") { model.zoom(-1) }.keyboardShortcut("-", modifiers: [.command, .option]).disabled(model.settings.noteZoom <= AppSettings.zoomRange.lowerBound)
-                Button("Actual Size") { model.zoom(0) }.keyboardShortcut("0", modifiers: [.command, .option]).disabled(model.settings.noteZoom == 100)
-                Divider()
-            }
-            CommandMenu("Go") {
-                Button("Search…") { model.focusSearch += 1 }.keyboardShortcut("f", modifiers: [.command, .shift])
-                Divider()
-                ForEach(Array(model.library.tabs.prefix(9).enumerated()), id: \.element.id) { i, tab in
-                    Button(tab.title) { model.selectTab(tab.id) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
-                }
-            }
+        .commands { AppCommands(model: model) }
+
+        // the optional item by the clock (Settings › General): search, recent notes, new note, open, quit
+        MenuBarExtra(isInserted: menuBarShown) {
+            MenuBarPanel()
+                .environmentObject(model)
+                .preferredColorScheme(model.settings.look.colorScheme)
+                .tint(Theme.accent)
+        } label: {
+            Image(systemName: "note.text").accessibilityLabel("My Notes")
         }
+        .menuBarExtraStyle(.window)
 
         Settings {
             SettingsView()
@@ -80,6 +50,98 @@ struct MyNotesApp: App {
                 .tint(Theme.accent)
                 .font(DS.body)
         }
+    }
+}
+
+/// The app's menus. Each menu is a type of its own, and each menu's items are small views of their own: written as
+/// one long list inside the App, SwiftUI's type for the menus became deep enough to overflow the stack when the
+/// menus were rebuilt while a window was opening (a crash found Dec 7 2026).
+struct AppCommands: Commands {
+    @ObservedObject var model: AppModel
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) { FileItems(model: model) }
+        CommandGroup(replacing: .saveItem) {
+            Button("Save Now") { model.saveNow() }.keyboardShortcut("s").disabled(model.openNoteID == nil)
+        }
+        CommandMenu("Format") {
+            FormatStyleItems(model: model)
+            Divider()
+            FormatParagraphItems(model: model)
+            Divider()
+            FormatInsertItems(model: model)
+        }
+        CommandGroup(after: .toolbar) { ViewItems(model: model) }
+        CommandMenu("Go") { GoItems(model: model) }
+    }
+}
+
+private struct FileItems: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+                Button("New Note…") { if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) } }.keyboardShortcut("n").disabled(model.currentTab == nil)
+                Button("New Directory…") { if let t = model.targetContainer { model.sheet = .newDirectory(parent: t.id) } }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(model.currentTab == nil)
+                Button("New Tab…") { model.sheet = .newTab }.keyboardShortcut("t")
+                Divider()
+                Button("Open Note in a New Window") { if let id = model.openNoteID { model.saveNow(); Windows.showNote(id, model: model) } }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(model.openNoteID == nil)
+                Divider()
+                Button("Back Up Everything…") { model.backUp(nil) }
+                Button("Restore From a Backup…") { model.chooseBackupToRestore() }
+    }
+}
+
+private struct ViewItems: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+                Button("Make the Note Larger") { model.zoom(1) }.keyboardShortcut("+", modifiers: [.command, .option]).disabled(model.settings.noteZoom >= AppSettings.zoomRange.upperBound)
+                Button("Make the Note Smaller") { model.zoom(-1) }.keyboardShortcut("-", modifiers: [.command, .option]).disabled(model.settings.noteZoom <= AppSettings.zoomRange.lowerBound)
+                Button("Actual Size") { model.zoom(0) }.keyboardShortcut("0", modifiers: [.command, .option]).disabled(model.settings.noteZoom == 100)
+                Divider()
+    }
+}
+
+private struct GoItems: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+                Button("Search…") { model.focusSearch += 1 }.keyboardShortcut("f", modifiers: [.command, .shift])
+                Divider()
+                ForEach(Array(model.library.tabs.prefix(9).enumerated()), id: \.element.id) { i, tab in
+                    Button(tab.title) { model.selectTab(tab.id) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+                }
+    }
+}
+
+private struct FormatStyleItems: View {
+    let model: AppModel
+    var body: some View {
+        Button("Bold") { model.editor.toggleBold() }.keyboardShortcut("b")
+        Button("Italic") { model.editor.toggleItalic() }.keyboardShortcut("i")
+        Button("Underline") { model.editor.toggleUnderline() }.keyboardShortcut("u")
+        Divider()
+        Button("Bigger Text") { model.editor.setSize(model.editor.state.size + 1) }.keyboardShortcut("+")
+        Button("Smaller Text") { model.editor.setSize(model.editor.state.size - 1) }.keyboardShortcut("-")
+    }
+}
+
+private struct FormatParagraphItems: View {
+    let model: AppModel
+    var body: some View {
+        Button("Bulleted List") { model.editor.toggleBullets() }.keyboardShortcut("l", modifiers: [.command, .shift])
+        Button("Checklist") { model.editor.toggleChecklist() }.keyboardShortcut("c", modifiers: [.command, .shift])
+        Button("Move In") { model.editor.indent() }.keyboardShortcut("]")
+        Button("Move Out") { model.editor.outdent() }.keyboardShortcut("[")
+        Divider()
+        Button("Align Left") { model.editor.setAlign(.left) }.keyboardShortcut("{", modifiers: .command)
+        Button("Centre") { model.editor.setAlign(.center) }.keyboardShortcut("|", modifiers: .command)
+        Button("Align Right") { model.editor.setAlign(.right) }.keyboardShortcut("}", modifiers: .command)
+    }
+}
+
+private struct FormatInsertItems: View {
+    let model: AppModel
+    var body: some View {
+        Button("Add a Link…") { model.sheet = .link }.keyboardShortcut("k")
+        Button("Attach Files…") { model.chooseFilesToAttach() }.keyboardShortcut("a", modifiers: [.command, .shift])
+        Button("Earlier Versions…") { model.sheet = .versions }
     }
 }
 
@@ -118,6 +180,11 @@ enum DevHooks {
     static func run(_ model: AppModel) {
         guard !ran else { return }
         ran = true
+        // after the window's own update has finished: a hook that opens a window must not do it from inside that update
+        DispatchQueue.main.async { runNow(model) }
+    }
+
+    private static func runNow(_ model: AppModel) {
         let env = ProcessInfo.processInfo.environment
         guard !(env[Home.environmentKey] ?? "").isEmpty else { return }
         if env["MYNOTES_SAMPLE"] == "1" { Sample.addIfEmpty(model) }
@@ -125,6 +192,7 @@ enum DevHooks {
         if let page = env["MYNOTES_PAGE"] { model.settings.paperView = page == "1" }
         if let z = env["MYNOTES_ZOOM"].flatMap(Int.init) { model.settings.noteZoom = min(max(z, AppSettings.zoomRange.lowerBound), AppSettings.zoomRange.upperBound) }
         if let q = env["MYNOTES_SEARCH"], !q.isEmpty { model.query = q }
+        if let on = env["MYNOTES_MENUBAR"] { model.settings.menuBarItem = on == "1" }
         if env["MYNOTES_SETTINGS"] == "1" {
             // the Settings scene can't be opened from code on every macOS: for pictures, the same view in a plain window
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560), styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -139,6 +207,12 @@ enum DevHooks {
             case "newNote": if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) }
             case "tags": if let id = model.openNoteID { model.sheet = .tags(id) }
             case "noteWindow": if let id = model.openNoteID { Windows.showNote(id, model: model) }
+            case "menubar":
+                // the menu bar panel can't be opened from code: for pictures, the same view in a plain window
+                let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 360), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                w.title = "Menu bar panel"; w.isReleasedWhenClosed = false
+                w.contentView = NSHostingView(rootView: MenuBarPanel().environmentObject(model).preferredColorScheme(model.settings.look.colorScheme).tint(Theme.accent))
+                w.center(); w.makeKeyAndOrderFront(nil)
             case "preview", "previewClose":
                 // attaches a small picture to the open note and opens its preview; "previewClose" then closes that window
                 if let note = model.openNoteNode, let tiff = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)?.tiffRepresentation,
