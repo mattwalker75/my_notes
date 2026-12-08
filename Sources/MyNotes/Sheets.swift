@@ -9,13 +9,14 @@ struct SheetView: View {
     var body: some View {
         switch sheet {
         case .newTab:
-            NameSheet(title: "New Tab", label: "Name", initial: "", button: "Create") { model.createTab($0) }
+            NameSheet(title: "New Tab", label: "Name", initial: "", button: "Create", check: { model.tabNameProblem($0) }) { model.createTab($0) }
         case .newDirectory(let parent):
             NameSheet(title: "New Directory", label: "Name", initial: "", button: "Create", note: place(parent)) { model.createDirectory($0, in: parent) }
         case .newNote(let parent):
             NameSheet(title: "New Note", label: "Title", initial: "", button: "Create", note: place(parent)) { model.createNote($0, in: parent) }
         case .rename(let id):
-            NameSheet(title: "Rename", label: "Name", initial: model.library.node(id)?.title ?? "", button: "Rename") { model.rename(id, to: $0) }
+            NameSheet(title: "Rename", label: "Name", initial: model.library.node(id)?.title ?? "", button: "Rename",
+                      check: { model.library.node(id)?.kind == .tab ? model.tabNameProblem($0, except: id) : nil }) { model.rename(id, to: $0) }
         case .tags(let id): TagsSheet(id: id)
         case .link: LinkSheet()
         case .versions: VersionsSheet()
@@ -49,25 +50,29 @@ private struct NameSheet: View {
     let initial: String
     let button: String
     var note: String?
+    /// Why the name typed can't be used (nil = it can); said under the box, and the button waits.
+    var check: ((String) -> String?)?
     let action: (String) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
+    private var trouble: String? { clean.isEmpty ? nil : check?(clean) }
 
     var body: some View {
         SheetFrame(title: title) {
             if let note { Text(note).font(DS.secondary).foregroundStyle(.secondary) }
             TextField(label, text: $text).textFieldStyle(.roundedBorder).focused($focused).onSubmit(go)
+            if let trouble { Label(trouble, systemImage: "exclamationmark.triangle.fill").font(DS.small).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(button, action: go).keyboardShortcut(.defaultAction).disabled(clean.isEmpty)
+                Button(button, action: go).keyboardShortcut(.defaultAction).disabled(clean.isEmpty || trouble != nil)
             }
         }
         .onAppear { text = initial; focused = true }
     }
 
     private var clean: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private func go() { guard !clean.isEmpty else { return }; dismiss(); action(clean) }
+    private func go() { guard !clean.isEmpty, trouble == nil else { return }; dismiss(); action(clean) }
 }
 
 private struct TagsSheet: View {

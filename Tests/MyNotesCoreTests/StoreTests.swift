@@ -47,6 +47,38 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(store.load().tabs.map(\.title), ["My work"])
     }
 
+    func testTabsMustHaveNamesOfTheirOwn() throws {
+        let s = try Scratch()
+        let work = try s.store.createTab(title: "My work"), home = try s.store.createTab(title: "Home")
+        for same in ["My work", "  my WORK ", "MY WORK"] {
+            XCTAssertThrowsError(try s.store.createTab(title: same)) {
+                XCTAssertEqual($0 as? StoreError, .tabNameTaken("My work"))
+                XCTAssertEqual($0.localizedDescription, "There is already a tab called “My work”. Each tab needs a name of its own.")
+            }
+            XCTAssertThrowsError(try s.store.rename(home, to: same)) { XCTAssertEqual($0 as? StoreError, .tabNameTaken("My work")) }
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: s.root.path).sorted(), ["Home_tab", "My_work_tab", "_my_notes.yaml"], "nothing was made or renamed")
+        XCTAssertEqual(s.titles(s.store.load().tabs), ["My work", "Home"])
+        // a tab may keep its own name, or change only its capitals
+        XCTAssertEqual(try s.store.rename(work, to: "My work").lastPathComponent, "My_work_tab")
+        XCTAssertEqual(try s.store.rename(work, to: "MY WORK").lastPathComponent, "MY_WORK_tab")
+        XCTAssertEqual(s.store.tabNamed("my work"), "MY WORK"); XCTAssertNil(s.store.tabNamed("Ideas"))
+        // names that only look alike on disk are different names: "My_work" is not "My work"
+        XCTAssertNoThrow(try s.store.createTab(title: "MY_WORK"))
+        // directories and notes may share names (they get different folders); a directory may be called like a tab
+        let d = try s.store.createDirectory(title: "Home", in: home)
+        XCTAssertNoThrow(try s.store.createDirectory(title: "Home", in: home))
+        XCTAssertNoThrow(try s.store.createNote(title: "Home", in: d)); XCTAssertNoThrow(try s.store.createNote(title: "Home", in: d))
+        // a restore as a copy still works: its tabs come in under other names
+        let zip = s.base.appendingPathComponent("all.zip")
+        try Backup.make(of: s.root, root: s.root, to: zip)
+        _ = try Backup.restore(zip, into: s.root, mode: .copy(ending: "restore", into: nil))
+        _ = try Backup.restore(zip, into: s.root, mode: .copy(ending: "restore", into: nil))
+        let titles = s.titles(s.store.load().tabs)
+        XCTAssertTrue(titles.contains("Home restore") && titles.contains("Home restore 2"), "\(titles)")
+        XCTAssertEqual(Set(titles.map { $0.lowercased() }).count, titles.count)
+    }
+
     func testSameTitlesGetDifferentFoldersAndKeepTheirExactTitles() throws {
         let s = try Scratch()
         let tab = try s.store.createTab(title: "T")

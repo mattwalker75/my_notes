@@ -29,6 +29,9 @@ A folder's name comes from the title:
 - a tab gets `_tab` at the end and a note `_note`; a directory gets nothing;
 - if the name is taken, a number is added: `Plan_note`, `Plan_2_note`.
 
+Tabs must have different titles (the app refuses a second "My work", in any capitals). Directories and notes may
+share a title; they just get different folder names.
+
 The **exact title is kept inside the YAML file**, so "My notes" and "My_notes" can both exist and nothing about a
 title is lost. Renaming in the app renames the folder too.
 

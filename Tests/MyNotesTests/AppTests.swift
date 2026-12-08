@@ -290,6 +290,15 @@ final class AppModelTests: XCTestCase {
         let second = try XCTUnwrap(m.openNoteID)
         m.drop(second, on: note)
         XCTAssertEqual(m.library.tabs[1].children.map(\.title), ["d", "second", "inside"], "dropped on a note = placed before it")
+        // tabs need names of their own: said before anything is made, and refused if asked anyway
+        XCTAssertEqual(m.tabNameProblem(" other "), "There is already a tab called “Other”. Each tab needs a name of its own.")
+        XCTAssertNil(m.tabNameProblem("Other", except: other.id), "a tab may keep its own name")
+        XCTAssertNil(m.tabNameProblem("Third")); XCTAssertNil(m.tabNameProblem("  "))
+        m.createTab("OTHER")
+        XCTAssertEqual(m.problem, "There is already a tab called “Other”. Each tab needs a name of its own."); m.problem = nil
+        m.rename(tab.id, to: "other")
+        XCTAssertNotNil(m.problem); m.problem = nil
+        XCTAssertEqual(m.library.tabs.map(\.title), ["Notes", "Other"])
         // the switch in Settings
         m.move(note, into: d.id)
         m.settings.allowDeletingWithData = true

@@ -288,6 +288,13 @@ final class AppModel: ObservableObject {
 
     // MARK: - making, renaming, tags
 
+    /// Why a tab can't have this name (nil = it can): another tab already has it. `except` = the tab being renamed.
+    func tabNameProblem(_ title: String, except id: String? = nil) -> String? {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, let taken = store.tabNamed(t, except: id.flatMap { library.node($0)?.url }) else { return nil }
+        return StoreError.tabNameTaken(taken).localizedDescription
+    }
+
     func createTab(_ title: String) {
         do {
             let url = try store.createTab(title: title)

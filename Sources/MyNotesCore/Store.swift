@@ -18,9 +18,11 @@ public enum StoreError: LocalizedError, Equatable {
     case wrongPlace(String)
     case missing(String)
     case failed(String)
+    case tabNameTaken(String)
 
     public var errorDescription: String? {
         switch self {
+        case .tabNameTaken(let t): return "There is already a tab called “\(t)”. Each tab needs a name of its own."
         case .notEmpty(let title, let kind, let notes, let directories):
             var parts: [String] = []
             if notes > 0 { parts.append(notes == 1 ? "1 note" : "\(notes) notes") }
@@ -83,7 +85,13 @@ public final class NotesStore: @unchecked Sendable {
         return .somethingElse
     }
 
-    public func load() -> Library {
+    public func load() -> Library { load(writing: writesIDs) }
+
+    /// `writing` false: only look (nothing is given an id in writing).
+    private func load(writing: Bool) -> Library {
+        let was = writesIDs
+        writesIDs = writing
+        defer { writesIDs = was }
         var seen = Set<String>()
         let rootOrder = readYaml(root.appendingPathComponent(Naming.rootFile)).list("order")
         let tabs = folders(in: root, order: rootOrder).map { loadContainer($0, kind: .tab, seen: &seen) }
@@ -215,10 +223,23 @@ public final class NotesStore: @unchecked Sendable {
 
     // MARK: - making
 
+    /// The tab that already has this name (capitals and spaces at the ends don't make a name different), leaving
+    /// out the tab `except` (the one being renamed). Tabs must have names of their own (Matt, Dec 7 2026).
+    public func tabNamed(_ title: String, except: URL? = nil) -> String? {
+        let want = NotesStore.nameKey(title)
+        let skip = except?.standardizedFileURL.path
+        return load(writing: false).tabs.first { NotesStore.nameKey($0.title) == want && $0.url.standardizedFileURL.path != skip }?.title
+    }
+
+    static func nameKey(_ title: String) -> String {
+        title.trimmingCharacters(in: .whitespacesAndNewlines).folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
+    }
+
     @discardableResult
     public func createTab(title: String) throws -> URL {
         try prepare()
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let taken = tabNamed(t.isEmpty ? "Untitled" : t) { throw StoreError.tabNameTaken(taken) }
         let name = Naming.unique(t, suffix: Naming.tabSuffix, in: root)
         let folder = root.appendingPathComponent(name, isDirectory: true)
         let existing = order(of: root)
@@ -272,6 +293,7 @@ public final class NotesStore: @unchecked Sendable {
         try check(folder)
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { throw StoreError.failed("A name can't be empty.") }
+        if isTab(folder), let taken = tabNamed(t, except: folder) { throw StoreError.tabNameTaken(taken) }
         let parent = folder.deletingLastPathComponent()
         let suffix = isNote(folder) ? Naming.noteSuffix : (isTab(folder) ? Naming.tabSuffix : "")
         try change(folder) { $0["title"] = .string(t) }

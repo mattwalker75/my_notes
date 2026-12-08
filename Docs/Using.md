@@ -2,7 +2,8 @@
 
 ## The window
 
-- **Tabs** run across the top, each in its own colour. Click one to show it. The **+** makes a new tab. Right-click
+- **Tabs** run across the top, each in its own colour. Click one to show it. The **+** makes a new tab. Every tab
+  needs a name of its own (capitals don't make a name different); directories and notes may share names. Right-click
   a tab to rename it, change its colour, give it tags, sort it, back it up or delete it. Drag a tab onto another to
   put it before that one, or onto the **+** to put it last.
 - **The folder tree** on the left shows the directories and notes of the tab. Directories start closed; click one to

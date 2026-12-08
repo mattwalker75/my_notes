@@ -53,5 +53,7 @@ Added the same day, after Matt's first try:
 - **Earlier versions can be deleted.** In the versions window, Delete This Version… removes the selected version
   (asked first; to the Trash). After a restore the window stays open with the version you came from selected, so it
   can be deleted straight away.
+- **Tabs must have names of their own.** Making or renaming a tab to a name another tab has (in any capitals) is
+  refused, and the name box says so while you type.
 - **An optional item by the clock in the menu bar** (Settings › General; off to begin with), like Data Syncer's: a
   search box, the six most recently changed notes, New Note, Open My Notes and Quit.

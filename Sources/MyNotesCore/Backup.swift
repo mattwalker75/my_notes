@@ -234,7 +234,13 @@ public enum Backup {
         let file = store.isNote(dest) ? Naming.noteFile : (suffix == Naming.tabSuffix ? Naming.tabFile : Naming.directoryFile)
         var y = store.readYaml(dest.appendingPathComponent(file))
         let title = y.string("title").flatMap { $0.isEmpty ? nil : $0 } ?? Naming.title(fromFolder: oldName, suffix: suffix)
-        y["title"] = .string(title + " " + ending.replacingOccurrences(of: "_", with: " "))
+        var newTitle = title + " " + ending.replacingOccurrences(of: "_", with: " ")
+        if suffix == Naming.tabSuffix {
+            // tabs need names of their own: a second copy of the same tab is "… restore 2"
+            let base = newTitle; var n = 2
+            while store.tabNamed(newTitle, except: dest) != nil { newTitle = "\(base) \(n)"; n += 1 }
+        }
+        y["title"] = .string(newTitle)
         if y.string("id") == nil { y["id"] = .string(UUID().uuidString) }
         try? store.write(y, to: dest.appendingPathComponent(file))
         return dest
