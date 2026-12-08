@@ -62,5 +62,6 @@ Added the same day, after Matt's first try:
   shows where it will land. A plain click still opens them.
 - **Edit Link… changes the friendly name too.** Right-click a link for a window with both its name and its address;
   for an attached file or picture, its name. The menu also has Open, Remove Link and Copy Address.
+- **Checkboxes tick in a note's own reading window.** The rest of that window stays read-only.
 - **An optional item by the clock in the menu bar** (Settings › General; off to begin with), like Data Syncer's: a
   search box, the six most recently changed notes, New Note, Open My Notes and Quit.

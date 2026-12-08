@@ -227,6 +227,15 @@ final class NoteTextView: NSTextView {
             if let name = ts.attribute(.noteMarker, at: i, effectiveRange: nil) as? String, name != "bullet", ts.attribute(.attachment, at: i, effectiveRange: nil) != nil {
                 let para = paragraph(at: i)
                 if isEditable { setParagraph(para, kind: .check(name == "check"), indent: indent(of: para)) }
+                else if let tick = controller?.onTick {
+                    // a note open for reading: its checkboxes still tick. Shown at once here; the note itself is
+                    // changed by whoever listens (the paragraph's number and words say which box)
+                    let done = name == "check"
+                    let words = RichText.doc(from: textStorage!.attributedSubstring(from: para), standard: standard).paras.first?.text ?? ""
+                    let number = paragraphNumber(of: para)
+                    showCheck(para, done: done)
+                    tick(number, done, words)
+                }
                 return
             }
             // a picture or a link: press and drag moves it to another place in the note; a plain click opens it
@@ -238,6 +247,39 @@ final class NoteTextView: NSTextView {
             }
         }
         super.mouseDown(with: event)
+    }
+
+    // MARK: ticking a checkbox by its paragraph's number
+
+    /// Which paragraph of the note this is (0 = the first).
+    func paragraphNumber(of para: NSRange) -> Int {
+        var n = 0, loc = 0
+        while loc < para.location, loc < ns.length {
+            let p = paragraph(at: loc)
+            if NSMaxRange(p) <= loc { break }
+            loc = NSMaxRange(p); n += 1
+        }
+        return n
+    }
+
+    /// The paragraph with that number, nil when the note has fewer.
+    func paragraph(number: Int) -> NSRange? {
+        var n = 0, loc = 0
+        while true {
+            let p = paragraph(at: loc)
+            if n == number { return p }
+            if NSMaxRange(p) <= loc || NSMaxRange(p) >= ns.length && !(ns.length > 0 && ns.character(at: ns.length - 1) == 10 && NSMaxRange(p) == ns.length) { return nil }
+            loc = NSMaxRange(p); n += 1
+            if loc > ns.length { return nil }
+        }
+    }
+
+    /// Draws a checkbox ticked or not without going through editing (the text view may be read-only).
+    func showCheck(_ para: NSRange, done: Bool) {
+        guard let ts = textStorage, let m = marker(in: para), m.name != "bullet" else { return }
+        let new = NSMutableAttributedString(attributedString: RichText.marker(kind: .check(done), indent: indent(of: para), standard: standard))
+        if let style = ts.attribute(.paragraphStyle, at: para.location, effectiveRange: nil) { new.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: new.length)) }
+        ts.replaceCharacters(in: NSRange(location: para.location, length: m.length), with: new)
     }
 
     // MARK: a link's own menu, and changing it
@@ -502,6 +544,8 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     var onOpenLink: ((URL) -> Void)?
     var onAttachFiles: (([URL]) -> Void)?
     var onAttachPicture: ((Data, String) -> Void)?
+    /// A checkbox was clicked in a note open for reading: the paragraph's number, ticked or not, and its words.
+    var onTick: ((Int, Bool, String) -> Void)?
     /// "Edit Link…" was chosen for the link at this place in the text.
     var onEditLink: ((Int) -> Void)?
     /// The open note's folder (written to the clipboard with what is cut or copied).
@@ -673,6 +717,20 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     func setAlign(_ a: ParaAlign) { textView?.setAlign(a) }
     func indent() { textView?.shiftIndent(1) }
     func outdent() { textView?.shiftIndent(-1) }
+
+    /// Ticks or unticks the checkbox of paragraph `number` in the editor, when that paragraph is a checkbox with
+    /// those words (so a box is never ticked in a note that has changed since). True when it was.
+    @discardableResult
+    func setCheck(paragraph number: Int, done: Bool, words: String) -> Bool {
+        guard let tv = textView, let ts = tv.textStorage, let para = tv.paragraph(number: number), case .check = tv.kind(of: para),
+              RichText.doc(from: ts.attributedSubstring(from: para), standard: standard).paras.first?.text == words else { return false }
+        let sel = tv.selectedRange()
+        tv.undoManager?.beginUndoGrouping()
+        tv.setParagraph(para, kind: .check(done), indent: tv.indent(of: para))
+        tv.undoManager?.endUndoGrouping()
+        tv.setSelectedRange(NSRange(location: min(sel.location, ts.length), length: min(sel.length, max(0, ts.length - sel.location))))
+        return true
+    }
 
     func linkInfo(at index: Int) -> NoteTextView.LinkInfo? { textView?.linkInfo(at: index) }
     @discardableResult

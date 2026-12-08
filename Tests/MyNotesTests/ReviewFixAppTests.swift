@@ -201,6 +201,61 @@ final class ReviewFixAppTests: XCTestCase {
         XCTAssertEqual(tv.linkInfo(at: at("Project plan"))?.fileName, "plan.docx")
     }
 
+    /// Checkboxes tick in a note's reading window (Matt, Dec 7 2026).
+    func testCheckboxesTickInTheReadingWindow() throws {
+        let m = try makeModel()
+        let (mainView, window) = windowed(m.editor)
+        defer { window.close() }
+        let tab = try XCTUnwrap(m.currentTab).id
+        let list = Doc(paras: [Para(runs: [Run("Before you start")]), Para(kind: .check(false), runs: [Run("Back up")]), Para(kind: .bullet, runs: [Run("a bullet")]),
+                               Para(kind: .check(true), indent: 1, runs: [Run("Tell the "), Run("team", bold: true)]), Para()])
+        m.createNote("other", in: tab)
+        let otherID = try XCTUnwrap(m.openNoteID), otherURL = try XCTUnwrap(m.openNoteNode).url
+        try m.store.saveNote(otherURL, body: list.markup, showPictures: false, pictureWidth: 320, keepVersions: 5)
+        m.createNote("open", in: tab)
+        let openID = try XCTUnwrap(m.openNoteID), openURL = try XCTUnwrap(m.openNoteNode).url
+        m.editor.load(list); mainView.insertText("typed ", replacementRange: NSRange(location: 0, length: 0))
+
+        // the reading window's own text view: read-only, with someone listening for ticks
+        let reader = EditorController(); let (readView, readWindow) = windowed(reader)
+        defer { readWindow.close() }
+        readView.isEditable = false
+        reader.load(list)
+        var heard: [(Int, Bool, String)] = []
+        reader.onTick = { heard.append(($0, $1, $2)) }
+        let box = readView.paragraph(at: (readView.string as NSString).range(of: "Back up").location)
+        XCTAssertEqual(readView.paragraphNumber(of: box), 1)
+        XCTAssertEqual(readView.paragraph(number: 3).map { (readView.string as NSString).substring(with: $0) }?.contains("Tell the team"), true)
+        XCTAssertNil(readView.paragraph(number: 9))
+        readView.showCheck(box, done: true)
+        XCTAssertEqual(reader.currentDoc().paras[1], Para(kind: .check(true), runs: [Run("Back up")]), "drawn ticked though the view is read-only")
+        readView.showCheck(readView.paragraph(at: (readView.string as NSString).range(of: "a bullet").location), done: true)
+        XCTAssertEqual(reader.currentDoc().paras[2].kind, .bullet, "a bullet is not a checkbox")
+
+        // a note that is not open in the main window: its file changes, a version is kept, nothing else is touched
+        XCTAssertTrue(m.tick(note: otherID, paragraph: 1, done: true, words: "Back up"))
+        XCTAssertTrue(m.tick(note: otherID, paragraph: 3, done: false, words: "Tell the team"))
+        XCTAssertEqual(try m.store.readNote(otherURL).doc.paras.map(\.kind), [.plain, .check(true), .bullet, .check(false)])
+        XCTAssertEqual(try m.store.readNote(otherURL).doc.paras[3].runs, [Run("Tell the "), Run("team", bold: true)])
+        XCTAssertEqual(m.library.node(otherID)?.text, list.plainText.trimmingCharacters(in: .newlines))
+        // the wrong words, a paragraph that is not a box, or one that is not there: refused, nothing changes
+        let before = try m.store.readNote(otherURL).body
+        XCTAssertFalse(m.tick(note: otherID, paragraph: 1, done: false, words: "Something else"))
+        XCTAssertFalse(m.tick(note: otherID, paragraph: 2, done: true, words: "a bullet"))
+        XCTAssertFalse(m.tick(note: otherID, paragraph: 40, done: true, words: "Back up"))
+        XCTAssertEqual(try m.store.readNote(otherURL).body, before)
+
+        // the note that IS open in the main window: ticked in its editor, unsaved typing kept, saved at once
+        XCTAssertTrue(m.tick(note: openID, paragraph: 1, done: true, words: "Back up"))
+        XCTAssertEqual(m.editor.currentDoc().paras[0].text, "typed Before you start")
+        XCTAssertEqual(m.editor.currentDoc().paras[1].kind, .check(true))
+        XCTAssertEqual(try m.store.readNote(openURL).doc.paras[1].kind, .check(true))
+        XCTAssertTrue(try m.store.readNote(openURL).body.hasPrefix("typed Before you start"))
+        XCTAssertFalse(m.tick(note: openID, paragraph: 0, done: true, words: "typed Before you start"))
+        XCTAssertNil(m.problem)
+        _ = heard
+    }
+
     /// 6 — starting a search, or the editor's pane going away, never loses what was just typed.
     func testTypingIsKeptWhenASearchStartsOrTheEditorGoesAway() throws {
         let m = try makeModel()

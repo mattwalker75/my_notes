@@ -121,7 +121,7 @@ struct FilePreview: View {
     }
 }
 
-/// A note in a window of its own, for reading: its links and files still open.
+/// A note in a window of its own, for reading: its links and files still open, and its checkboxes still tick.
 private struct NoteReader: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
@@ -149,13 +149,21 @@ private struct NoteReader: View {
 
     private func load() {
         guard let node = model.library.node(noteID), let f = try? model.store.readNote(node.url) else { return }
+        let standard = TextStandard(face: model.settings.standardFace, size: model.settings.standardSize, scale: Double(model.settings.noteZoom) / 100)
+        // already showing exactly this (a box was just ticked here): leave it, so the place in the note is kept
+        if file != nil, reader.hasView, reader.standard == standard, reader.showPictures == f.showPictures, reader.pictureWidth == f.pictureWidth,
+           reader.currentDoc() == f.doc { file = f; return }
         file = f
-        reader.standard = TextStandard(face: model.settings.standardFace, size: model.settings.standardSize, scale: Double(model.settings.noteZoom) / 100)
+        reader.standard = standard
         reader.showPictures = f.showPictures; reader.pictureWidth = f.pictureWidth
         let store = model.store, url = node.url
         reader.pictureProvider = { name in RichText.isPicture(name) ? NSImage(contentsOf: store.attachmentURL(name, of: url)) : nil }
         reader.onOpenFile = { name in model.preview(name, note: noteID) }
         reader.onOpenLink = { NSWorkspace.shared.open($0) }
+        // checkboxes tick here too; if the note has changed under this window, show what it says now instead
+        reader.onTick = { number, done, words in
+            if !model.tick(note: noteID, paragraph: number, done: done, words: words) { file = nil; load() }
+        }
         reader.load(f.doc)
     }
 }

@@ -76,7 +76,8 @@ another note, and the file is copied into that note as well.
 ## A note in its own window
 
 Right-click a note › **Open in a New Window** (or Shift-Command-O for the open note). It is for reading beside
-something else: links and files in it still open.
+something else: links and files in it still open, and checkboxes can be ticked and unticked there (the note is
+saved straight away). Nothing else can be changed in that window.
 
 ## The item by the clock (optional)
 

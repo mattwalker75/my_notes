@@ -508,6 +508,29 @@ final class AppModel: ObservableObject {
         } catch { fail(error) }
     }
 
+    /// A checkbox ticked in a note's reading window: paragraph `number` of that note, which must still be a checkbox
+    /// with those words. The note open in the main window is changed in its editor (so Undo and what is on screen
+    /// stay right); any other note is changed in its file. False when the note no longer has that box.
+    @discardableResult
+    func tick(note id: String, paragraph number: Int, done: Bool, words: String) -> Bool {
+        guard let node = library.node(id), node.kind == .note else { return false }
+        if id == openNoteID && editor.hasView {
+            guard editor.setCheck(paragraph: number, done: done, words: words) else { return false }
+            return saveNow()
+        }
+        do {
+            let file = try store.readNote(node.url)
+            var doc = file.doc
+            guard number < doc.paras.count, case .check = doc.paras[number].kind, doc.paras[number].text == words else { return false }
+            doc.paras[number].kind = .check(done)
+            try store.saveNote(node.url, body: doc.markup, showPictures: file.showPictures, pictureWidth: file.pictureWidth, keepVersions: settings.versionsToKeep)
+            let saved = try store.readNote(node.url)
+            updateNode(id) { $0.text = doc.plainText; $0.modified = saved.modified }
+            if id == openNoteID { openNote?.body = saved.body; editor.load(doc) }
+            return true
+        } catch { fail(error); return false }
+    }
+
     // MARK: - versions
 
     var versions: [NoteVersion] { openNoteNode.map { store.versions(of: $0.url) } ?? [] }
