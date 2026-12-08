@@ -2,6 +2,10 @@
 
 ## 1.0.0 — Dec 7 2026 (the first release)
 
+- **Fixed: a table inside a Side by Side column could not be clicked into properly.** A click in the top or
+  bottom part of a cell, or in an empty cell beside a taller one, put the insertion point somewhere else. Any click
+  inside a cell now lands in that cell. A press on a table line that is not followed by a drag is now an ordinary click.
+
 - **Easier to make things at the top level of a tab.** A line under the Note / Directory buttons says where new
   items will go, with a **Top Level** button beside it; clicking anywhere in the tree that is not a row selects
   nothing; and right-clicking the empty part offers New Note / New Directory at the Top Level.

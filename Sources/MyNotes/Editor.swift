@@ -345,6 +345,12 @@ final class NoteTextView: NSTextView {
                 return
             }
         }
+        // a click in a table cell that AppKit would take for a click somewhere else
+        if event.clickCount == 1, !event.modifierFlags.contains(.shift), let index = cellHit(at: convert(event.locationInWindow, from: nil)) {
+            window?.makeFirstResponder(self)
+            setSelectedRange(NSRange(location: index, length: 0))
+            return
+        }
         super.mouseDown(with: event)
     }
 
@@ -731,7 +737,7 @@ final class NoteTextView: NSTextView {
     @objc private func layoutUnwrap(_ s: NSMenuItem) { unwrapLayout(at: s.tag) }
 
     /// The line between two columns that is under `point`: the column to its left, and a character in it.
-    private func layoutEdge(at point: NSPoint) -> (column: Int, index: Int)? {
+    func layoutEdge(at point: NSPoint) -> (column: Int, index: Int)? {
         guard let lm = layoutManager, let ts = textStorage, let at = nearestCharacter(toPoint: point), let col = layoutBlock(at: at) else { return nil }
         var start = paragraph(at: at).location, end = NSMaxRange(paragraph(at: at))
         while start > 0, layoutBlock(at: start - 1) === col { start = paragraph(at: start - 1).location }
@@ -769,7 +775,7 @@ final class NoteTextView: NSTextView {
             show(newSize!)
         }
         NSCursor.arrow.set()
-        guard let size = newSize else { return true }
+        guard let size = newSize else { placeInsertionPoint(at: startPoint); return true }
         show(original)   // back as it was, so Undo has the true "before"; then the real change
         guard abs(size - original) >= 0.5 else { return true }
         var side = info.side
@@ -854,12 +860,72 @@ final class NoteTextView: NSTextView {
     @objc private func tableSize(_ s: NSMenuItem) { controller?.onTableSize?(s.tag) }
     @objc private func tableDelete(_ s: NSMenuItem) { deleteTable(at: s.tag) }
 
+    // MARK: clicking in a table cell
+
+    /// Every table cell in the note: its block and the characters in it (a cell's paragraphs are one after another).
+    private func tableCells() -> [(block: NSTextTableBlock, range: NSRange)] {
+        guard let ts = textStorage else { return [] }
+        var out: [(block: NSTextTableBlock, range: NSRange)] = []
+        ts.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: ts.length)) { style, range, _ in
+            guard let b = RichText.block(of: style as? NSParagraphStyle) else { return }
+            if let last = out.last, last.block === b, NSMaxRange(last.range) == range.location { out[out.count - 1].range.length += range.length }
+            else { out.append((b, range)) }
+        }
+        return out
+    }
+
+    /// Where the insertion point belongs for a click at `point` that is inside a table cell — when AppKit would put
+    /// it somewhere else. In a table that sits in a side-by-side column, AppKit takes a click in the top or bottom
+    /// few points of a cell (its padding) for a click on another paragraph, so much of each cell could not be clicked
+    /// into (Matt's bug, Dec 7 2026). nil = not in a cell, or AppKit has it right.
+    func cellHit(at point: NSPoint) -> Int? {
+        guard let lm = layoutManager else { return nil }
+        let p = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+        // the cell under the point: the smallest one whose rectangle holds it (in a table inside a column the
+        // rectangles AppKit reports can overlap)
+        var found: (cell: (block: NSTextTableBlock, range: NSRange), glyphs: NSRange, area: CGFloat)?
+        for cell in tableCells() {
+            let glyphs = lm.glyphRange(forCharacterRange: cell.range, actualCharacterRange: nil)
+            let rect = lm.boundsRect(for: cell.block, glyphRange: glyphs)
+            guard rect.contains(p), rect.width > 0, rect.height > 0 else { continue }
+            if found == nil || rect.width * rect.height < found!.area { found = (cell, glyphs, rect.width * rect.height) }
+        }
+        guard let found else { return nil }
+        let range = found.cell.range
+        let natural = characterIndexForInsertion(at: point)
+        if natural >= range.location && natural < NSMaxRange(range) { return nil }
+        // worked out here, without AppKit's own mapping: the cell's line nearest the click, then the gap between
+        // two letters of that line nearest the click
+        var line: (rect: NSRect, used: NSRect, glyphs: NSRange, distance: CGFloat)?
+        lm.enumerateLineFragments(forGlyphRange: found.glyphs) { rect, used, _, glyphRange, _ in
+            let d = p.y < rect.minY ? rect.minY - p.y : (p.y > rect.maxY ? p.y - rect.maxY : 0)
+            if line == nil || d < line!.distance { line = (rect, used, glyphRange, d) }
+        }
+        guard let line, line.glyphs.length > 0 else { return range.location }
+        var index = lm.characterIndexForGlyph(at: line.glyphs.location)
+        for g in line.glyphs.location..<NSMaxRange(line.glyphs) {
+            let left = line.rect.minX + lm.location(forGlyphAt: g).x
+            let right = g + 1 < NSMaxRange(line.glyphs) ? line.rect.minX + lm.location(forGlyphAt: g + 1).x : line.used.maxX
+            guard p.x > (left + right) / 2 else { break }
+            index = lm.characterIndexForGlyph(at: g) + 1
+        }
+        // not past the line's own line break, and never out of the cell
+        if index > range.location, index <= ns.length, ns.character(at: index - 1) == 10 { index -= 1 }
+        return min(max(index, range.location), NSMaxRange(range) - 1)
+    }
+
+    /// An ordinary click at `point`: the insertion point goes there (into the cell, when it is in one).
+    private func placeInsertionPoint(at point: NSPoint) {
+        window?.makeFirstResponder(self)
+        setSelectedRange(NSRange(location: cellHit(at: point) ?? characterIndexForInsertion(at: point), length: 0))
+    }
+
     // MARK: dragging a table's lines to resize a column or a row
 
-    private enum TableEdge { case column(Int), row(Int) }
+    enum TableEdge: Equatable { case column(Int), row(Int) }
 
     /// The column or row line of a table that is under `point` (within a few points), with the table it belongs to.
-    private func tableEdge(at point: NSPoint) -> (edge: TableEdge, index: Int)? {
+    func tableEdge(at point: NSPoint) -> (edge: TableEdge, index: Int)? {
         guard let lm = layoutManager, let at = nearestCharacter(toPoint: point), let cell = block(at: at) else { return nil }
         // the cell's own rectangle
         var end = at
@@ -870,7 +936,7 @@ final class NoteTextView: NSTextView {
         var rect = lm.boundsRect(for: cell, glyphRange: glyphs)
         rect.origin.x += textContainerOrigin.x; rect.origin.y += textContainerOrigin.y
         guard rect.insetBy(dx: -5, dy: -5).contains(point) else { return nil }
-        let reach: CGFloat = 4
+        let reach: CGFloat = 3
         if abs(point.x - rect.maxX) <= reach { return (.column(cell.startingColumn), at) }
         if abs(point.x - rect.minX) <= reach, cell.startingColumn > 0 { return (.column(cell.startingColumn - 1), at) }
         if abs(point.y - rect.maxY) <= reach { return (.row(cell.startingRow), at) }
@@ -931,7 +997,12 @@ final class NoteTextView: NSTextView {
             show(newSize!)
         }
         NSCursor.arrow.set()
-        guard let size = newSize, abs(size - original) >= 0.5 else { if newSize != nil { showOriginal() }; return true }
+        guard let size = newSize, abs(size - original) >= 0.5 else {
+            // pressed on a line but not dragged: an ordinary click, so the insertion point goes where it was clicked
+            if newSize != nil { showOriginal() }
+            placeInsertionPoint(at: startPoint)
+            return true
+        }
         showOriginal()   // back as it was, so Undo has the true "before"; then the real change
         var t = info.table
         switch hit.edge {

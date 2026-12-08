@@ -1,6 +1,7 @@
 // One test per finding of the Dec 7 2026 review (app side).
 import XCTest
 import AppKit
+import SwiftUI
 @testable import MyNotes
 @testable import MyNotesCore
 
@@ -554,6 +555,76 @@ final class ReviewFixAppTests: XCTestCase {
         tv.insertNewline(nil); tv.insertText("under the columns", replacementRange: NSRange(location: NSNotFound, length: 0))
         XCTAssertEqual(c.currentDoc().paras.last?.text, "under the columns")
         if case .columns(let s) = c.currentDoc().paras[1].kind { XCTAssertEqual(s.columns.map { $0.map(\.text) }, [["left"], [""], [""]]) } else { XCTFail() }
+    }
+
+    /// Matt's bug (Dec 7 2026): in a table inside a side-by-side column, much of each cell could not be clicked into.
+    /// Real clicks (button down, button up) all the way down every cell, in the app's own editor view: each one must
+    /// put the insertion point in the cell that was clicked.
+    func testEveryPartOfATableCellCanBeClicked() throws {
+        func click(_ tv: NoteTextView, _ window: NSWindow, at pt: NSPoint) {
+            let inWindow = tv.convert(pt, to: nil)
+            let up = NSEvent.mouseEvent(with: .leftMouseUp, location: inWindow, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!
+            let down = NSEvent.mouseEvent(with: .leftMouseDown, location: inWindow, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            NSApp.postEvent(up, atStart: false)
+            tv.mouseDown(with: down)
+            // a click the editor answers at once never waits for the button to come up: that event is taken out
+            // of the queue here, or the next click would find it
+            while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantPast, inMode: .default, dequeue: true) != nil {}
+        }
+        // the table in each column of three side by side, and a table on its own; a wide window and a narrow one
+        for width in [1100.0, 640.0] { for column in [0, 1, 2, -1] {
+            let c = EditorController()
+            let host = NSHostingView(rootView: NoteEditorView(controller: c).frame(width: width, height: 600))
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false; w.contentView = host
+            host.layoutSubtreeIfNeeded()
+            defer { w.close() }
+            let tv = try XCTUnwrap(c.textView), layout = try XCTUnwrap(tv.layoutManager), container = try XCTUnwrap(tv.textContainer)
+            if column >= 0 {
+                c.load(Doc(paras: [Para(runs: [Run("top")]), Para(kind: .columns(SideBySide(columns: 3))), Para(runs: [Run("bottom")])]))
+                var loc = 4
+                while loc < tv.string.utf16.count, tv.layoutInfo(at: loc)?.column != column { loc += 1 }
+                tv.setSelectedRange(NSRange(location: loc, length: 0))
+            } else {
+                c.load(Doc(paras: [Para(runs: [Run("top")]), Para(), Para(runs: [Run("bottom")])]))
+                tv.setSelectedRange(NSRange(location: 4, length: 0))
+            }
+            c.insertTable(rows: 3, columns: 3)
+            // one cell with two lines of text in it, the rest empty
+            tv.insertText("first line", replacementRange: NSRange(location: NSNotFound, length: 0)); tv.insertNewline(nil)
+            tv.insertText("second", replacementRange: NSRange(location: NSNotFound, length: 0))
+            layout.ensureLayout(for: container); host.layoutSubtreeIfNeeded()
+            let ns = tv.string as NSString
+            var at = 0, clicks = 0, seen = 0
+            while at < ns.length {
+                let p = ns.paragraphRange(for: NSRange(location: at, length: 0))
+                defer { at = NSMaxRange(p) }
+                guard let cell = tv.block(at: at), at == 0 || tv.block(at: at - 1) !== cell else { continue }
+                seen += 1
+                var end = at
+                while end < ns.length, tv.block(at: end) === cell { end = NSMaxRange(ns.paragraphRange(for: NSRange(location: end, length: 0))) }
+                let rect = layout.boundsRect(for: cell, glyphRange: layout.glyphRange(forCharacterRange: NSRange(location: at, length: end - at), actualCharacterRange: nil))
+                XCTAssertGreaterThan(rect.height, 10)
+                // down the whole height of the cell, two points at a time, at two places across it
+                for x in [rect.minX + 8, rect.midX] {
+                    var y = rect.minY + 1.5
+                    while y < rect.maxY - 1 {
+                        tv.setSelectedRange(NSRange(location: 0, length: 0))
+                        click(tv, w, at: NSPoint(x: x + tv.textContainerOrigin.x, y: y + tv.textContainerOrigin.y))
+                        clicks += 1
+                        let got = tv.selectedRange().location
+                        XCTAssertTrue(got >= at && got < end, "width \(Int(width)), table \(column < 0 ? "on its own" : "in column \(column)"), cell r\(cell.startingRow)c\(cell.startingColumn): a click \(Int(y - rect.minY)) points down put the insertion point at \(got), outside the cell (\(at)..<\(end))")
+                        y += 2
+                    }
+                }
+            }
+            XCTAssertEqual(seen, 9); XCTAssertGreaterThan(clicks, 200)
+            // and a click in the text of a cell still goes to the letter clicked
+            let word = ns.range(of: "second")
+            let g = layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: NSRange(location: word.location + 3, length: 1), actualCharacterRange: nil), in: container)
+            click(tv, w, at: NSPoint(x: g.minX + 1 + tv.textContainerOrigin.x, y: g.midY + tv.textContainerOrigin.y))
+            XCTAssertEqual(tv.selectedRange().location, word.location + 3)
+        } }
     }
 
     /// 6 — starting a search, or the editor's pane going away, never loses what was just typed.

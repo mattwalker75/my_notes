@@ -41,6 +41,11 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   structure (Backspace at a start, typing after the end) uses `innermost(at:)`. Reading folds blocks outermost
   first (`RichText.fold`). No side-by-side inside a side-by-side or a table (`tidied` opens it out). Matt chose
   this (option A) over tables as movable objects, Dec 7 2026.
+- Clicks in table cells: AppKit's own point-to-character mapping is wrong for a table nested in a column (and in a
+  cell's padding), so `NoteTextView.cellHit(at:)` finds the cell from the cells' rectangles and the place from the
+  line's glyph positions, and `mouseDown` uses it when AppKit's answer is outside the clicked cell.
+  `testEveryPartOfATableCellCanBeClicked` sends real mouse events down every cell; keep it passing. A press on a
+  table or column line that doesn't turn into a drag must still place the insertion point.
 - The menu bar panel has ONE fixed size (`MenuBarPanel.height`): a panel that resizes with its content drifts away
   from the menu bar.
 - SwiftUI can rebuild the editor's view: the new text view takes over through `EditorController.adopt` (never assign
