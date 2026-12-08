@@ -56,6 +56,10 @@ Copy a file in Finder and paste it into the note, drop it on the note, or use th
 into the note's own `attachments` folder (the original stays where it was) and a link appears where the cursor is.
 A copied picture or screenshot can be pasted the same way.
 
+**Changing a link**: right-click a link or picture › **Edit Link…** to change its friendly name and, for a web
+link, the address it goes to. An attached file or picture always goes to its own file, so there you change only its
+name (**Edit Name…**). The same menu has Open, Remove Link (the words stay) and Copy Address.
+
 **Moving a picture or a link**: press on it, hold, and drag it to another place in the note; the insertion point
 shows where it will land. This works for pictures, file links and web links.
 

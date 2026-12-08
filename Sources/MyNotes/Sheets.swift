@@ -19,6 +19,7 @@ struct SheetView: View {
                       check: { model.library.node(id)?.kind == .tab ? model.tabNameProblem($0, except: id) : nil }) { model.rename(id, to: $0) }
         case .tags(let id): TagsSheet(id: id)
         case .link: LinkSheet()
+        case .editLink(let index): LinkSheet(editing: index)
         case .versions: VersionsSheet()
         case .restore(let url, let info): RestoreSheet(zip: url, info: info)
         }
@@ -100,24 +101,50 @@ private struct TagsSheet: View {
     private func go() { dismiss(); model.setTags(id, Tags.parse(text)) }
 }
 
+/// Adds a link, or (with `editing`) changes the one at that place in the note: its friendly name and, for a web
+/// link, the address it goes to. An attached file's link always goes to its file, so only its name can change.
 private struct LinkSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    var editing: Int?
     @State private var name = ""
     @State private var address = ""
+    @State private var fileName: String?
     @FocusState private var focus: Int?
 
     var body: some View {
-        SheetFrame(title: "Add a Link") {
-            TextField("Name shown in the note", text: $name).textFieldStyle(.roundedBorder).focused($focus, equals: 0)
-            TextField("Address (https://…)", text: $address).textFieldStyle(.roundedBorder).focused($focus, equals: 1).onSubmit(go)
+        SheetFrame(title: editing == nil ? "Add a Link" : (fileName == nil ? "Edit Link" : "Edit Name")) {
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                GridRow {
+                    Text("Name")
+                    TextField("Name shown in the note", text: $name).textFieldStyle(.roundedBorder).focused($focus, equals: 0).onSubmit(go)
+                }
+                GridRow {
+                    Text(fileName == nil ? "Address" : "File")
+                    if let fileName {
+                        Text(fileName).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    } else {
+                        TextField("https://…", text: $address).textFieldStyle(.roundedBorder).focused($focus, equals: 1).onSubmit(go)
+                    }
+                }
+            }
+            if fileName != nil {
+                Text("The name is what the link says in the note. While pictures are shown in the note, a picture's name is what you see when they are switched to links.")
+                    .font(DS.small).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Add", action: go).keyboardShortcut(.defaultAction).disabled(target == nil)
+                Button(editing == nil ? "Add" : "Save", action: go).keyboardShortcut(.defaultAction).disabled(fileName == nil && target == nil)
             }
         }
         .onAppear {
+            if let editing, let info = model.editor.linkInfo(at: editing) {
+                name = info.name; fileName = info.fileName
+                address = info.fileName == nil ? info.target : ""
+                focus = 0
+                return
+            }
             name = model.editor.selectedText.trimmingCharacters(in: .whitespacesAndNewlines)
             if let s = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), s.hasPrefix("http://") || s.hasPrefix("https://"), !s.contains(" ") { address = s }
             focus = name.isEmpty ? 0 : 1
@@ -128,10 +155,11 @@ private struct LinkSheet: View {
     private var target: String? { Links.normalize(address) }
 
     private func go() {
-        guard let target else { return }
+        guard fileName != nil || target != nil else { return }
         dismiss()
         model.editor.focus()
-        model.editor.insertLink(name: name.trimmingCharacters(in: .whitespacesAndNewlines), target: target)
+        if let editing { model.editor.changeLink(at: editing, name: name, target: target) }
+        else if let target { model.editor.insertLink(name: name.trimmingCharacters(in: .whitespacesAndNewlines), target: target) }
     }
 }
 

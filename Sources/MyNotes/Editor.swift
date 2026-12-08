@@ -240,6 +240,86 @@ final class NoteTextView: NSTextView {
         super.mouseDown(with: event)
     }
 
+    // MARK: a link's own menu, and changing it
+
+    /// What a link is: where it is in the text, the name shown, where it goes, and whether it is an attached file.
+    struct LinkInfo: Equatable {
+        var range: NSRange
+        var name: String
+        var target: String
+        var fileName: String?
+    }
+
+    func linkInfo(at index: Int) -> LinkInfo? {
+        guard let ts = textStorage, let range = linkRange(at: index) else { return nil }
+        let link = ts.attribute(.link, at: range.location, effectiveRange: nil)
+        let file = RichText.fileName(link)
+        let runs = RichText.doc(from: ts.attributedSubstring(from: range), standard: standard).paras.first?.runs ?? []
+        let target = file.map { Doc.attachmentLink($0) } ?? (link as? URL)?.absoluteString ?? (link as? String) ?? ""
+        return LinkInfo(range: range, name: runs.map(\.text).joined(), target: target, fileName: file)
+    }
+
+    /// Gives the link at `index` another name and (for a web link) another address, as one step for Undo. The
+    /// styling of its first character is kept. A picture shown in the note keeps being a picture; its name is what
+    /// its link says when pictures are shown as links.
+    @discardableResult
+    func changeLink(at index: Int, name: String, target: String?) -> Bool {
+        guard let ts = textStorage, let c = controller, let info = linkInfo(at: index) else { return false }
+        let newName = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
+        var run = RichText.doc(from: ts.attributedSubstring(from: info.range), standard: standard).paras.first?.runs.first ?? Run("")
+        run.link = info.fileName == nil ? (target ?? info.target) : info.target
+        run.text = newName.isEmpty ? (info.fileName ?? run.link ?? info.name) : newName
+        guard run.text != info.name || run.link != info.target else { return false }
+        let piece = NSMutableAttributedString(attributedString: c.render(Doc(paras: [Para(runs: [run])])))
+        if let style = ts.attribute(.paragraphStyle, at: info.range.location, effectiveRange: nil) {
+            piece.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: piece.length))
+        }
+        undoManager?.beginUndoGrouping()
+        defer { undoManager?.endUndoGrouping() }
+        guard shouldChangeText(in: info.range, replacementString: piece.string) else { return false }
+        ts.replaceCharacters(in: info.range, with: piece)
+        didChangeText()
+        setSelectedRange(NSRange(location: info.range.location + piece.length, length: 0))
+        return true
+    }
+
+    /// Takes the link off some words, leaving the words (a web link only; an attached file's link is the file).
+    func removeLink(at index: Int) {
+        guard let ts = textStorage, let info = linkInfo(at: index), info.fileName == nil else { return }
+        undoManager?.beginUndoGrouping()
+        defer { undoManager?.endUndoGrouping() }
+        guard shouldChangeText(in: info.range, replacementString: nil) else { return }
+        ts.removeAttribute(.link, range: info.range)
+        didChangeText()
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let i = characterIndex(at: event), let info = linkInfo(at: i) else { return super.menu(for: event) }
+        // our own menu for a link or picture: the system's "Edit Link…" can only change the address
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector) { let item = menu.addItem(withTitle: title, action: action, keyEquivalent: ""); item.target = self; item.tag = i }
+        add(info.fileName == nil ? "Open Link" : "Open", #selector(openLinkFromMenu(_:)))
+        if isEditable {
+            add(info.fileName == nil ? "Edit Link…" : "Edit Name…", #selector(editLinkFromMenu(_:)))
+            if info.fileName == nil { add("Remove Link", #selector(removeLinkFromMenu(_:))) }
+        }
+        menu.addItem(.separator())
+        add(info.fileName == nil ? "Copy Address" : "Copy Name", #selector(copyLinkFromMenu(_:)))
+        return menu
+    }
+
+    @objc private func openLinkFromMenu(_ sender: NSMenuItem) {
+        guard let info = linkInfo(at: sender.tag) else { return }
+        if let name = info.fileName { controller?.onOpenFile?(name) } else if let url = URL(string: info.target) { controller?.onOpenLink?(url) }
+    }
+    @objc private func editLinkFromMenu(_ sender: NSMenuItem) { controller?.onEditLink?(sender.tag) }
+    @objc private func removeLinkFromMenu(_ sender: NSMenuItem) { removeLink(at: sender.tag) }
+    @objc private func copyLinkFromMenu(_ sender: NSMenuItem) {
+        guard let info = linkInfo(at: sender.tag) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(info.fileName ?? info.target, forType: .string)
+    }
+
     // MARK: moving a picture or a link by dragging it
 
     /// The whole of the link (or picture) the character at `index` belongs to.
@@ -422,6 +502,8 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     var onOpenLink: ((URL) -> Void)?
     var onAttachFiles: (([URL]) -> Void)?
     var onAttachPicture: ((Data, String) -> Void)?
+    /// "Edit Link…" was chosen for the link at this place in the text.
+    var onEditLink: ((Int) -> Void)?
     /// The open note's folder (written to the clipboard with what is cut or copied).
     var noteFolder: (() -> String?)?
     /// Text pasted from another note (its folder given): returns the text with its attached files brought along.
@@ -591,6 +673,10 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     func setAlign(_ a: ParaAlign) { textView?.setAlign(a) }
     func indent() { textView?.shiftIndent(1) }
     func outdent() { textView?.shiftIndent(-1) }
+
+    func linkInfo(at index: Int) -> NoteTextView.LinkInfo? { textView?.linkInfo(at: index) }
+    @discardableResult
+    func changeLink(at index: Int, name: String, target: String?) -> Bool { textView?.changeLink(at: index, name: name, target: target) ?? false }
 
     /// The words selected (what a new link would be called).
     var selectedText: String {

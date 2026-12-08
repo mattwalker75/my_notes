@@ -144,6 +144,63 @@ final class ReviewFixAppTests: XCTestCase {
         XCTAssertEqual(c.currentDoc(), doc)
     }
 
+    /// "Edit Link…": the friendly name and the address of a web link; the name of an attached file or picture (Matt, Dec 7 2026).
+    func testALinksNameAndAddressCanBeChanged() throws {
+        let c = EditorController(); let (tv, window) = windowed(c)
+        defer { window.close() }
+        let undo = try XCTUnwrap(tv.undoManager); undo.groupsByEvent = false
+        let image = NSImage(size: NSSize(width: 40, height: 20))
+        c.showPictures = true; c.pictureProvider = { $0 == "pic.png" ? image : nil }
+        let start = Doc(paras: [Para(kind: .bullet, indent: 1, align: .center, runs: [
+            Run("see "), Run("My ", italic: true, link: "https://example.com"), Run("site", bold: true, link: "https://example.com"), Run(" and "),
+            Run("pic.png", link: Doc.attachmentLink("pic.png")), Run(" and "), Run("the plan", link: Doc.attachmentLink("plan.docx")), Run(" end"),
+        ])])
+        c.load(start)
+        func at(_ word: String) -> Int { (tv.string as NSString).range(of: word).location }
+        func picAt() -> Int { (tv.string as NSString).range(of: "\u{FFFC}", options: [], range: NSRange(location: 3, length: tv.string.utf16.count - 3)).location }
+
+        // what the window is filled in with
+        XCTAssertEqual(tv.linkInfo(at: at("site")), NoteTextView.LinkInfo(range: NSRange(location: at("My"), length: 7), name: "My site", target: "https://example.com", fileName: nil))
+        XCTAssertEqual(tv.linkInfo(at: picAt())?.name, "pic.png"); XCTAssertEqual(tv.linkInfo(at: picAt())?.fileName, "pic.png")
+        XCTAssertEqual(tv.linkInfo(at: at("plan"))?.fileName, "plan.docx")
+        XCTAssertNil(tv.linkInfo(at: at("see")))
+
+        // a web link: name and address, the styling of its first part kept, the line it is in untouched
+        XCTAssertTrue(c.changeLink(at: at("site"), name: "  The company site ", target: "http://localhost:3030"))
+        var p = c.currentDoc().paras[0]
+        XCTAssertEqual(p.runs[1], Run("The company site", italic: true, link: "http://localhost:3030"))
+        XCTAssertEqual([p.kind, .bullet].count, 2); XCTAssertEqual(p.indent, 1); XCTAssertEqual(p.align, .center)
+        XCTAssertEqual(p.runs.first, Run("see ")); XCTAssertEqual(p.runs.last, Run(" end"))
+        undo.undo()
+        XCTAssertEqual(c.currentDoc(), start, "one Undo")
+        // only the name
+        XCTAssertTrue(c.changeLink(at: at("site"), name: "Home page", target: nil))
+        XCTAssertEqual(c.currentDoc().paras[0].runs[1], Run("Home page", italic: true, link: "https://example.com"))
+        XCTAssertFalse(c.changeLink(at: at("Home"), name: "Home page", target: "https://example.com"), "nothing changed")
+        // an empty name falls back to the address
+        XCTAssertTrue(c.changeLink(at: at("Home"), name: "  ", target: nil))
+        XCTAssertEqual(c.currentDoc().paras[0].runs[1].text, "https://example.com")
+
+        // an attached file: its name changes, it still goes to the same file whatever address is given
+        XCTAssertTrue(c.changeLink(at: at("the plan"), name: "Project plan (Word)", target: "https://elsewhere.example"))
+        p = c.currentDoc().paras[0]
+        XCTAssertTrue(p.runs.contains(Run("Project plan (Word)", link: Doc.attachmentLink("plan.docx"))))
+        // a picture shown in the note stays a picture; its new name shows when pictures become links
+        XCTAssertTrue(c.changeLink(at: picAt(), name: "Server diagram", target: nil))
+        XCTAssertNotNil(tv.textStorage?.attribute(.attachment, at: picAt(), effectiveRange: nil))
+        XCTAssertTrue(c.currentDoc().paras[0].runs.contains(Run("Server diagram", link: Doc.attachmentLink("pic.png"))))
+        c.showPictures = false; c.redraw()
+        XCTAssertTrue(tv.string.contains("Server diagram")); XCTAssertFalse(tv.string.contains("\u{FFFC}"))
+        XCTAssertEqual(c.currentDoc().attachmentNames, ["pic.png", "plan.docx"])
+
+        // Remove Link leaves the words; a file's link can't be taken off its file
+        tv.removeLink(at: at("https://example.com"))
+        XCTAssertNil(tv.linkInfo(at: at("https://example.com")))
+        XCTAssertTrue(tv.string.contains("https://example.com"))
+        tv.removeLink(at: at("Project plan"))
+        XCTAssertEqual(tv.linkInfo(at: at("Project plan"))?.fileName, "plan.docx")
+    }
+
     /// 6 — starting a search, or the editor's pane going away, never loses what was just typed.
     func testTypingIsKeptWhenASearchStartsOrTheEditorGoesAway() throws {
         let m = try makeModel()

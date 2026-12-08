@@ -12,6 +12,8 @@ enum Sheet: Identifiable {
     case rename(String)
     case tags(String)
     case link
+    /// Change the link (or picture) at this place in the open note: its name and, for a web link, where it goes.
+    case editLink(Int)
     case versions
     case restore(URL, BackupInfo)
 
@@ -23,6 +25,7 @@ enum Sheet: Identifiable {
         case .rename(let i): return "rename-\(i)"
         case .tags(let i): return "tags-\(i)"
         case .link: return "link"
+        case .editLink(let i): return "editLink-\(i)"
         case .versions: return "versions"
         case .restore(let u, _): return "restore-\(u.path)"
         }
@@ -104,6 +107,7 @@ final class AppModel: ObservableObject {
         editor.onAttachFiles = { [weak self] urls in self?.attach(urls) }
         editor.onAttachPicture = { [weak self] data, ext in self?.attachPicture(data, ext: ext) }
         editor.pictureProvider = { [weak self] name in self?.picture(name) }
+        editor.onEditLink = { [weak self] index in self?.sheet = .editLink(index) }
         editor.noteFolder = { [weak self] in self?.openNoteNode?.url.standardizedFileURL.path }
         editor.onPasteFromNote = { [weak self] doc, source in self?.bringAlong(doc, from: source) ?? doc }
     }
