@@ -106,15 +106,16 @@ public enum Backup {
 
         // the folders go in with their paths inside the notes folder; -y keeps links as links
         var args = ["-r", "-q", "-y", tmpZip.path]
+        // "./" in front: a folder whose name starts with "-" must not be read by zip as one of its options
         if scope.isEmpty { args.append(".") } else {
-            args.append(scope)
+            args.append("./" + scope)
             // the settings files of the folders above it, so their exact titles come back too
             var parts = scope.split(separator: "/").map(String.init); parts.removeLast()
             var path = ""
             for part in parts {
                 path += (path.isEmpty ? "" : "/") + part
                 for f in [Naming.tabFile, Naming.directoryFile] where fm.fileExists(atPath: root.appendingPathComponent(path).appendingPathComponent(f).path) {
-                    args.append(path + "/" + f)
+                    args.append("./" + path + "/" + f)
                 }
             }
         }

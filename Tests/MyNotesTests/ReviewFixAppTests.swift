@@ -1,0 +1,222 @@
+// One test per finding of the Dec 7 2026 review (app side).
+import XCTest
+import AppKit
+@testable import MyNotes
+@testable import MyNotesCore
+
+@MainActor
+final class ReviewFixAppTests: XCTestCase {
+    private var base: URL!
+    private var trashed: [String] = []
+
+    /// A text view in a window, so it has an undo manager.
+    private func windowed(_ controller: EditorController) -> (NoteTextView, NSWindow) {
+        let storage = NSTextStorage(), layout = NSLayoutManager()
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: NSSize(width: 500, height: CGFloat.greatestFiniteMagnitude))
+        layout.addTextContainer(container)
+        let tv = NoteTextView(frame: NSRect(x: 0, y: 0, width: 500, height: 400), textContainer: container)
+        tv.controller = controller; tv.delegate = controller; tv.isRichText = true; tv.allowsUndo = true
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
+        w.isReleasedWhenClosed = false
+        w.contentView = tv
+        controller.adopt(tv)
+        return (tv, w)
+    }
+
+    private func makeModel() throws -> AppModel {
+        base = FileManager.default.temporaryDirectory.appendingPathComponent("mynotes-fix-\(UUID().uuidString)")
+        let home = base.appendingPathComponent("Home")
+        var s = AppSettings(); s.notesFolder = base.appendingPathComponent("Notes").path
+        try SettingsStore(home: home).save(s)
+        let model = AppModel(home: home)
+        let trash = base.appendingPathComponent("Trash")
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        model.store.trash = { [weak self] url in
+            self?.trashed.append(url.lastPathComponent)
+            try FileManager.default.moveItem(at: url, to: trash.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent))
+        }
+        model.confirm = { _, _, _ in true }
+        return model
+    }
+
+    override func tearDown() async throws { if let base { try? FileManager.default.removeItem(at: base) }; trashed = [] }
+
+    /// 3 — Undo after a list change puts back exactly what was there.
+    func testUndoAfterAListChange() throws {
+        let c = EditorController(); let (tv, window) = windowed(c)
+        defer { window.close() }
+        let undo = try XCTUnwrap(tv.undoManager, "a text view in a window has an undo manager")
+        undo.groupsByEvent = false
+        let start = Doc(paras: [Para(runs: [Run("one")]), Para(runs: [Run("two")])])
+        c.load(start)
+        // make a bullet, undo, redo
+        tv.setSelectedRange(NSRange(location: 1, length: 0))
+        c.toggleBullets()
+        XCTAssertEqual(c.currentDoc().paras[0], Para(kind: .bullet, runs: [Run("one")]))
+        undo.undo()
+        XCTAssertEqual(c.currentDoc(), start); XCTAssertEqual(tv.string, "one\ntwo", "no bullet left behind as text")
+        undo.redo()
+        XCTAssertEqual(c.currentDoc().paras[0], Para(kind: .bullet, runs: [Run("one")]))
+        // remove the bullet from the LAST line, undo (this threw before)
+        c.load(Doc(paras: [Para(runs: [Run("one")]), Para(kind: .check(true), indent: 1, runs: [Run("two")])]))
+        let before = c.currentDoc()
+        tv.setSelectedRange(NSRange(location: tv.string.count, length: 0))
+        c.toggleChecklist()
+        XCTAssertEqual(c.currentDoc().paras[1], Para(indent: 1, runs: [Run("two")]))
+        undo.undo()
+        XCTAssertEqual(c.currentDoc(), before)
+        // indent and alignment undo too
+        c.indent(); c.setAlign(.right)
+        XCTAssertEqual(c.currentDoc().paras[1], Para(kind: .check(true), indent: 2, align: .right, runs: [Run("two")]))
+        undo.undo(); undo.undo()
+        XCTAssertEqual(c.currentDoc(), before)
+    }
+
+    /// 10 — several selected lines stay selected, so the next Tab or button acts on all of them again.
+    func testSeveralSelectedLinesStaySelected() {
+        let c = EditorController(); let (tv, window) = windowed(c)
+        defer { window.close() }
+        c.load(Doc(paras: [Para(runs: [Run("one")]), Para(runs: [Run("two")]), Para(runs: [Run("three")]), Para(runs: [Run("four")])]))
+        tv.setSelectedRange(NSRange(location: 1, length: 9))   // from inside "one" to inside "three"
+        tv.insertTab(nil); tv.insertTab(nil)
+        XCTAssertEqual(c.currentDoc().paras.map(\.indent), [2, 2, 2, 0])
+        XCTAssertFalse(tv.string.contains("\t"), "no tab was typed into the text")
+        c.toggleBullets()
+        XCTAssertEqual(c.currentDoc().paras.map(\.kind), [.bullet, .bullet, .bullet, .plain])
+        c.setAlign(.center); tv.insertBacktab(nil)
+        XCTAssertEqual(c.currentDoc().paras.map(\.indent), [1, 1, 1, 0])
+        XCTAssertEqual(c.currentDoc().paras.map(\.align), [.center, .center, .center, .left])
+        c.toggleBullets()
+        XCTAssertEqual(c.currentDoc().paras.map(\.kind), [.plain, .plain, .plain, .plain])
+        XCTAssertEqual((tv.string as NSString).substring(with: tv.selectedRange()), "one\ntwo\nthree")
+        // a caret stays a caret
+        tv.setSelectedRange(NSRange(location: tv.string.count, length: 0))
+        c.toggleBullets()
+        XCTAssertEqual(tv.selectedRange().length, 0)
+        XCTAssertEqual(c.currentDoc().paras[3], Para(kind: .bullet, runs: [Run("four")]))
+    }
+
+    /// 6 — starting a search, or the editor's pane going away, never loses what was just typed.
+    func testTypingIsKeptWhenASearchStartsOrTheEditorGoesAway() throws {
+        let m = try makeModel()
+        var (tv, window): (NoteTextView?, NSWindow) = windowed(m.editor)
+        m.createNote("n", in: try XCTUnwrap(m.currentTab).id)
+        let url = try XCTUnwrap(m.openNoteNode).url
+        tv?.insertText("typed just now", replacementRange: NSRange(location: 0, length: 0))
+        m.query = "something"   // the autosave has not fired yet
+        XCTAssertEqual(try m.store.readNote(url).body, "typed just now", "saved the moment the search began")
+        m.query = ""
+        // the pane is taken away mid-typing: the text is handed over, saved, and shown again by the next view
+        tv?.insertText(" and more", replacementRange: NSRange(location: tv!.string.count, length: 0))
+        m.editor.release(tv!); window.close(); tv = nil
+        XCTAssertFalse(m.editor.hasView)
+        XCTAssertTrue(m.saveNow())
+        XCTAssertEqual(try m.store.readNote(url).body, "typed just now and more")
+        let (tv2, window2) = windowed(m.editor)
+        defer { window2.close() }
+        XCTAssertEqual(tv2.string, "typed just now and more")
+        // deleting an attached file while no editor is showing takes its link out of the file itself
+        m.editor.release(tv2)
+        let name = try m.store.attach(Data([1]), named: "pic.png", to: url)
+        try m.store.saveNote(url, body: "before [pic](\(Doc.attachmentLink(name))) after", showPictures: false, pictureWidth: 320, keepVersions: 0)
+        XCTAssertTrue(m.deleteAttachment(name, note: try XCTUnwrap(m.openNoteID)))
+        XCTAssertEqual(try m.store.readNote(url).body, "before  after")
+        XCTAssertEqual(m.store.attachments(of: url), [])
+    }
+
+    /// 4 and 12 — attached files go only when the note is left, and never after a save that failed.
+    func testAttachedFilesGoOnlyWhenTheNoteIsLeftAndNeverAfterAFailedSave() throws {
+        let m = try makeModel()
+        let (tv, window) = windowed(m.editor)
+        defer { window.close() }
+        m.createNote("n", in: try XCTUnwrap(m.currentTab).id)
+        let url = try XCTUnwrap(m.openNoteNode).url
+        let src = base.appendingPathComponent("file.txt"); try "x".write(to: src, atomically: true, encoding: .utf8)
+        m.attach([src]); m.saveNow()
+        // the link is cut; the app loses focus (it only saves)
+        m.editor.removeLinks(toFile: "file.txt")
+        AppDelegate.save = { m.saveNow() }
+        AppDelegate().applicationDidResignActive(Notification(name: NSApplication.didResignActiveNotification))
+        XCTAssertEqual(m.store.attachments(of: url), ["file.txt"], "still there: an undo or paste can bring the link back")
+        XCTAssertEqual(trashed, [])
+        // a save that fails (the note's folder can't be written): leaving the note removes nothing
+        m.attach([src])   // file_2.txt, linked only in the editor so far
+        tv.insertText("more", replacementRange: NSRange(location: 0, length: 0))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
+        XCTAssertFalse(m.saveNow())
+        XCTAssertNotNil(m.problem); m.problem = nil
+        m.leaveOpenNote()
+        XCTAssertEqual(trashed, [], "nothing removed after a save that did not work")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        // once it saves again, leaving removes only the file nothing links to
+        m.leaveOpenNote()
+        XCTAssertEqual(trashed, ["file.txt"])
+        XCTAssertEqual(m.store.attachments(of: url), ["file_2.txt"])
+    }
+
+    /// 5 — text pasted from another note brings its attached files along.
+    func testPastingFromAnotherNoteBringsItsFiles() throws {
+        let m = try makeModel()
+        let (_, window) = windowed(m.editor)
+        defer { window.close() }
+        let tab = try XCTUnwrap(m.currentTab).id
+        m.createNote("A", in: tab)
+        let a = try XCTUnwrap(m.openNoteNode).url
+        let name = try m.store.attach(Data([1, 2, 3]), named: "diagram.png", to: a)
+        try m.store.saveNote(a, body: "[diagram](\(Doc.attachmentLink(name)))", showPictures: false, pictureWidth: 320, keepVersions: 0)
+        m.createNote("B", in: tab)
+        let b = try XCTUnwrap(m.openNoteNode).url
+        _ = try m.store.attach(Data([9]), named: "diagram.png", to: b)   // B already has a file of that name
+        let pasted = Doc(paras: [Para(runs: [Run("see "), Run(name, link: Doc.attachmentLink(name)), Run("mine", link: Doc.attachmentLink(name)), Run("gone", link: "attachments/missing.pdf"), Run("web", link: "https://example.com")])])
+        let out = m.bringAlong(pasted, from: a.standardizedFileURL.path)
+        XCTAssertEqual(out.paras[0].runs.map(\.link), [nil, "attachments/diagram_2.png", "attachments/diagram_2.png", "attachments/missing.pdf", "https://example.com"])
+        XCTAssertEqual(out.paras[0].runs.map(\.text), ["see ", "diagram_2.png", "mine", "gone", "web"])
+        XCTAssertEqual(try Data(contentsOf: m.store.attachmentURL("diagram_2.png", of: b)), Data([1, 2, 3]))
+        XCTAssertEqual(m.store.attachments(of: a), ["diagram.png"], "the original stays in its note")
+        XCTAssertEqual(m.bringAlong(pasted, from: b.standardizedFileURL.path), pasted, "pasted into the note it came from: nothing to bring")
+    }
+
+    /// 7 and 9 — a folder of other things is never taken over, and backups can't go inside the notes folder.
+    func testForeignFoldersAndBackupsInsideTheNotesFolder() throws {
+        let m = try makeModel()
+        XCTAssertNotNil(m.backupFolderProblem(m.store.root.appendingPathComponent("Backups")))
+        XCTAssertNotNil(m.backupFolderProblem(m.store.root))
+        XCTAssertNil(m.backupFolderProblem(base.appendingPathComponent("Backups")))
+        m.settings.backupFolder = m.store.root.appendingPathComponent("Backups").path   // as if set by hand in the file
+        m.runAutomaticBackupIfDue(force: true)
+        XCTAssertNotNil(m.problem); m.problem = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: m.store.root.appendingPathComponent("Backups").path))
+
+        // settings that point at a folder of other things: shown empty, nothing written, and said so
+        let other = base.appendingPathComponent("Documents")
+        try FileManager.default.createDirectory(at: other.appendingPathComponent("Taxes/2026"), withIntermediateDirectories: true)
+        try "x".write(to: other.appendingPathComponent("letter.txt"), atomically: true, encoding: .utf8)
+        let home2 = base.appendingPathComponent("Home2")
+        var s = AppSettings(); s.notesFolder = other.path
+        try SettingsStore(home: home2).save(s)
+        let m2 = AppModel(home: home2)
+        XCTAssertEqual(m2.library.tabs.count, 0)
+        XCTAssertTrue(m2.problem?.contains("not a My Notes folder") ?? false)
+        let files = FileManager.default.enumerator(at: other, includingPropertiesForKeys: nil)!.compactMap { ($0 as? URL)?.lastPathComponent }.sorted()
+        XCTAssertEqual(files, ["2026", "Taxes", "letter.txt"])
+        // choosing a real (empty) folder afterwards works as usual
+        m2.useNotesFolder(base.appendingPathComponent("Fresh"))
+        XCTAssertNil(m2.problem)
+        m2.createTab("T")
+        XCTAssertEqual(m2.library.tabs.map(\.title), ["T"])
+    }
+
+    /// 13 — a preview reads a plain file once, after checking its size, and leaves other kinds to Quick Look.
+    func testPlainPreviewText() throws {
+        base = FileManager.default.temporaryDirectory.appendingPathComponent("mynotes-fix-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let y = base.appendingPathComponent("a.YAML"); try "k: v".write(to: y, atomically: true, encoding: .utf8)
+        let p = base.appendingPathComponent("a.png"); try Data([1]).write(to: p)
+        let big = base.appendingPathComponent("big.log"); try Data(count: 4_100_000).write(to: big)
+        XCTAssertEqual(FilePreview.plainText(of: y), "k: v")
+        XCTAssertNil(FilePreview.plainText(of: p)); XCTAssertNil(FilePreview.plainText(of: big))
+        XCTAssertNil(FilePreview.plainText(of: base.appendingPathComponent("missing.yaml")))
+    }
+}

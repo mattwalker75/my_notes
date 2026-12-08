@@ -16,7 +16,8 @@ You choose where the file is saved.
 
 Settings › Backups › **Back up everything automatically**. Choose how often (every day, week or month), how many to
 keep, and the folder they go in. A backup is made while the app is open, when one is due; the oldest are removed
-beyond the number kept. A folder on another disk or in a cloud folder is the safest place.
+beyond the number kept. A folder on another disk or in a cloud folder is the safest place. The folder can't be
+inside the notes folder (each backup would then hold all the earlier ones).
 
 ## Restoring
 

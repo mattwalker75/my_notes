@@ -4,7 +4,7 @@
 
 - **Tabs** run across the top, each in its own colour. Click one to show it. The **+** makes a new tab. Right-click
   a tab to rename it, change its colour, give it tags, sort it, back it up or delete it. Drag a tab onto another to
-  change the order.
+  put it before that one, or onto the **+** to put it last.
 - **The folder tree** on the left shows the directories and notes of the tab. Directories start closed; click one to
   open or close it. The two buttons at the top make a note or a directory inside whatever is selected.
 - **The note** you click opens on the right, under the formatting bar.
@@ -59,7 +59,9 @@ Click a link or a picture to open the file in its own window, which you can move
 - **Open** opens it in the Mac's usual app for that kind of file;
 - **Delete…** removes the file and takes its link out of the note.
 
-If you delete a file's link from the note yourself, the file is removed too (to the Trash) when you leave the note.
+If you delete a file's link from the note yourself, the file is removed too (to the Trash) when you leave the note
+— not before, so Undo or a paste can still bring it back. Cut or copy a picture or file link and paste it into
+another note, and the file is copied into that note as well.
 
 ## A note in its own window
 

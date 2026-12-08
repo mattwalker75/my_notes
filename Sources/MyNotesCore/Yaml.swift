@@ -80,7 +80,9 @@ public struct YamlDoc: Equatable, Sendable {
         var i = 0
         while i < lines.count {
             let line = lines[i]; i += 1
-            if line.isEmpty || line.hasPrefix("#") || line.hasPrefix(" ") || line.hasPrefix("\t") || line.hasPrefix("---") { continue }
+            // looked at byte by byte: a space followed by an accent or joiner is ONE character to Swift, and counting
+            // characters made such a line look less indented than it is (a note was cut short there; review, Dec 7 2026)
+            if line.isEmpty || line.hasPrefix("#") || Yaml.leadingSpaces(line) > 0 || line.utf8.first == 0x09 || line.hasPrefix("---") { continue }
             guard let colon = Yaml.keyEnd(line) else { continue }
             let key = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
             let rest = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
@@ -92,11 +94,11 @@ public struct YamlDoc: Equatable, Sendable {
                 var block: [String] = []
                 while i < lines.count {
                     let l = lines[i]
-                    let lead = l.prefix { $0 == " " }.count
-                    if l.trimmingCharacters(in: .whitespaces).isEmpty { block.append(""); i += 1; continue }
+                    let lead = Yaml.leadingSpaces(l)
+                    if l.utf8.allSatisfy({ $0 == 0x20 || $0 == 0x09 }) { block.append(""); i += 1; continue }
                     if indent == 0 { indent = lead }
                     if lead < indent || indent == 0 { break }
-                    block.append(String(l.dropFirst(indent))); i += 1
+                    block.append(String(decoding: l.utf8.dropFirst(indent), as: UTF8.self)); i += 1
                 }
                 if !keep { while block.last == "" { block.removeLast() } }
                 doc.entries.append((key, .block(block.joined(separator: "\n"))))
@@ -121,6 +123,9 @@ public struct YamlDoc: Equatable, Sendable {
 }
 
 enum Yaml {
+    /// How many plain spaces a line starts with (bytes, so a space is a space whatever follows it).
+    static func leadingSpaces(_ line: String) -> Int { line.utf8.prefix { $0 == 0x20 }.count }
+
     /// `"…"` with the few escapes a double-quoted YAML string needs.
     static func quote(_ s: String) -> String {
         var out = "\""
@@ -144,7 +149,7 @@ enum Yaml {
         t.unicodeScalars.removeAll { ($0.value < 0x20 && $0 != "\n" && $0 != "\t") || $0.value == 0x7F || $0.value == 0x85 || $0.value == 0x2028 || $0.value == 0x2029 }
         var lines = t.components(separatedBy: "\n").map { line -> String in
             // a line of only spaces would read back as an empty line anyway
-            line.allSatisfy { $0 == " " } ? "" : line
+            line.utf8.allSatisfy { $0 == 0x20 } ? "" : line
         }
         while lines.last == "" { lines.removeLast() }
         return lines.joined(separator: "\n")

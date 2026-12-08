@@ -33,5 +33,22 @@ Added the same day, after Matt's first try:
 - **Fixed: closing an attached file's preview window quit the app.** The preview was being closed twice.
 - **Size of the note** (Settings › Appearance, the View menu, and ⌘+ / ⌘− / ⌘0 as in other apps): draw notes larger or smaller, 50% to 300%. Only
   the view changes; the notes and the text sizes chosen in them stay as they are.
+- **A full review of the code, and all 16 things it found fixed**, each with a test:
+  - A note file saved by another program in another text encoding is no longer replaced by an empty note; it is read
+    as well as it can be and left untouched until you change it in the app (the file as found is then kept as a version).
+  - A note is no longer cut short at a line that starts with an accent or an invisible character (common in text
+    pasted from the web).
+  - Undo after making or removing a bullet or checkbox puts back exactly what was there.
+  - Attached files are removed only when you leave a note, never because you switched to another app, and never
+    after a save that failed.
+  - Cutting or copying a picture or file from one note and pasting it into another brings the file along.
+  - Starting a search right after typing no longer loses the last words.
+  - Choosing a folder that already holds other things as the notes folder is refused; the app offers a new
+    "My Notes" folder inside it instead. A wrong folder in the settings file is shown empty and left untouched.
+  - A link typed as `localhost:3030` or `mac-mini:3030/page` now opens (as http://); `example.com` still becomes https://.
+  - Automatic backups can't be put inside the notes folder.
+  - After Tab, a list button or an alignment on several selected lines, the lines stay selected.
+  - Smaller ones: backing up a tab whose name starts with "-", a line starting with `{Center}` in capitals, dragging
+    a tab to the end (drop it on the +), the preview window reading its file once.
 - **An optional item by the clock in the menu bar** (Settings › General; off to begin with), like Data Syncer's: a
   search box, the six most recently changed notes, New Note, Open My Notes and Quit.

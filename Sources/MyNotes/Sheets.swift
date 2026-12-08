@@ -119,13 +119,8 @@ private struct LinkSheet: View {
         }
     }
 
-    /// The address as it will be kept: "example.com" becomes "https://example.com".
-    private var target: String? {
-        var a = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !a.isEmpty, !a.contains(" ") else { return nil }
-        if !a.contains(":") { a = "https://" + a }
-        return URL(string: a) != nil ? a : nil
-    }
+    /// The address as it will be kept ("example.com" → "https://example.com", "localhost:3030" → "http://localhost:3030").
+    private var target: String? { Links.normalize(address) }
 
     private func go() {
         guard let target else { return }

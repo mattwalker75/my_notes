@@ -33,6 +33,21 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   `textView` directly). Plain view and Page view are ONE layout with different numbers, so switching keeps the editor.
 - Never call `close()` on the `QLPreviewView` in the preview window: Quick Look closes it with its window, and a
   second close aborts the whole app (Matt's first bug, Dec 7 2026; `MYNOTES_SHEET=previewClose` reproduces the path).
+- Rules from the Dec 7 2026 review (16 findings, all fixed; tests in ReviewFixTests / ReviewFixAppTests):
+  - A file that didn't read as UTF-8 (`NotesStore.read(...).sound == false`) is never written over by loading; a
+    save over it keeps the bytes as found (`versions/…_as-found.yaml`). Don't add a "missing id → write" path that
+    skips `sound`.
+  - Note text and YAML indentation are handled per Unicode scalar / byte, never per Character (a space + accent is
+    one Character and hid indentation and markup).
+  - In the editor, a change of marker characters and a change of paragraph style are two `shouldChangeText` steps
+    (`setParagraph`), or Undo corrupts the text. Changes to several paragraphs go through `changeParagraphs`.
+  - Losing focus only saves (`AppDelegate.save`); only really leaving the note (`leaveOpenNote`) removes unused
+    attached files, never after a failed save, and never ones the clipboard still names (`NoteTextView.clipboard`).
+  - The open note's pane stays in the window while search results show (hidden, not removed).
+  - A folder of other things is never used as the notes folder (`NotesStore.kind(of:)`, `writesIDs`); backups never
+    go inside the notes folder (`backupFolderProblem`).
+  - When checking by running the app: never `pkill` by a pattern that could match the installed app, and note the
+    release build won't start while Matt's installed copy is open (one copy at a time) — use the debug binary.
 - Attached files the text no longer links to are removed when the note is LEFT (`leaveOpenNote`), not on every save,
   so an undo can bring a link back.
 - Tests and development runs never touch real notes: `Home.isTesting`, scratch `MYNOTES_HOME`. Never start the app

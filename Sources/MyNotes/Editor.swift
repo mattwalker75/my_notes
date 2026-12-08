@@ -20,6 +20,22 @@ struct FormatState: Equatable {
 final class NoteTextView: NSTextView {
     weak var controller: EditorController?
     static let markupType = NSPasteboard.PasteboardType("com.mattwalker.mynotes.markup")
+    /// With the markup: the folder of the note it was cut or copied from, so its attached files can follow it.
+    static let sourceType = NSPasteboard.PasteboardType("com.mattwalker.mynotes.source")
+
+    /// What is on the clipboard from this app: the text in the note file's form, and the note it came from.
+    static func clipboard() -> (markup: String, source: String?)? {
+        let pb = NSPasteboard.general
+        guard let markup = pb.string(forType: markupType) else { return nil }
+        return (markup, pb.string(forType: sourceType))
+    }
+
+    private func put(_ markup: String) {
+        let pb = NSPasteboard.general
+        pb.addTypes([NoteTextView.markupType, NoteTextView.sourceType], owner: nil)
+        pb.setString(markup, forType: NoteTextView.markupType)
+        pb.setString(controller?.noteFolder?() ?? "", forType: NoteTextView.sourceType)
+    }
 
     var standard: TextStandard { controller?.standard ?? TextStandard() }
     private var ns: NSString { string as NSString }
@@ -69,10 +85,7 @@ final class NoteTextView: NSTextView {
 
     /// Lines the selected paragraphs up left, centred or right.
     func setAlign(_ align: ParaAlign) {
-        undoManager?.beginUndoGrouping()
-        for p in selectedParagraphs() { setParagraph(p, kind: kind(of: p), indent: indent(of: p), align: align) }
-        undoManager?.endUndoGrouping()
-        controller?.refreshState()
+        changeParagraphs { p in setParagraph(p, kind: kind(of: p), indent: indent(of: p), align: align) }
     }
 
     /// Makes a paragraph plain, a bullet or a checkbox at an indent, keeping its text (and its alignment unless one is given).
@@ -84,13 +97,19 @@ final class NoteTextView: NSTextView {
         let new = RichText.marker(kind: kind, indent: indent, standard: standard)
         let sel = selectedRange()
         let markerRange = NSRange(location: para.location, length: oldLength)
-        guard shouldChangeText(in: NSRange(location: para.location, length: para.length), replacementString: nil) else { return }
-        ts.beginEditing()
-        ts.replaceCharacters(in: markerRange, with: new)
+        // Two steps, each announced for what it is, so Undo puts back exactly what was there: first the marker
+        // characters (a change of text), then the paragraph's style (a change of attributes only). Announcing both
+        // as "attributes only" left a stray bullet behind on Undo, or threw (review, Dec 7 2026).
+        if !(ts.attributedSubstring(from: markerRange).isEqual(to: new)) {
+            guard shouldChangeText(in: markerRange, replacementString: new.string) else { return }
+            ts.replaceCharacters(in: markerRange, with: new)
+            didChangeText()
+        }
         let newPara = NSRange(location: para.location, length: para.length - oldLength + new.length)
-        if newPara.length > 0 { ts.addAttribute(.paragraphStyle, value: style, range: newPara) }
-        ts.endEditing()
-        didChangeText()
+        if newPara.length > 0, shouldChangeText(in: newPara, replacementString: nil) {
+            ts.addAttribute(.paragraphStyle, value: style, range: newPara)
+            didChangeText()
+        }
         // the insertion point stays with the text it was in
         let delta = new.length - oldLength
         var loc = sel.location
@@ -101,26 +120,45 @@ final class NoteTextView: NSTextView {
         typingAttributes = typing
     }
 
-    func toggleList(_ wanted: ParaKind) {
-        undoManager?.beginUndoGrouping()
+    /// Changes every selected paragraph with `change`, as one step for Undo. When several lines (or part of one)
+    /// were selected they stay selected afterwards, so the next Tab or button acts on the same lines.
+    private func changeParagraphs(_ change: (NSRange) -> Void) {
+        let sel = selectedRange()
         let paras = selectedParagraphs()
+        let first = paras.last?.location ?? sel.location
+        undoManager?.beginUndoGrouping()
+        for p in paras { change(p) }
+        undoManager?.endUndoGrouping()
+        if sel.length > 0 {
+            // from the start of the first line's text to the end of the last line's
+            var end = first, loc = first
+            for _ in paras {
+                let p = paragraph(at: loc)
+                let hasBreak = p.length > 0 && ns.character(at: NSMaxRange(p) - 1) == 10
+                end = NSMaxRange(p) - (hasBreak ? 1 : 0)
+                if NSMaxRange(p) <= loc { break }
+                loc = NSMaxRange(p)
+            }
+            let start = first + (marker(in: paragraph(at: first))?.length ?? 0)
+            setSelectedRange(NSRange(location: min(start, end), length: max(0, end - start)))
+        }
+        controller?.refreshState()
+    }
+
+    func toggleList(_ wanted: ParaKind) {
         // all of them already that kind of list: back to plain text
-        let same = paras.allSatisfy { p in
+        let same = selectedParagraphs().allSatisfy { p in
             switch (kind(of: p), wanted) { case (.bullet, .bullet), (.check, .check): return true; default: return false }
         }
-        for p in paras {
+        changeParagraphs { p in
             if same { setParagraph(p, kind: .plain, indent: indent(of: p)) }
             else if case .check(let done) = kind(of: p), case .check = wanted { setParagraph(p, kind: .check(done), indent: indent(of: p)) }
             else { setParagraph(p, kind: wanted, indent: indent(of: p)) }
         }
-        undoManager?.endUndoGrouping()
-        controller?.refreshState()
     }
 
     func shiftIndent(_ by: Int) {
-        undoManager?.beginUndoGrouping()
-        for p in selectedParagraphs() { setParagraph(p, kind: kind(of: p), indent: indent(of: p) + by) }
-        undoManager?.endUndoGrouping()
+        changeParagraphs { p in setParagraph(p, kind: kind(of: p), indent: indent(of: p) + by) }
     }
 
     // MARK: keys
@@ -210,7 +248,7 @@ final class NoteTextView: NSTextView {
         let sel = selectedRange()
         let markup = sel.length > 0 ? textStorage.map { RichText.doc(from: $0.attributedSubstring(from: sel), standard: standard).markup } : nil
         super.cut(sender)
-        if let markup { NSPasteboard.general.addTypes([NoteTextView.markupType], owner: nil); NSPasteboard.general.setString(markup, forType: NoteTextView.markupType) }
+        if let markup { put(markup) }
     }
 
     /// Beside what AppKit copies, the selection in the note file's own form, so a paste inside the app keeps its
@@ -218,9 +256,7 @@ final class NoteTextView: NSTextView {
     private func addMarkup() {
         let sel = selectedRange()
         guard sel.length > 0, let ts = textStorage else { return }
-        let markup = RichText.doc(from: ts.attributedSubstring(from: sel), standard: standard).markup
-        NSPasteboard.general.addTypes([NoteTextView.markupType], owner: nil)
-        NSPasteboard.general.setString(markup, forType: NoteTextView.markupType)
+        put(RichText.doc(from: ts.attributedSubstring(from: sel), standard: standard).markup)
     }
 
     override func paste(_ sender: Any?) {
@@ -228,8 +264,11 @@ final class NoteTextView: NSTextView {
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             controller?.onAttachFiles?(urls); return
         }
-        if let markup = pb.string(forType: NoteTextView.markupType), let c = controller {
-            insertStyled(c.render(Doc.parse(markup))); return
+        if let clip = NoteTextView.clipboard(), let c = controller {
+            // from another note: its attached files are copied into this one first, and the links follow them
+            var doc = Doc.parse(clip.markup)
+            if let adopt = c.onPasteFromNote, let source = clip.source, !source.isEmpty { doc = adopt(doc, source) }
+            insertStyled(c.render(doc)); return
         }
         if pb.string(forType: .string) != nil { pasteAsPlainText(sender); return }
         for type in [NSPasteboard.PasteboardType.png, .tiff] {
@@ -304,6 +343,12 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     var onOpenLink: ((URL) -> Void)?
     var onAttachFiles: (([URL]) -> Void)?
     var onAttachPicture: ((Data, String) -> Void)?
+    /// The open note's folder (written to the clipboard with what is cut or copied).
+    var noteFolder: (() -> String?)?
+    /// Text pasted from another note (its folder given): returns the text with its attached files brought along.
+    var onPasteFromNote: ((Doc, String) -> Doc)?
+    /// True while a text view is showing the note.
+    var hasView: Bool { textView != nil }
 
     /// The text last loaded or saved: what a newly made text view starts with when the old one is already gone.
     private var shadow: Doc?
@@ -387,6 +432,14 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         tv.setSelectedRange(NSRange(location: min(sel.location, ts.length), length: 0))
         tv.scrollRangeToVisible(tv.selectedRange())
         refreshState()
+    }
+
+    /// The text view is being taken away (its pane was closed): what it shows is kept, so nothing typed is lost and
+    /// the next view starts from it.
+    func release(_ tv: NoteTextView) {
+        guard tv === textView, let ts = tv.textStorage else { return }
+        shadow = RichText.doc(from: ts, standard: standard)
+        textView = nil
     }
 
     func focus() { if let tv = textView { tv.window?.makeFirstResponder(tv) } }
@@ -601,6 +654,11 @@ struct NoteEditorView: NSViewRepresentable {
         scroll.documentView = tv
         controller.adopt(tv)
         return scroll
+    }
+
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: ()) {
+        guard let tv = scroll.documentView as? NoteTextView else { return }
+        MainActor.assumeIsolated { tv.controller?.release(tv) }
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {

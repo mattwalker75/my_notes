@@ -56,7 +56,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var openNoteID: String?
     @Published private(set) var openNote: NoteFile?
     @Published var expanded: Set<String> { didSet { if expanded != oldValue { settings.expanded = expanded.sorted() } } }
-    @Published var query = ""
+    @Published var query = "" { didSet { if oldValue.isEmpty && !query.isEmpty { saveNow() } } }
     @Published var sheet: Sheet?
     @Published var problem: String?
     @Published var notice: String?
@@ -68,6 +68,7 @@ final class AppModel: ObservableObject {
     private var lastNoteInTab: [String: String] = [:]
     private var pictures: [String: NSImage] = [:]
     private var backupTimer: Timer?
+    private var warnedAboutBackupFolder = false
     /// Set by tests: nothing is asked, the answer is yes.
     var confirm: (String, String, String) -> Bool = { Ask.confirm($0, $1, button: $2) }
 
@@ -77,8 +78,11 @@ final class AppModel: ObservableObject {
         let s = settingsStore.load()
         settings = s
         store = NotesStore(root: s.notesURL())
-        try? store.prepare()
-        library = store.load()
+        let foreign = NotesStore.kind(of: store.root) == .somethingElse
+        // a folder of other things (a wrong path in settings.json) is shown as empty and left exactly as it is
+        store.writesIDs = !foreign
+        if !foreign { try? store.prepare() }
+        library = foreign ? Library(root: store.root) : store.load()
         expanded = Set(s.expanded)
         Theme.apply(s)
         if library.tabs.isEmpty, (try? FileManager.default.contentsOfDirectory(atPath: store.root.path))?.filter({ !$0.hasPrefix(".") }).isEmpty ?? true {
@@ -89,6 +93,7 @@ final class AppModel: ObservableObject {
         wireEditor()
         selectedTab = library.tabs.first { $0.id == s.lastTab }?.id ?? library.tabs.first?.id
         if let last = s.lastNote, library.node(last)?.kind == .note { open(last) }
+        if foreign { problem = "The notes folder in Settings (\(store.root.path)) holds other things and is not a My Notes folder, so nothing in it was touched. Choose your notes folder in Settings › General." }
     }
 
     private func wireEditor() {
@@ -99,6 +104,8 @@ final class AppModel: ObservableObject {
         editor.onAttachFiles = { [weak self] urls in self?.attach(urls) }
         editor.onAttachPicture = { [weak self] data, ext in self?.attachPicture(data, ext: ext) }
         editor.pictureProvider = { [weak self] name in self?.picture(name) }
+        editor.noteFolder = { [weak self] in self?.openNoteNode?.url.standardizedFileURL.path }
+        editor.onPasteFromNote = { [weak self] doc, source in self?.bringAlong(doc, from: source) ?? doc }
     }
 
     private func settingsChanged(from old: AppSettings) {
@@ -190,8 +197,32 @@ final class AppModel: ObservableObject {
     /// Saves the open note and removes attached files its text no longer points to (done on leaving a note, not while
     /// typing, so an undo can still bring a link back).
     func leaveOpenNote() {
-        saveNow()
-        if let url = openNoteNode?.url { store.removeUnusedAttachments(of: url) }
+        // only after a save that worked: after a failed one the file on disk doesn't know the newest links yet, and
+        // the files just attached would look unused
+        guard saveNow(), let url = openNoteNode?.url else { return }
+        // what was just cut or copied from this note keeps its files: a paste may still bring them back or move them
+        var keeping = Set<String>()
+        if let clip = NoteTextView.clipboard(), clip.source == url.standardizedFileURL.path { keeping = Doc.parse(clip.markup).attachmentNames }
+        store.removeUnusedAttachments(of: url, keeping: keeping)
+    }
+
+    /// Text pasted from another note: each attached file it links to is copied into the open note, and the link is
+    /// pointed at the copy. A file that is no longer there keeps its (dead) link, which says so when clicked.
+    func bringAlong(_ doc: Doc, from source: String) -> Doc {
+        guard let note = openNoteNode, note.url.standardizedFileURL.path != source else { return doc }
+        let from = URL(fileURLWithPath: source, isDirectory: true)
+        var out = doc, copied: [String: String] = [:]
+        for i in out.paras.indices {
+            for j in out.paras[i].runs.indices {
+                guard let name = Doc.attachmentName(out.paras[i].runs[j].link) else { continue }
+                if copied[name] == nil, let new = try? store.attach(store.attachmentURL(name, of: from), to: note.url) { copied[name] = new }
+                if let new = copied[name] {
+                    if out.paras[i].runs[j].text == name { out.paras[i].runs[j].text = new }
+                    out.paras[i].runs[j].link = Doc.attachmentLink(new)
+                }
+            }
+        }
+        return out
     }
 
     private func scheduleSave() {
@@ -201,12 +232,13 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
     }
 
-    /// Writes the open note now if anything changed.
-    func saveNow() {
+    /// Writes the open note now if anything changed. False when it could not be written.
+    @discardableResult
+    func saveNow() -> Bool {
         saveWork?.cancel(); saveWork = nil
-        guard let id = openNoteID, let node = library.node(id), var file = openNote else { return }
+        guard let id = openNoteID, let node = library.node(id), var file = openNote else { return true }
         let pictureChange = file.showPictures != editor.showPictures || file.pictureWidth != editor.pictureWidth
-        guard editor.dirty || pictureChange else { return }
+        guard editor.dirty || pictureChange else { return true }
         let doc = editor.currentDoc()
         do {
             let body = doc.markup
@@ -217,7 +249,8 @@ final class AppModel: ObservableObject {
             openNote = file
             editor.markSaved(doc)
             updateNode(id) { $0.text = doc.plainText; $0.modified = self.savedAt }
-        } catch { fail(error) }
+            return true
+        } catch { fail(error); return false }
     }
 
     private func updateNode(_ id: String, _ change: (inout Node) -> Void) {
@@ -269,7 +302,7 @@ final class AppModel: ObservableObject {
             let url = try store.createDirectory(title: title, in: parent.url)
             reload()
             expanded.insert(parentID)
-            selected = library.all.first { $0.url.path == url.path }?.id
+            selected = library.all.first { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }?.id
         } catch { fail(error) }
     }
 
@@ -280,7 +313,7 @@ final class AppModel: ObservableObject {
             if settings.showPicturesInNewNotes { try store.saveNote(url, body: "", showPictures: true, pictureWidth: NoteFile.defaultPictureWidth, keepVersions: 0) }
             reload()
             expanded.insert(parentID)
-            if let n = library.all.first(where: { $0.url.path == url.path }) {
+            if let n = library.all.first(where: { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }) {
                 open(n.id)
                 DispatchQueue.main.async { self.editor.focus() }
             }
@@ -416,7 +449,7 @@ final class AppModel: ObservableObject {
         guard let node = library.node(id) else { return false }
         guard confirm("Delete “\(name)” from this note?", "The file is moved to the Trash and its link is taken out of the note.", "Delete") else { return false }
         do {
-            if id == openNoteID { editor.removeLinks(toFile: name); saveNow() }
+            if id == openNoteID && editor.hasView { editor.removeLinks(toFile: name); saveNow() }
             else {
                 // a note that isn't open: its links are taken out of the file itself
                 let file = try store.readNote(node.url)
@@ -424,6 +457,7 @@ final class AppModel: ObservableObject {
                 for i in doc.paras.indices { doc.paras[i].runs.removeAll { Doc.attachmentName($0.link)?.lowercased() == name.lowercased() } }
                 try store.saveNote(node.url, body: doc.markup, showPictures: file.showPictures, pictureWidth: file.pictureWidth, keepVersions: settings.versionsToKeep)
                 updateNode(id) { $0.text = doc.plainText }
+                if id == openNoteID { openNote?.body = doc.markup; editor.load(doc) }
             }
             try store.removeAttachment(name, of: node.url)
             return true
@@ -466,7 +500,23 @@ final class AppModel: ObservableObject {
         p.directoryURL = store.root
         p.title = "Notes Folder"; p.prompt = "Use This Folder"
         p.message = "Choose the folder your notes are kept in. Notes already in another folder stay there; nothing is moved."
-        guard p.runModal() == .OK, let url = p.url else { return }
+        guard p.runModal() == .OK, var url = p.url else { return }
+        if NotesStore.kind(of: url) == .somethingElse {
+            // a folder of other things is never taken over: the notes get a folder of their own inside it
+            let inside = url.appendingPathComponent("My Notes", isDirectory: true)
+            let a = NSAlert()
+            a.messageText = "“\(url.lastPathComponent)” already holds other things"
+            a.informativeText = "My Notes keeps a small settings file in every folder of the notes folder, so it should not be a folder you use for anything else. Your notes can go in a new folder inside it instead:\n\n\(inside.path)"
+            a.addButton(withTitle: "Use “My Notes” Inside It")
+            a.addButton(withTitle: "Cancel")
+            guard a.runModal() == .alertFirstButtonReturn else { return }
+            guard NotesStore.kind(of: inside) != .somethingElse else { problem = "“\(inside.path)” also holds other things. Choose an empty folder, or one that already holds your notes."; return }
+            url = inside
+        }
+        if Paths.isInside(backupFolder, url) && settings.autoBackup {
+            problem = "The folder for automatic backups is inside that folder. Choose another backups folder first (Settings › Backups), or every backup would hold all the earlier ones."
+            return
+        }
         useNotesFolder(url)
     }
 
@@ -476,6 +526,7 @@ final class AppModel: ObservableObject {
         let trash = store.trash
         store = NotesStore(root: url)
         store.trash = trash
+        problem = nil
         do { try store.prepare() } catch { fail(error) }
         settings.notesFolder = url.path
         settings.lastNote = nil
@@ -521,7 +572,7 @@ final class AppModel: ObservableObject {
     }
 
     func restore(_ zip: URL, mode: RestoreMode) {
-        leaveOpenNote()
+        saveNow()
         let root = store.root
         busy = "Restoring…"
         Task.detached {
@@ -548,7 +599,14 @@ final class AppModel: ObservableObject {
         p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
         p.title = "Folder for Automatic Backups"; p.prompt = "Use This Folder"
         guard p.runModal() == .OK, let url = p.url else { return }
+        if let why = backupFolderProblem(url) { problem = why; return }
         settings.backupFolder = url.path
+    }
+
+    /// Why a folder can't hold the automatic backups (nil = it can): inside the notes folder every backup would
+    /// contain all the earlier ones, and the folder would show up in the window as a tab.
+    func backupFolderProblem(_ url: URL) -> String? {
+        Paths.isInside(url, store.root) ? "Backups can't go inside the notes folder: every backup would hold all the earlier ones. Choose a folder somewhere else — another disk or a cloud folder is best." : nil
     }
 
     /// Runs the automatic backup when one is due; called at launch and every hour after.
@@ -562,6 +620,7 @@ final class AppModel: ObservableObject {
 
     func runAutomaticBackupIfDue(force: Bool = false) {
         guard force || Backup.isDue(settings) else { return }
+        if let why = backupFolderProblem(backupFolder) { if force || !warnedAboutBackupFolder { problem = why; warnedAboutBackupFolder = true }; return }
         saveNow()
         let root = store.root, folder = backupFolder, keep = settings.backupsToKeep
         Task.detached {

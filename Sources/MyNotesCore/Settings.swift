@@ -128,6 +128,22 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
 }
 
+public enum Paths {
+    /// True when `child` is `parent` itself or somewhere inside it (spelled the same way first; see Store's note on paths).
+    public static func isInside(_ child: URL, _ parent: URL) -> Bool {
+        let c = spelled(child), p = spelled(parent)
+        return c.count >= p.count && Array(c.prefix(p.count)) == p
+    }
+
+    /// A path's parts in one spelling whether or not the folder exists yet: the Mac writes /tmp, /var and /etc with
+    /// or without "/private" in front depending on that.
+    static func spelled(_ url: URL) -> [String] {
+        var parts = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        if parts.count >= 3, parts[1] == "private", ["tmp", "var", "etc"].contains(parts[2]) { parts.remove(at: 1) }
+        return parts
+    }
+}
+
 /// settings.json in the app's own folder.
 public struct SettingsStore: Sendable {
     public let home: URL

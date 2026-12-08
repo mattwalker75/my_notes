@@ -49,6 +49,8 @@ public final class NotesStore: @unchecked Sendable {
     /// A new earlier copy is kept only when the newest one is at least this old (so one sitting of typing is one version).
     public var versionGap: TimeInterval = 10 * 60
     public var now: () -> Date = { Date() }
+    /// Loading gives a folder made by hand its id in writing. Turned off to look at a folder without changing it.
+    public var writesIDs = true
 
     private let fm = FileManager.default
 
@@ -65,6 +67,22 @@ public final class NotesStore: @unchecked Sendable {
 
     // MARK: - reading
 
+    public enum FolderKind: Equatable, Sendable { case missingOrEmpty, notes, somethingElse }
+
+    /// What a folder is before it is used as the notes folder: empty (or not there yet), a notes folder (it has the
+    /// tabs' order file, or a tab folder with its settings file), or a folder of other things — which must not be
+    /// taken over, because loading gives every folder inside a settings file.
+    public static func kind(of folder: URL) -> FolderKind {
+        let fm = FileManager.default
+        let names = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { !$0.hasPrefix(".") }
+        if names.isEmpty { return .missingOrEmpty }
+        if names.contains(Naming.rootFile) { return .notes }
+        for n in names where n.hasSuffix(Naming.tabSuffix) {
+            if fm.fileExists(atPath: folder.appendingPathComponent(n).appendingPathComponent(Naming.tabFile).path) { return .notes }
+        }
+        return .somethingElse
+    }
+
     public func load() -> Library {
         var seen = Set<String>()
         let rootOrder = readYaml(root.appendingPathComponent(Naming.rootFile)).list("order")
@@ -74,13 +92,15 @@ public final class NotesStore: @unchecked Sendable {
 
     private func loadContainer(_ folder: URL, kind: NodeKind, seen: inout Set<String>) -> Node {
         let file = folder.appendingPathComponent(kind == .tab ? Naming.tabFile : Naming.directoryFile)
-        var y = readYaml(file)
+        var (y, sound) = read(file)
         var id = y.string("id") ?? ""
         if id.isEmpty || seen.contains(id) {
-            // a folder made or copied outside the app: it gets its own id, written down so it stays the same
-            id = UUID().uuidString; y["id"] = .string(id)
-            if y.string("title") == nil { y["title"] = .string(Naming.title(fromFolder: folder.lastPathComponent, suffix: kind == .tab ? Naming.tabSuffix : "")) }
-            try? write(y, to: file)
+            if sound && writesIDs {
+                // a folder made or copied outside the app: it gets its own id, written down so it stays the same
+                id = UUID().uuidString; y["id"] = .string(id)
+                if y.string("title") == nil { y["title"] = .string(Naming.title(fromFolder: folder.lastPathComponent, suffix: kind == .tab ? Naming.tabSuffix : "")) }
+                try? write(y, to: file)
+            } else { id = standInID(folder) }
         }
         seen.insert(id)
         let title = y.string("title").flatMap { $0.isEmpty ? nil : $0 }
@@ -96,11 +116,14 @@ public final class NotesStore: @unchecked Sendable {
 
     private func loadNote(_ folder: URL, seen: inout Set<String>) -> Node {
         let file = folder.appendingPathComponent(Naming.noteFile)
-        let y = readYaml(file)
+        let (y, sound) = read(file)
         var note = NoteFile(yaml: y, fallbackTitle: Naming.title(fromFolder: folder.lastPathComponent, suffix: Naming.noteSuffix))
         if y.string("id") == nil || seen.contains(note.id) {
-            if seen.contains(note.id) { note.id = UUID().uuidString }
-            try? write(note.yaml, to: file)
+            // only a file that read cleanly is given its id in writing; one that didn't is left exactly as it is
+            if sound && writesIDs {
+                if seen.contains(note.id) { note.id = UUID().uuidString }
+                try? write(note.yaml, to: file)
+            } else { note.id = standInID(folder) }
         }
         seen.insert(note.id)
         var node = Node(id: note.id, kind: .note, title: note.title, tags: note.tags, url: folder)
@@ -131,10 +154,24 @@ public final class NotesStore: @unchecked Sendable {
         return sorted.map { folder.appendingPathComponent($0, isDirectory: true) }
     }
 
-    func readYaml(_ file: URL) -> YamlDoc {
-        guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) else { return YamlDoc() }
-        return YamlDoc.parse(text)
+    func readYaml(_ file: URL) -> YamlDoc { read(file).doc }
+
+    /// A settings or note file as read. `sound` is false when the file is there but is not ordinary UTF-8 text
+    /// (saved by another program in another encoding, or damaged): it is then read as well as it can be and must
+    /// NOT be written over just because something in it looks missing (review, Dec 7 2026: such a note was being
+    /// replaced by an empty one at the next launch).
+    func read(_ file: URL) -> (doc: YamlDoc, sound: Bool) {
+        guard let data = try? Data(contentsOf: file) else { return (YamlDoc(), !fm.fileExists(atPath: file.path)) }
+        if let text = String(data: data, encoding: .utf8) { return (YamlDoc.parse(text), true) }
+        // not UTF-8: UTF-16 when it starts with that encoding's mark, otherwise the usual Windows / Western encodings
+        let bom = data.prefix(2)
+        let guess: String? = (bom == Data([0xFF, 0xFE]) || bom == Data([0xFE, 0xFF]) ? String(data: data, encoding: .utf16) : nil)
+            ?? String(data: data, encoding: .windowsCP1252) ?? String(data: data, encoding: .isoLatin1)
+        return (guess.map(YamlDoc.parse) ?? YamlDoc(), false)
     }
+
+    /// An id for an item whose file can't be given one: always the same for the same folder, and never written.
+    private func standInID(_ folder: URL) -> String { "unreadable:" + folder.standardizedFileURL.path }
 
     /// Written whole or not at all.
     func write(_ y: YamlDoc, to file: URL) throws {
@@ -350,13 +387,25 @@ public final class NotesStore: @unchecked Sendable {
     /// Returns false when nothing had changed (nothing is written then).
     @discardableResult
     public func saveNote(_ folder: URL, body: String, showPictures: Bool, pictureWidth: Int, keepVersions: Int) throws -> Bool {
-        var note = try readNote(folder)
+        let file = folder.appendingPathComponent(Naming.noteFile)
+        var (y, sound) = read(file)
+        guard fm.fileExists(atPath: file.path) else { throw StoreError.missing(folder.lastPathComponent) }
+        var note = NoteFile(yaml: y, fallbackTitle: Naming.title(fromFolder: folder.lastPathComponent, suffix: Naming.noteSuffix))
         let clean = Yaml.cleanBlock(body)
         guard note.body != clean || note.showPictures != showPictures || note.pictureWidth != pictureWidth else { return false }
+        if !sound {
+            // the file as it was, byte for byte, before it is written again as ordinary text
+            let dir = folder.appendingPathComponent(Naming.versions)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let keep = dir.appendingPathComponent(NotesStore.versionStamp.string(from: now()) + "_as-found.yaml")
+            if !fm.fileExists(atPath: keep.path) { try fm.copyItem(at: file, to: keep) }
+            if y.string("id") == nil { note.id = UUID().uuidString }
+            y = YamlDoc()
+        }
         if note.body != clean { try keepVersion(of: folder, current: note, keep: keepVersions, force: false) }
         note.body = clean; note.showPictures = showPictures; note.pictureWidth = pictureWidth; note.modified = now()
         if note.created == nil { note.created = note.modified }
-        try write(note.yaml, to: folder.appendingPathComponent(Naming.noteFile))
+        try write(note.yaml, to: file)
         return true
     }
 
@@ -448,10 +497,11 @@ public final class NotesStore: @unchecked Sendable {
     }
 
     /// Removes (to the Trash) the attached files the note's text no longer refers to. Returns their names.
+    /// `keeping`: names to leave alone even though nothing links to them (what was just cut or copied).
     @discardableResult
-    public func removeUnusedAttachments(of note: URL) -> [String] {
+    public func removeUnusedAttachments(of note: URL, keeping: Set<String> = []) -> [String] {
         guard let file = try? readNote(note) else { return [] }
-        let used = Set(file.doc.attachmentNames.map { $0.lowercased() })
+        let used = Set(file.doc.attachmentNames.map { $0.lowercased() }).union(keeping.map { $0.lowercased() })
         var gone: [String] = []
         for name in attachments(of: note) where !used.contains(name.lowercased()) {
             if (try? trash(attachmentURL(name, of: note))) != nil { gone.append(name) }

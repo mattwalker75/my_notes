@@ -25,6 +25,7 @@ struct MyNotesApp: App {
                 .frame(minWidth: 900, minHeight: 560)
                 .onAppear {
                     AppDelegate.beforeQuit = { model.leaveOpenNote() }
+                    AppDelegate.save = { model.saveNow() }
                     model.startAutomaticBackups()
                     DevHooks.run(model)
                 }
@@ -149,6 +150,9 @@ private struct FormatInsertItems: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Saves the open note; set by the main window.
     @MainActor static var beforeQuit: (() -> Void)?
+    /// Saves the open note and nothing else (the app lost focus). Not `beforeQuit`: that also removes attached files
+    /// the text no longer links to, which must wait until the note is really left (review, Dec 7 2026).
+    @MainActor static var save: (() -> Void)?
 
     func applicationWillFinishLaunching(_ n: Notification) {
         // one copy at a time: two copies writing the same notes folder would overwrite each other
@@ -165,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateNow
     }
 
-    func applicationDidResignActive(_ n: Notification) { MainActor.assumeIsolated { AppDelegate.beforeQuit?() } }
+    func applicationDidResignActive(_ n: Notification) { MainActor.assumeIsolated { AppDelegate.save?() } }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !hasVisibleWindows, let main = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" }) { main.makeKeyAndOrderFront(nil); return false }

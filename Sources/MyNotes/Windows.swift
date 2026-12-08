@@ -75,13 +75,23 @@ private struct PlainFile: View {
     }
 }
 
-private struct FilePreview: View {
+struct FilePreview: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
     let url: URL
     let noteID: String
     let key: String
     private static let plainTypes: Set<String> = ["yaml", "yml", "toml", "ini", "conf", "cfg", "log", "env", "sh", "swift", "py", "js", "ts", "sql", "csv", "tsv", "xml"]
+    /// The file's text when it is one of the plain kinds and small enough; read once, when the window opens.
+    @State private var plainText: String?
+
+    /// Checked by size before anything is read (a preview is redrawn often; the file is read once).
+    static func plainText(of url: URL) -> String? {
+        guard plainTypes.contains(url.pathExtension.lowercased()),
+              let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size < 4_000_000,
+              let data = try? Data(contentsOf: url) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -104,14 +114,10 @@ private struct FilePreview: View {
             .padding(.horizontal, 14).padding(.vertical, 9)
             .background(DS.bar(scheme))
             Divider()
-            if FilePreview.plainTypes.contains(url.pathExtension.lowercased()), let data = try? Data(contentsOf: url), data.count < 4_000_000,
-               let text = String(data: data, encoding: .utf8) {
-                PlainFile(text: text)
-            } else {
-                QuickLook(url: url)
-            }
+            if let plainText { PlainFile(text: plainText) } else { QuickLook(url: url) }
         }
         .frame(minWidth: 420, minHeight: 320)
+        .onAppear { plainText = FilePreview.plainText(of: url) }
     }
 }
 

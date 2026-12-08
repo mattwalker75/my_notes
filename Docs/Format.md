@@ -100,6 +100,11 @@ The app is meant to be the only thing that changes the notes folder, but it cope
   inside are untouched.
 - **A note whose `note.yaml` you edit by hand** shows your changes the next time it is opened. Plain values without
   quotes, `[a, b]` lists and `#` comments are understood.
+- **Save hand-edited files as UTF-8** (what TextEdit and most editors do). A file in another encoding is still read
+  as well as it can be, and the app never writes over it on its own; the first time you change that note in the
+  app, the file as it was found is kept in the note's `versions` folder (its name ends in `_as-found.yaml`).
+- **A folder that isn't a notes folder is never taken over.** The app writes a small settings file into every folder
+  of the notes folder, so it only uses a folder that is empty or already holds notes.
 - Quit the app before changing things by hand, so it does not save over your change.
 
 The app's own settings are not in the notes folder: they are in `~/Library/Application Support/My Notes/settings.json`

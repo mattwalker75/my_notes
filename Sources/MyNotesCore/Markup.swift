@@ -136,25 +136,27 @@ public struct Doc: Equatable, Sendable {
             }
         }
         closeAll(nil)
-        // a plain paragraph must not read back as a bullet or as indent
+        // a plain paragraph must not read back as a bullet, as indent or as an alignment
         if p.kind == .plain {
-            if body.hasPrefix("- ") || body == "-" { body = "\\" + body }
-            if p.align == .left, body.hasPrefix("{center}") || body.hasPrefix("{right}") { body = "\\" + body }
-            if body.hasPrefix(" ") || body.hasPrefix("\t") { body = "\\" + body }
+            let u = Array(body.unicodeScalars), low = body.lowercased()
+            if (u.count >= 2 && u[0] == "-" && u[1] == " ") || body == "-" { body = "\\" + body }
+            if p.align == .left, low.hasPrefix("{center}") || low.hasPrefix("{right}") { body = "\\" + body }
+            if let first = body.unicodeScalars.first, first == " " || first == "\t" { body = "\\" + body }
         }
         return out + body
     }
 
     static func number(_ d: Double) -> String { d == d.rounded() ? String(Int(d)) : String(d) }
 
+    /// Scalar by scalar, like the reader: "*" followed by an accent is one Character to Swift, but still a "*" in the file.
     static func escape(_ s: String, extra: String) -> String {
-        var out = ""
-        for ch in s {
-            if ch == "\n" { out += " "; continue }
-            if "\\*[<".contains(ch) || extra.contains(ch) { out.append("\\") }
-            out.append(ch)
+        var out = String.UnicodeScalarView()
+        for u in s.unicodeScalars {
+            if u == "\n" { out.append(" "); continue }
+            if u == "\\" || u == "*" || u == "[" || u == "<" || extra.unicodeScalars.contains(u) { out.append("\\") }
+            out.append(u)
         }
-        return out
+        return String(out)
     }
 
     // MARK: reading
@@ -165,7 +167,10 @@ public struct Doc: Equatable, Sendable {
     }
 
     static func parseLine(_ raw: String) -> Para {
-        var chars = Array(raw)
+        // Unicode scalars, never Characters: Swift joins a space, "-" or "*" with a following accent, joiner or
+        // variation selector into one Character, which would hide the markup (review, Dec 7 2026)
+        var chars = Array(raw.unicodeScalars)
+        func str(_ u: ArraySlice<Unicode.Scalar>) -> String { var v = String.UnicodeScalarView(); v.append(contentsOf: u); return String(v) }
         // indent: four spaces or one tab a level
         var spaces = 0, i = 0
         while i < chars.count, chars[i] == " " || chars[i] == "\t" { spaces += chars[i] == "\t" ? 4 : 1; i += 1 }
@@ -173,41 +178,44 @@ public struct Doc: Equatable, Sendable {
         chars = Array(chars[i...])
         var kind = ParaKind.plain
         var align = ParaAlign.left
-        func starts(_ s: String) -> Bool { chars.count >= s.count && String(chars[0..<s.count]).lowercased() == s }
+        func starts(_ s: String) -> Bool {
+            let want = Array(s.unicodeScalars)
+            return chars.count >= want.count && str(chars[0..<want.count]).lowercased() == s
+        }
+        func isAll(_ s: String) -> Bool { str(chars[...]).lowercased() == s }
         for a in [ParaAlign.center, .right] {
             let mark = "{\(a.rawValue)}"
-            if starts(mark + " ") { align = a; chars = Array(chars.dropFirst(mark.count + 1)); break }
-            if String(chars).lowercased() == mark { align = a; chars = []; break }
+            if starts(mark + " ") { align = a; chars = Array(chars.dropFirst(mark.unicodeScalars.count + 1)); break }
+            if isAll(mark) { align = a; chars = []; break }
         }
-        if starts("- [ ] ") || String(chars) == "- [ ]" { kind = .check(false); chars = Array(chars.dropFirst(6)) }
-        else if starts("- [x] ") || String(chars).lowercased() == "- [x]" { kind = .check(true); chars = Array(chars.dropFirst(6)) }
+        if starts("- [ ] ") || isAll("- [ ]") { kind = .check(false); chars = Array(chars.dropFirst(6)) }
+        else if starts("- [x] ") || isAll("- [x]") { kind = .check(true); chars = Array(chars.dropFirst(6)) }
         else if starts("- ") { kind = .bullet; chars = Array(chars.dropFirst(2)) }
-        else if String(chars) == "-" { kind = .bullet; chars = [] }
+        else if isAll("-") { kind = .bullet; chars = [] }
 
         var runs: [Run] = []
         var cur = Run("")
         func flush() { if !cur.text.isEmpty { runs.append(cur) }; cur.text = "" }
         var k = 0
-        func rest(_ from: Int) -> String { String(chars[from...]) }
         while k < chars.count {
             let ch = chars[k]
-            if ch == "\\", k + 1 < chars.count { cur.text.append(chars[k + 1]); k += 2; continue }
+            if ch == "\\", k + 1 < chars.count { cur.text.unicodeScalars.append(chars[k + 1]); k += 2; continue }
             if ch == "*" {
                 flush()
                 if k + 1 < chars.count, chars[k + 1] == "*" { cur.bold.toggle(); k += 2 } else { cur.italic.toggle(); k += 1 }
                 continue
             }
             if ch == "<" {
-                let tail = rest(k)
+                let tail = str(chars[k...])
                 if tail.hasPrefix("<u>") { flush(); cur.underline = true; k += 3; continue }
                 if tail.hasPrefix("</u>") { flush(); cur.underline = false; k += 4; continue }
                 if tail.hasPrefix("</font>") { flush(); cur.face = nil; cur.size = nil; k += 7; continue }
-                if tail.hasPrefix("<font"), let end = tail.firstIndex(of: ">") {
-                    let tag = String(tail[..<end])
+                if tail.hasPrefix("<font"), let end = chars[k...].firstIndex(of: ">") {
+                    let tag = str(chars[k..<end])
                     flush()
                     cur.face = Doc.attribute("face", in: tag)
                     cur.size = Doc.attribute("size", in: tag).flatMap(Double.init)
-                    k += tag.count + 1; continue
+                    k = end + 1; continue
                 }
             }
             if ch == "[", let link = Doc.readLink(chars, at: k) {
@@ -216,25 +224,25 @@ public struct Doc: Equatable, Sendable {
                 if !r.text.isEmpty { runs.append(r) }
                 k = link.next; continue
             }
-            cur.text.append(ch); k += 1
+            cur.text.unicodeScalars.append(ch); k += 1
         }
         flush()
         return Para(kind: kind, indent: indent, align: align, runs: runs)
     }
 
     /// `[text](target)` starting at `at`; nil when it isn't one.
-    static func readLink(_ chars: [Character], at: Int) -> (text: String, target: String, next: Int)? {
-        var text = "", k = at + 1
+    static func readLink(_ chars: [Unicode.Scalar], at: Int) -> (text: String, target: String, next: Int)? {
+        var text = String.UnicodeScalarView(), k = at + 1
         while k < chars.count, chars[k] != "]" {
             if chars[k] == "\\", k + 1 < chars.count { text.append(chars[k + 1]); k += 2 } else { text.append(chars[k]); k += 1 }
         }
         guard k + 1 < chars.count, chars[k] == "]", chars[k + 1] == "(" else { return nil }
-        var target = ""; k += 2
+        var target = String.UnicodeScalarView(); k += 2
         while k < chars.count, chars[k] != ")" {
             if chars[k] == "\\", k + 1 < chars.count { target.append(chars[k + 1]); k += 2 } else { target.append(chars[k]); k += 1 }
         }
         guard k < chars.count, !target.isEmpty else { return nil }
-        return (text, target, k + 1)
+        return (String(text), String(target), k + 1)
     }
 
     static func attribute(_ name: String, in tag: String) -> String? {

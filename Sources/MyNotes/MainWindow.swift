@@ -26,10 +26,12 @@ struct MainWindow: View {
             Divider()
             HSplitView {
                 TreePane().frame(minWidth: 200, idealWidth: 260, maxWidth: 420)
-                Group {
+                // the open note stays in place under the search results (hidden, not removed): taking its editor away
+                // mid-typing is how the last words typed could be lost (review, Dec 7 2026)
+                ZStack {
+                    if model.openNoteID != nil { NotePane().opacity(model.isSearching ? 0 : 1).allowsHitTesting(!model.isSearching).accessibilityHidden(model.isSearching) }
+                    else if !model.isSearching { EmptyNote() }
                     if model.isSearching { SearchResults() }
-                    else if model.openNoteID != nil { NotePane() }
-                    else { EmptyNote() }
                 }
                 .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -99,6 +101,7 @@ private struct SearchBox: View {
 private struct TabStrip: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
+    @State private var endTargeted = false
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -108,6 +111,11 @@ private struct TabStrip: View {
                     Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28)
                 }
                 .buttonStyle(.plain).help("New tab").padding(.leading, 2)
+                // a tab dropped here, after the last one, goes to the end
+                .onDrop(of: [UTType.text], isTargeted: $endTargeted) { providers in
+                    droppedID(providers) { s in if s.hasPrefix("tab:") { model.moveTab(String(s.dropFirst(4)), before: nil) } }
+                }
+                .overlay(alignment: .leading) { if endTargeted { Rectangle().fill(Theme.accent).frame(width: 3, height: 24) } }
             }
             .padding(.horizontal, 12).padding(.top, 8)
         }
