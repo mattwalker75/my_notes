@@ -107,6 +107,7 @@ final class AppModel: ObservableObject {
 
     private func wireEditor() {
         editor.standard = TextStandard(face: settings.standardFace, size: settings.standardSize, scale: Double(settings.noteZoom) / 100)
+        editor.showEndOfNote = settings.showEndOfNote
         editor.onChange = { [weak self] in self?.scheduleSave() }
         editor.onOpenFile = { [weak self] name in self?.preview(name) }
         editor.onOpenLink = { url in NSWorkspace.shared.open(url) }
@@ -128,6 +129,7 @@ final class AppModel: ObservableObject {
             editor.standard = TextStandard(face: settings.standardFace, size: settings.standardSize, scale: Double(settings.noteZoom) / 100)
             if openNoteID != nil { editor.load(doc) }
         }
+        if old.showEndOfNote != settings.showEndOfNote { editor.showEndOfNote = settings.showEndOfNote }
         if old.noteZoom != settings.noteZoom { editor.setScale(Double(settings.noteZoom) / 100) }
         if old.accent != settings.accent { editor.redraw() }
     }

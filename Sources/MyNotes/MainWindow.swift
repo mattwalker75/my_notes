@@ -358,7 +358,7 @@ private struct NotePane: View {
             let paper = model.settings.paperView
             VStack(spacing: 0) {
                 NoteHeader().padding(.horizontal, paper ? 44 : 28).padding(.top, paper ? 34 : 22)
-                NoteEditorView(controller: model.editor, inset: NSSize(width: paper ? 40 : 24, height: paper ? 14 : 18))
+                NoteEditorView(controller: model.editor, inset: NSSize(width: paper ? 40 : 24, height: 24))
             }
             .frame(maxWidth: paper ? 780 : .infinity)
             .background(paper ? DS.page(scheme) : DS.noteGround(scheme))

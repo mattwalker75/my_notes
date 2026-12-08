@@ -9,7 +9,7 @@ struct SettingsView: View {
             AppearancePane().tabItem { Label("Appearance", systemImage: "paintbrush") }
             BackupsPane().tabItem { Label("Backups", systemImage: "externaldrive") }
         }
-        .frame(width: 620, height: 640)
+        .frame(width: 620, height: 680)
     }
 }
 
@@ -136,6 +136,13 @@ private struct AppearancePane: View {
                         Button("Actual Size") { model.zoom(0) }.disabled(model.settings.noteZoom == 100)
                     }
                     Hint("Draws everything in a note larger or smaller: text, lists, checkboxes and pictures. Only the view changes; the notes themselves and the sizes you chose in them stay as they are. Also in the View menu, and with Command-plus and Command-minus.")
+                }
+            }
+            SectionLabel("End of the note")
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("Show where a note ends", isOn: $model.settings.showEndOfNote)
+                    Hint("Draws a faint line with the words “End of note” under the last line. If there are blank lines at the end of a note, the mark is below them, so you can tell at a glance whether you are looking at the real end.")
                 }
             }
             SectionLabel("Note view")

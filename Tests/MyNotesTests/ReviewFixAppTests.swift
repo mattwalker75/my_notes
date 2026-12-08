@@ -410,6 +410,38 @@ final class ReviewFixAppTests: XCTestCase {
         }
     }
 
+    /// The end-of-note mark sits under the last line, blank lines at the end included (Matt, Dec 7 2026).
+    func testTheEndOfNoteMarkFollowsTheLastLine() throws {
+        let c = EditorController(); let (tv, window) = windowed(c)
+        defer { window.close() }
+        XCTAssertTrue(c.showEndOfNote); XCTAssertTrue(AppSettings().showEndOfNote, "on until turned off in Settings")
+        c.load(Doc(paras: [Para(runs: [Run("one line")])]))
+        let one = try XCTUnwrap(tv.endMarkRect())
+        XCTAssertGreaterThan(one.minY, 0); XCTAssertEqual(one.height, NoteTextView.endMarkHeight)
+        // more text: lower. Blank lines at the end: lower still, one line each.
+        c.load(Doc(paras: [Para(runs: [Run("one line")]), Para(runs: [Run("two")]), Para(runs: [Run("three")])]))
+        let three = try XCTUnwrap(tv.endMarkRect())
+        XCTAssertGreaterThan(three.minY, one.minY + 20)
+        tv.setSelectedRange(NSRange(location: tv.string.utf16.count, length: 0))
+        tv.insertNewline(nil)
+        let blank1 = try XCTUnwrap(tv.endMarkRect())
+        tv.insertNewline(nil)
+        let blank2 = try XCTUnwrap(tv.endMarkRect())
+        XCTAssertGreaterThan(blank1.minY, three.minY + 10, "a blank line at the end pushes the mark down")
+        XCTAssertGreaterThan(blank2.minY, blank1.minY + 10)
+        tv.deleteBackward(nil); tv.deleteBackward(nil)
+        XCTAssertEqual(try XCTUnwrap(tv.endMarkRect()).minY, three.minY, accuracy: 0.5, "and back up when they are removed")
+        // under a table at the end of a note too
+        c.load(Doc(paras: [Para(kind: .table(NoteTable(rows: 3, columns: 2)))]))
+        XCTAssertGreaterThan(try XCTUnwrap(tv.endMarkRect()).minY, three.minY)
+        // the setting reaches the editor, and is kept
+        let m = try makeModel()
+        XCTAssertTrue(m.editor.showEndOfNote)
+        m.settings.showEndOfNote = false
+        XCTAssertFalse(m.editor.showEndOfNote)
+        XCTAssertFalse(SettingsStore(home: m.home).load().showEndOfNote)
+    }
+
     /// 6 — starting a search, or the editor's pane going away, never loses what was just typed.
     func testTypingIsKeptWhenASearchStartsOrTheEditorGoesAway() throws {
         let m = try makeModel()

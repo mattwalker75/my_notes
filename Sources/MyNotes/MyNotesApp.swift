@@ -197,6 +197,7 @@ enum DevHooks {
         if let page = env["MYNOTES_PAGE"] { model.settings.paperView = page == "1" }
         if let z = env["MYNOTES_ZOOM"].flatMap(Int.init) { model.settings.noteZoom = min(max(z, AppSettings.zoomRange.lowerBound), AppSettings.zoomRange.upperBound) }
         if let q = env["MYNOTES_SEARCH"], !q.isEmpty { model.query = q }
+        if let title = env["MYNOTES_NOTE"], let n = model.library.all.first(where: { $0.kind == .note && $0.title == title }) { model.reveal(n.id) }
         if let on = env["MYNOTES_MENUBAR"] { model.settings.menuBarItem = on == "1" }
         if env["MYNOTES_SETTINGS"] == "1" {
             // the Settings scene can't be opened from code on every macOS: for pictures, the same view in a plain window

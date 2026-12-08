@@ -65,6 +65,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// The typeface and size text has until another is chosen ("" = the Mac's own typeface).
     public var standardFace = ""
     public var standardSize = 15.0
+    /// A faint "End of note" line is drawn under the last line of a note, so blank lines at the end can be seen.
+    public var showEndOfNote = true
     /// How large notes are drawn, in percent (100 = actual size). Only the view changes, never the notes.
     public var noteZoom = 100
 
@@ -103,6 +105,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         showPicturesInNewNotes = (try? c.decodeIfPresent(Bool.self, forKey: .showPicturesInNewNotes)) ?? d.showPicturesInNewNotes
         standardFace = (try? c.decodeIfPresent(String.self, forKey: .standardFace)) ?? d.standardFace
         standardSize = min(max((try? c.decodeIfPresent(Double.self, forKey: .standardSize)) ?? d.standardSize, 9), 48)
+        showEndOfNote = (try? c.decodeIfPresent(Bool.self, forKey: .showEndOfNote)) ?? d.showEndOfNote
         noteZoom = AppSettings.clamp((try? c.decodeIfPresent(Int.self, forKey: .noteZoom)) ?? d.noteZoom, AppSettings.zoomRange)
         menuBarItem = (try? c.decodeIfPresent(Bool.self, forKey: .menuBarItem)) ?? d.menuBarItem
         autoBackup = (try? c.decodeIfPresent(Bool.self, forKey: .autoBackup)) ?? d.autoBackup

@@ -72,5 +72,8 @@ Added the same day, after Matt's first try:
     the table's lines to resize a column or a row. In the note file a table is plain rows of `| cell | cell |`.
 - **Fixed: the menu bar panel came loose from the menu bar** and drifted down the screen while searching. It now
   keeps one size.
+- **An "End of note" mark** under the last line of a note (below any blank lines at the end), so the real end is
+  easy to see. Settings › Appearance turns it off.
+- **Fixed: Return under a table at the end of a note** made the table's last row taller each time.
 - **An optional item by the clock in the menu bar** (Settings › General; off to begin with), like Data Syncer's: a
   search box, the six most recently changed notes, New Note, Open My Notes and Quit.

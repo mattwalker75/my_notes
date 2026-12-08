@@ -60,6 +60,7 @@ MYNOTES_HOME=/tmp/mn MYNOTES_SAMPLE=1 .build/debug/MyNotes
 | `MYNOTES_PAGE=1\|0` | page view or plain view |
 | `MYNOTES_ZOOM=<percent>` | the size the note is drawn at (50–300) |
 | `MYNOTES_SEARCH=<words>` | starts with these words in the search box |
+| `MYNOTES_NOTE=<title>` | opens the note with that title |
 | `MYNOTES_MENUBAR=1\|0` | turns the item by the clock on or off |
 | `MYNOTES_SHEET=versions\|link\|newNote\|tags\|noteWindow\|menubar\|preview\|previewClose` | opens that sheet or window (`menubar` = the menu bar panel in a plain window; `previewClose` opens a picture's preview and closes it again) |
 | `MYNOTES_SETTINGS=1` | shows the Settings view in a plain window |

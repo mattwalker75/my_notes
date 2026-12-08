@@ -145,6 +145,7 @@ private struct NoteReader: View {
         // the note was saved again in the main window: show what it says now
         .onChange(of: model.library.node(noteID)?.modified) { _, _ in load() }
         .onChange(of: model.settings.noteZoom) { _, _ in load() }
+        .onChange(of: model.settings.showEndOfNote) { _, on in reader.showEndOfNote = on }
     }
 
     private func load() {
@@ -156,6 +157,7 @@ private struct NoteReader: View {
         file = f
         reader.standard = standard
         reader.showPictures = f.showPictures; reader.pictureWidth = f.pictureWidth
+        reader.showEndOfNote = model.settings.showEndOfNote
         let store = model.store, url = node.url
         reader.pictureProvider = { name in RichText.isPicture(name) ? NSImage(contentsOf: store.attachmentURL(name, of: url)) : nil }
         reader.onOpenFile = { name in model.preview(name, note: noteID) }

@@ -40,6 +40,43 @@ final class NoteTextView: NSTextView {
     var standard: TextStandard { controller?.standard ?? TextStandard() }
     private var ns: NSString { string as NSString }
 
+    // MARK: the end-of-note mark
+
+    static let endMarkHeight: CGFloat = 22
+
+    /// Where the end-of-note mark is drawn: just under the last line of the note (blank lines at the end included).
+    func endMarkRect() -> NSRect? {
+        guard let lm = layoutManager, let tc = textContainer else { return nil }
+        lm.ensureLayout(for: tc)
+        var used = lm.usedRect(for: tc)
+        // an empty last line (the text ends with a line break) is part of the note too
+        let extra = lm.extraLineFragmentRect
+        if extra.height > 0 { used = used.union(extra) }
+        let x = textContainerOrigin.x + tc.lineFragmentPadding
+        return NSRect(x: x, y: textContainerOrigin.y + used.maxY + 2, width: max(40, tc.size.width - 2 * tc.lineFragmentPadding), height: NoteTextView.endMarkHeight)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard controller?.showEndOfNote ?? false, let r = endMarkRect(), r.intersects(dirtyRect.insetBy(dx: 0, dy: -4)) else { return }
+        // a faint line with the words in the middle: ── End of note ──
+        let words = NSAttributedString(string: "End of note", attributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: .medium), .foregroundColor: NSColor.tertiaryLabelColor])
+        let size = words.size()
+        let midY = (r.minY + r.height / 2).rounded()
+        let gap: CGFloat = 8
+        let textX = (r.midX - size.width / 2).rounded()
+        NSColor.tertiaryLabelColor.withAlphaComponent(0.35).setFill()
+        NSRect(x: r.minX, y: midY, width: max(0, textX - gap - r.minX), height: 1).fill()
+        NSRect(x: textX + size.width + gap, y: midY, width: max(0, r.maxX - (textX + size.width + gap)), height: 1).fill()
+        words.draw(at: NSPoint(x: textX, y: midY - size.height / 2))
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        // the mark moves with the last line: what is under the text is drawn again
+        if controller?.showEndOfNote ?? false { needsDisplay = true }
+    }
+
     // MARK: paragraphs
 
     func paragraph(at location: Int) -> NSRange { ns.paragraphRange(for: NSRange(location: min(max(0, location), ns.length), length: 0)) }
@@ -967,6 +1004,8 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     var standard = TextStandard()
     var showPictures = false
     var pictureWidth = NoteFile.defaultPictureWidth
+    /// A faint "End of note" line under the last line (Settings › Appearance).
+    var showEndOfNote = true { didSet { if showEndOfNote != oldValue { textView?.needsDisplay = true } } }
     /// The picture for an attached file's name (nil = not a picture, or it is gone).
     var pictureProvider: ((String) -> NSImage?)?
 
@@ -1282,7 +1321,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
 struct NoteEditorView: NSViewRepresentable {
     let controller: EditorController
     var editable = true
-    var inset = NSSize(width: 24, height: 18)
+    var inset = NSSize(width: 24, height: 24)
 
     func makeNSView(context: Context) -> NSScrollView {
         // TextKit 1 on purpose: attachment cells (the checkboxes) and exact hit-testing need its layout manager

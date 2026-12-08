@@ -134,6 +134,13 @@ hold notes**, delete, and turn it off again. Everything deleted goes to the Mac'
 - **Appearance**: light / dark / match the Mac, the accent colour, the standard typeface and size, the size of the
   note, plain or page view (the note filling the window, or shown as a sheet of paper on a desk).
 
+### The end-of-note mark
+
+Under the last line of every note there is a faint line with the words "End of note". Blank lines at the end of a
+note sit above it, so you can see at a glance whether you are at the real end or just looking at empty space. It
+is only drawn on screen and is never part of the note. Turn it off or on in Settings › Appearance › **Show where a
+note ends**.
+
 ### Size of the note
 
 Settings › Appearance › **Size of the note** draws everything in a note larger or smaller, from 50% to 300%: text,
