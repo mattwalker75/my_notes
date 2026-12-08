@@ -87,11 +87,31 @@ block of text; `|2-` says so).
 | `- text` | a bullet (indent it for a sub-bullet) |
 | `- [ ] text` / `- [x] text` | a checkbox, empty / ticked |
 | `{center} text` / `{right} text` | a centred / right-aligned paragraph (left-aligned needs nothing) |
+| `---` on a line of its own | a line across the page |
+| `{table widths="200,120"}` … `{/table}` | a table (see below) |
 | `**bold**`, `*italic*`, `<u>underline</u>` | styles |
 | `<font face="Georgia" size="18">text</font>` | another typeface and / or size (either part may be left out) |
 | `[name](https://example.com)` | a link |
 | `[name](attachments/file.png)` | an attached file (in the note's `attachments` folder) |
 | `\*`, `\[`, `\<`, `\\`, and `\-` or `\{` at the start | a backslash keeps the next character as plain text |
+
+#### Tables
+
+```
+{table widths="170,110,220" heights="0,40"}
+| **Server** | **Status** | **Notes** |
+| mac-mini | {bg=#D3F5DC} Running | text that is longer than the column simply wraps |
+| backup-disk | {bg=#FFF3B0} Check | - [x] Tested<br>- [ ] Rotated |
+{/table}
+```
+
+- One line per row; cells sit between `|` marks, with one space each side.
+- `widths` are the columns' widths in points. `heights` (optional) are the rows' least heights; 0 or no `heights`
+  at all means "as tall as the text needs".
+- A cell holds the same text as any paragraph (bold, links, checkboxes, `{center}`…). `<br>` starts a new paragraph
+  inside the cell. `{bg=#RRGGBB}` at the start of a cell is its background colour.
+- A `|` that is part of the text is written `\|`.
+- A table is always followed by a paragraph (an empty line if nothing else), so there is somewhere to click after it.
 
 ## Doing things by hand
 

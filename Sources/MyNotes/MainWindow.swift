@@ -422,6 +422,7 @@ struct FormatBar: View {
 
     var body: some View {
         let s = editor.state
+        HStack(spacing: 0) {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 2) {
                 Menu {
@@ -477,15 +478,25 @@ struct FormatBar: View {
             .frame(minWidth: 0)
         }
         .frame(maxWidth: .infinity)
+        // at the right end of the bar, whatever the window's width: other things to put in a note
+        Menu {
+            Button { editor.focus(); editor.insertRule() } label: { Label("Line Across the Page", systemImage: "minus") }
+            Button { model.sheet = .newTable } label: { Label("Table…", systemImage: "tablecells") }
+        } label: {
+            Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).frame(width: 22)
+        }
+        .menuStyle(.borderlessButton).fixedSize().help("Add a line across the page or a table")
+        .padding(.trailing, 12)
+        }
         .background(DS.bar(scheme))
     }
 
     static func listName(_ k: ParaKind) -> String {
-        switch k { case .plain: return "No List"; case .bullet: return "Bullets"; case .check: return "Checklist" }
+        switch k { case .plain, .rule, .table: return "No List"; case .bullet: return "Bullets"; case .check: return "Checklist" }
     }
     static func listSymbol(_ k: ParaKind) -> String {
         // "No List" keeps the list symbol (lines alone looked like the alignment menu beside it)
-        switch k { case .plain, .bullet: return "list.bullet"; case .check: return "checklist" }
+        switch k { case .plain, .bullet, .rule, .table: return "list.bullet"; case .check: return "checklist" }
     }
 
     static func alignName(_ a: ParaAlign) -> String {

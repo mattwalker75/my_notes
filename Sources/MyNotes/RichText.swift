@@ -54,6 +54,22 @@ final class CheckboxCell: NSTextAttachmentCell {
     }
 }
 
+/// A line across the page: an attachment as wide as the line it is on.
+final class RuleCell: NSTextAttachmentCell {
+    let thickness: CGFloat
+    init(thickness: CGFloat) { self.thickness = thickness; super.init() }
+    required init(coder: NSCoder) { thickness = 1; super.init(coder: coder) }
+    override func cellFrame(for textContainer: NSTextContainer, proposedLineFragment lineFrag: NSRect, glyphPosition position: NSPoint, characterIndex charIndex: Int) -> NSRect {
+        NSRect(x: 0, y: 0, width: max(20, lineFrag.width - position.x - 2 * textContainer.lineFragmentPadding), height: 14)
+    }
+    override func cellSize() -> NSSize { NSSize(width: 200, height: 14) }
+    override func cellBaselineOffset() -> NSPoint { NSPoint(x: 0, y: -4) }
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
+        NSColor.tertiaryLabelColor.setFill()
+        NSRect(x: cellFrame.minX, y: (cellFrame.midY - thickness / 2).rounded(), width: cellFrame.width, height: thickness).fill()
+    }
+}
+
 enum RichText {
     static let indentStep: CGFloat = 28
     static let markerWidth: CGFloat = 24
@@ -120,11 +136,22 @@ enum RichText {
     }
 
     static func markerName(_ kind: ParaKind) -> String? {
-        switch kind { case .plain: return nil; case .bullet: return "bullet"; case .check(let d): return d ? "checked" : "check" }
+        switch kind {
+        case .plain, .table: return nil
+        case .bullet: return "bullet"
+        case .check(let d): return d ? "checked" : "check"
+        case .rule: return "rule"
+        }
     }
 
     static func kind(marker: String?) -> ParaKind {
-        switch marker { case "bullet": return .bullet; case "check": return .check(false); case "checked": return .check(true); default: return .plain }
+        switch marker {
+        case "bullet": return .bullet
+        case "check": return .check(false)
+        case "checked": return .check(true)
+        case "rule": return .rule
+        default: return .plain
+        }
     }
 
     /// The marker characters of a list paragraph (the bullet or checkbox, then a tab). Empty for a plain paragraph.
@@ -135,6 +162,14 @@ enum RichText {
             .foregroundColor: NSColor.secondaryLabelColor, .noteMarker: name,
         ]
         let out = NSMutableAttributedString()
+        if kind == .rule {
+            // the line is the whole marker: no tab after it, nothing else in its paragraph
+            let att = NSTextAttachment()
+            att.attachmentCell = RuleCell(thickness: max(1, CGFloat(standard.scale).rounded()))
+            let s = NSMutableAttributedString(attachment: att)
+            s.addAttributes(base, range: NSRange(location: 0, length: s.length))
+            return s
+        }
         if case .check(let done) = kind {
             let att = NSTextAttachment()
             att.attachmentCell = CheckboxCell(checked: done, side: CGFloat(standard.shown) + 1)
@@ -183,6 +218,11 @@ enum RichText {
                            pictures: ((String) -> NSImage?)? = nil) -> NSAttributedString {
         let out = NSMutableAttributedString()
         for (i, p) in doc.paras.enumerated() {
+            if case .table(let t) = p.kind {
+                // a table's cells each end with their own line break, the last one included
+                out.append(table(t.tidied, standard: standard, pictureWidth: pictureWidth, pictures: pictures))
+                continue
+            }
             let para = NSMutableAttributedString()
             para.append(marker(kind: p.kind, indent: p.indent, standard: standard))
             for r in p.runs { para.append(run(r, standard: standard, pictureWidth: Int((Double(pictureWidth) * standard.scale).rounded()), pictures: pictures)) }
@@ -192,6 +232,77 @@ enum RichText {
         }
         return out
     }
+
+    // MARK: tables
+
+    static let cellPadding: CGFloat = 5
+    /// The colours offered for a cell's background (any "#RRGGBB" in a note file is drawn too).
+    static let cellColors: [(name: String, hex: String)] = [
+        ("Yellow", "#FFF3B0"), ("Pink", "#FBD5E5"), ("Blue", "#CFE8FC"), ("Green", "#D3F5DC"), ("Orange", "#FFE0C2"), ("Purple", "#E6DDFC"), ("Grey", "#E5E7EB"),
+    ]
+
+    static func color(hex: String) -> NSColor? {
+        guard let c = NoteTable.color(hex), let v = Int(c.dropFirst(), radix: 16) else { return nil }
+        return NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+    }
+
+    static func hex(_ color: NSColor?) -> String? {
+        guard let c = color?.usingColorSpace(.sRGB) else { return nil }
+        func part(_ v: CGFloat) -> Int { max(0, min(255, Int((v * 255).rounded()))) }
+        return String(format: "#%02X%02X%02X", part(c.redComponent), part(c.greenComponent), part(c.blueComponent))
+    }
+
+    /// One cell's block: its place in the table, its width and (when set) least height, its border and colour.
+    static func block(in table: NSTextTable, row: Int, column: Int, width: Double, height: Double, background: String?, scale: Double) -> NSTextTableBlock {
+        let b = NSTextTableBlock(table: table, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
+        let k = CGFloat(scale)
+        b.setContentWidth(CGFloat(width) * k, type: .absoluteValueType)
+        if height > 0 { b.setValue(CGFloat(height) * k, type: .absoluteValueType, for: .minimumHeight) }
+        b.setWidth(1, type: .absoluteValueType, for: .border)
+        b.setWidth(cellPadding * k, type: .absoluteValueType, for: .padding)
+        b.setBorderColor(NSColor.tertiaryLabelColor)
+        b.verticalAlignment = .topAlignment
+        if let background, let c = color(hex: background) { b.backgroundColor = c }
+        return b
+    }
+
+    /// A table as the editor shows it: every paragraph of every cell carries its cell's block in its paragraph style.
+    static func table(_ t: NoteTable, standard: TextStandard, pictureWidth: Int, pictures: ((String) -> NSImage?)?) -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        let nsTable = NSTextTable()
+        nsTable.numberOfColumns = t.columns
+        nsTable.collapsesBorders = true
+        nsTable.hidesEmptyCells = false
+        let scaledPicture = Int((Double(pictureWidth) * standard.scale).rounded())
+        for (r, row) in t.rows.enumerated() {
+            for (c, cell) in row.enumerated() {
+                let block = block(in: nsTable, row: r, column: c, width: t.widths[c], height: r < t.heights.count ? t.heights[r] : 0, background: cell.background, scale: standard.scale)
+                let cellText = NSMutableAttributedString()
+                for p in cell.paras {
+                    let para = NSMutableAttributedString()
+                    para.append(marker(kind: p.kind, indent: p.indent, standard: standard))
+                    for run in p.runs { para.append(self.run(run, standard: standard, pictureWidth: scaledPicture, pictures: pictures)) }
+                    para.append(NSAttributedString(string: "\n", attributes: attributes(Run(""), standard: standard)))
+                    let style = paragraphStyle(kind: p.kind, indent: p.indent, align: p.align, scale: standard.scale).mutableCopy() as! NSMutableParagraphStyle
+                    style.textBlocks = [block]
+                    para.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: para.length))
+                    cellText.append(para)
+                }
+                // on a coloured cell the words are always dark (the colours offered are light, in both looks)
+                if let bg = cell.background.flatMap(color(hex:)) {
+                    let dark = (0.299 * bg.redComponent + 0.587 * bg.greenComponent + 0.114 * bg.blueComponent) > 0.55
+                    cellText.enumerateAttribute(.link, in: NSRange(location: 0, length: cellText.length)) { link, range, _ in
+                        if link == nil { cellText.addAttribute(.foregroundColor, value: dark ? NSColor.black : NSColor.white, range: range) }
+                    }
+                }
+                out.append(cellText)
+            }
+        }
+        return out
+    }
+
+    /// The table cell a paragraph style puts its paragraph in.
+    static func block(of style: NSParagraphStyle?) -> NSTextTableBlock? { style?.textBlocks.first { $0 is NSTextTableBlock } as? NSTextTableBlock }
 
     static func run(_ r: Run, standard: TextStandard, pictureWidth: Int, pictures: ((String) -> NSImage?)?) -> NSAttributedString {
         var a = attributes(r, standard: standard)
@@ -214,7 +325,8 @@ enum RichText {
 
     static func doc(from text: NSAttributedString, standard: TextStandard) -> Doc {
         let ns = text.string as NSString
-        var paras: [Para] = []
+        // every paragraph of the text, with the table cell it is in (if any)
+        var read: [(para: Para, block: NSTextTableBlock?)] = []
         var loc = 0
         while loc <= ns.length {
             var start = 0, end = 0, contentsEnd = 0
@@ -251,13 +363,43 @@ enum RichText {
                     if !r.text.isEmpty { runs.append(r) }
                 }
             }
-            paras.append(Para(kind: kind, indent: indent(of: style, scale: standard.scale), align: align(of: style), runs: runs))
+            let cell = end > start ? block(of: style) : nil
+            if kind == .rule {
+                // a line across the page has no words of its own: anything typed beside it is the next paragraph
+                read.append((Para(kind: .rule), cell))
+                if !runs.isEmpty { read.append((Para(runs: runs), cell)) }
+            } else {
+                read.append((Para(kind: kind, indent: indent(of: style, scale: standard.scale), align: align(of: style), runs: runs), cell))
+            }
             if end >= ns.length {
                 // text that ends with a line break has one more, empty, paragraph after it
-                if end > contentsEnd && end == ns.length { paras.append(Para()) }
+                if end > contentsEnd && end == ns.length { read.append((Para(), nil)) }
                 break
             }
             loc = end
+        }
+        // paragraphs in cells of one table, one after another, become that table
+        var paras: [Para] = []
+        var i = 0
+        while i < read.count {
+            guard let first = read[i].block else { paras.append(read[i].para); i += 1; continue }
+            var cells: [[Int]: (paras: [Para], block: NSTextTableBlock)] = [:]
+            var rows = 0, columns = max(1, first.table.numberOfColumns)
+            while i < read.count, let b = read[i].block, b.table === first.table {
+                let key = [b.startingRow, b.startingColumn]
+                cells[key, default: ([], b)].paras.append(read[i].para)
+                rows = max(rows, b.startingRow + 1); columns = max(columns, b.startingColumn + 1)
+                i += 1
+            }
+            var table = NoteTable(rows: max(1, rows), columns: columns)
+            for (key, cell) in cells where key[0] < table.rows.count && key[1] < table.columns {
+                table.rows[key[0]][key[1]] = TableCell(paras: cell.paras, background: hex(cell.block.backgroundColor))
+                let w = Double(cell.block.contentWidth) / standard.scale
+                if cell.block.contentWidthValueType == .absoluteValueType, w > 0 { table.widths[key[1]] = (w * 2).rounded() / 2 }
+                let h = Double(cell.block.value(for: .minimumHeight)) / standard.scale
+                if h > 0 { table.heights[key[0]] = max(table.heights[key[0]], (h * 2).rounded() / 2) }
+            }
+            paras.append(Para(kind: .table(table)))
         }
         return Doc(paras: paras).tidied
     }

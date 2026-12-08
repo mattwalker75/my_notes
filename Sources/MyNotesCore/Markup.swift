@@ -6,6 +6,11 @@
 //   - a bullet                         "- " starts a bullet; indent it for a sub-bullet
 //   - [ ] to do   /   - [x] done       a checkbox
 //   {center} text   /   {right} text   a centred / right-aligned paragraph (left needs nothing)
+//   ---                                a line across the page
+//   {table widths="200,120"}           a table: one line per row, cells between | marks; widths (and row heights)
+//   | first cell | second cell |       in points; {bg=#FFEEAA} at the start of a cell colours it; <br> starts a new
+//   | {bg=#FFEEAA} tinted | two<br>paragraphs |     paragraph inside a cell
+//   {/table}
 //   **bold**  *italic*  <u>underline</u>
 //   <font face="Georgia" size="18">…</font>      another typeface and / or size
 //   [friendly name](https://example.com)         a link
@@ -33,10 +38,113 @@ public struct Run: Equatable, Sendable {
     func sameStyle(_ o: Run) -> Bool { bold == o.bold && italic == o.italic && underline == o.underline && face == o.face && size == o.size && link == o.link }
 }
 
-public enum ParaKind: Equatable, Sendable {
+public indirect enum ParaKind: Equatable, Sendable {
     case plain
     case bullet
     case check(Bool)
+    /// A line across the page (no text of its own).
+    case rule
+    /// A table (the paragraph's own runs are not used).
+    case table(NoteTable)
+}
+
+/// One cell of a table: one or more paragraphs, and an optional background colour ("#RRGGBB").
+public struct TableCell: Equatable, Sendable {
+    public var paras: [Para]
+    public var background: String?
+    public init(paras: [Para] = [Para()], background: String? = nil) { self.paras = paras; self.background = background }
+    public var text: String { paras.map(\.text).joined(separator: "\n") }
+}
+
+/// A table: every row has one cell per column. Widths and heights are in points; a height of 0 means "as tall as
+/// its text needs".
+public struct NoteTable: Equatable, Sendable {
+    public static let defaultWidth = 160.0
+    public static let widthRange = 30.0...1200.0
+    public static let heightRange = 0.0...1200.0
+    public static let maxColumns = 20
+    public static let maxRows = 200
+
+    public var widths: [Double]
+    public var heights: [Double]
+    public var rows: [[TableCell]]
+
+    public init(widths: [Double], heights: [Double] = [], rows: [[TableCell]]) { self.widths = widths; self.heights = heights; self.rows = rows }
+
+    /// An empty table of that size.
+    public init(rows: Int, columns: Int) {
+        let c = max(1, min(NoteTable.maxColumns, columns)), r = max(1, min(NoteTable.maxRows, rows))
+        widths = Array(repeating: NoteTable.defaultWidth, count: c)
+        heights = Array(repeating: 0, count: r)
+        self.rows = Array(repeating: Array(repeating: TableCell(), count: c), count: r)
+    }
+
+    public var columns: Int { widths.count }
+
+    /// The same table in good order: at least one row and column, every row as wide as the table, sizes in range,
+    /// cells holding ordinary paragraphs only.
+    public var tidied: NoteTable {
+        var w = widths.isEmpty ? Array(repeating: NoteTable.defaultWidth, count: max(1, rows.map(\.count).max() ?? 1)) : widths
+        w = Array(w.prefix(NoteTable.maxColumns)).map { min(max($0, NoteTable.widthRange.lowerBound), NoteTable.widthRange.upperBound) }
+        var r = rows.isEmpty ? [[]] : Array(rows.prefix(NoteTable.maxRows))
+        for i in r.indices {
+            r[i] = Array(r[i].prefix(w.count)) + Array(repeating: TableCell(), count: max(0, w.count - r[i].count))
+            for j in r[i].indices {
+                var paras = Doc(paras: r[i][j].paras.map { p -> Para in
+                    switch p.kind {
+                    case .table(let t): return Para(runs: [Run(t.rows.flatMap { $0 }.map(\.text).joined(separator: " "))])
+                    case .rule: return Para()
+                    default: return p
+                    }
+                }).tidied.paras
+                if paras.isEmpty { paras = [Para()] }
+                r[i][j].paras = paras
+                r[i][j].background = NoteTable.color(r[i][j].background)
+            }
+        }
+        var h = Array(heights.prefix(r.count)) + Array(repeating: 0, count: max(0, r.count - heights.count))
+        h = h.map { min(max($0, NoteTable.heightRange.lowerBound), NoteTable.heightRange.upperBound) }
+        return NoteTable(widths: w, heights: h, rows: r)
+    }
+
+    /// "#RRGGBB" in capitals, or nil when it isn't a colour.
+    public static func color(_ raw: String?) -> String? {
+        guard var c = raw?.trimmingCharacters(in: .whitespaces).uppercased(), !c.isEmpty else { return nil }
+        if !c.hasPrefix("#") { c = "#" + c }
+        guard c.count == 7, c.dropFirst().allSatisfy({ $0.isHexDigit }) else { return nil }
+        return c
+    }
+
+    // MARK: changing its shape
+
+    public mutating func insertRow(at index: Int) {
+        guard rows.count < NoteTable.maxRows else { return }
+        let i = max(0, min(rows.count, index))
+        rows.insert(Array(repeating: TableCell(), count: columns), at: i); heights.insert(0, at: min(i, heights.count))
+    }
+    public mutating func removeRow(at index: Int) {
+        guard rows.count > 1, rows.indices.contains(index) else { return }
+        rows.remove(at: index); if heights.indices.contains(index) { heights.remove(at: index) }
+    }
+    public mutating func insertColumn(at index: Int) {
+        guard columns < NoteTable.maxColumns else { return }
+        let i = max(0, min(columns, index))
+        widths.insert(NoteTable.defaultWidth, at: i)
+        for r in rows.indices { rows[r].insert(TableCell(), at: min(i, rows[r].count)) }
+    }
+    public mutating func removeColumn(at index: Int) {
+        guard columns > 1, widths.indices.contains(index) else { return }
+        widths.remove(at: index)
+        for r in rows.indices where rows[r].indices.contains(index) { rows[r].remove(at: index) }
+    }
+    /// Makes the table that many rows and columns, adding empty ones at the end or removing from the end.
+    public mutating func resize(rows wantRows: Int, columns wantColumns: Int) {
+        let r = max(1, min(NoteTable.maxRows, wantRows)), c = max(1, min(NoteTable.maxColumns, wantColumns))
+        while columns < c { insertColumn(at: columns) }
+        while columns > c { removeColumn(at: columns - 1) }
+        while rows.count < r { insertRow(at: rows.count) }
+        while rows.count > r { removeRow(at: rows.count - 1) }
+    }
 }
 
 public enum ParaAlign: String, Equatable, Sendable, CaseIterable { case left, center, right }
@@ -49,7 +157,17 @@ public struct Para: Equatable, Sendable {
     public var align: ParaAlign
     public var runs: [Run]
     public init(kind: ParaKind = .plain, indent: Int = 0, align: ParaAlign = .left, runs: [Run] = []) { self.kind = kind; self.indent = indent; self.align = align; self.runs = runs }
-    public var text: String { runs.map(\.text).joined() }
+    /// The paragraph's words (a table's: its cells, row by row).
+    public var text: String {
+        if case .table(let t) = kind { return t.rows.map { $0.map(\.text).joined(separator: "\t") }.joined(separator: "\n") }
+        return runs.map(\.text).joined()
+    }
+
+    /// Every run in this paragraph, a table's cells included.
+    var allRuns: [Run] {
+        if case .table(let t) = kind { return t.rows.flatMap { $0.flatMap { $0.paras.flatMap(\.allRuns) } } }
+        return runs
+    }
 }
 
 /// A note's whole text.
@@ -63,10 +181,45 @@ public struct Doc: Equatable, Sendable {
     /// The text alone, one paragraph per line (what search looks through).
     public var plainText: String { paras.map(\.text).joined(separator: "\n") }
 
+    /// Ticks or unticks the checkbox that is paragraph `number` of the text as it is shown — where each paragraph in
+    /// a table cell counts as one, row by row — when that paragraph is a checkbox with those words. True when it was.
+    public mutating func setCheck(textParagraph number: Int, done: Bool, words: String) -> Bool {
+        var n = 0
+        for i in paras.indices {
+            if case .table(var t) = paras[i].kind {
+                for r in t.rows.indices { for c in t.rows[r].indices { for p in t.rows[r][c].paras.indices {
+                    if n == number {
+                        guard case .check = t.rows[r][c].paras[p].kind, t.rows[r][c].paras[p].text == words else { return false }
+                        t.rows[r][c].paras[p].kind = .check(done); paras[i].kind = .table(t); return true
+                    }
+                    n += 1
+                } } }
+                continue
+            }
+            if n == number {
+                guard case .check = paras[i].kind, paras[i].text == words else { return false }
+                paras[i].kind = .check(done); return true
+            }
+            n += 1
+        }
+        return false
+    }
+
+    /// The same text with tables and lines across the page turned into ordinary paragraphs (what can go inside a table cell).
+    public var flattened: Doc {
+        Doc(paras: paras.flatMap { p -> [Para] in
+            switch p.kind {
+            case .table(let t): return t.rows.flatMap { $0.flatMap(\.paras) }
+            case .rule: return []
+            default: return [p]
+            }
+        })
+    }
+
     /// The names of the attached files this text refers to.
     public var attachmentNames: Set<String> {
         var out = Set<String>()
-        for p in paras { for r in p.runs { if let n = Doc.attachmentName(r.link) { out.insert(n) } } }
+        for p in paras { for r in p.allRuns { if let n = Doc.attachmentName(r.link) { out.insert(n) } } }
         return out
     }
 
@@ -85,29 +238,53 @@ public struct Doc: Equatable, Sendable {
 
     /// The same text with adjacent runs of one style joined and empty runs dropped.
     public var tidied: Doc {
-        Doc(paras: paras.map { p in
+        var out = Doc(paras: paras.map { p in
+            if case .table(let t) = p.kind { return Para(kind: .table(t.tidied)) }
+            if p.kind == .rule { return Para(kind: .rule) }
             var runs: [Run] = []
             for r in p.runs where !r.text.isEmpty {
                 if let last = runs.last, last.sameStyle(r), r.link == nil { runs[runs.count - 1].text += r.text } else { runs.append(r) }
             }
             return Para(kind: p.kind, indent: max(0, min(Doc.maxIndent, p.indent)), align: p.align, runs: runs)
         })
+        // a table is never the last thing in a note: there is always a paragraph after it to click into
+        if case .table? = out.paras.last?.kind { out.paras.append(Para()) }
+        return out
     }
 
     // MARK: writing
 
     public var markup: String {
-        tidied.paras.map(Doc.line).joined(separator: "\n")
+        tidied.paras.flatMap(Doc.lines).joined(separator: "\n")
     }
 
-    static func line(_ p: Para) -> String {
+    /// The lines a paragraph is written as: one, except for a table (a first line, one per row, a last line).
+    static func lines(_ p: Para) -> [String] {
+        guard case .table(let t) = p.kind else { return [line(p)] }
+        var head = "{table widths=\"" + t.widths.map(number).joined(separator: ",") + "\""
+        if t.heights.contains(where: { $0 > 0 }) { head += " heights=\"" + t.heights.map(number).joined(separator: ",") + "\"" }
+        var out = [head + "}"]
+        for row in t.rows {
+            let cells = row.map { cell -> String in
+                let text = cell.paras.map { line($0, inCell: true) }.joined(separator: "<br>")
+                return (cell.background.map { "{bg=\($0)} " } ?? "") + text
+            }
+            out.append("| " + cells.joined(separator: " | ") + " |")
+        }
+        return out + ["{/table}"]
+    }
+
+    static func line(_ p: Para, inCell: Bool = false) -> String {
+        if p.kind == .rule { return "---" }
         var out = String(repeating: "    ", count: p.indent)
         if p.align != .left { out += "{\(p.align.rawValue)} " }
         switch p.kind {
-        case .plain: break
+        case .plain, .rule, .table: break
         case .bullet: out += "- "
         case .check(let done): out += done ? "- [x] " : "- [ ] "
         }
+        // inside a table cell the cell separator is escaped too
+        let bar = inCell ? "|" : ""
         var body = ""
         var bold = false, italic = false, underline = false
         var face: String?, size: Double?
@@ -130,17 +307,20 @@ public struct Doc: Equatable, Sendable {
             if r.bold && !bold { body += "**"; bold = true }
             if r.italic && !italic { body += "*"; italic = true }
             if let link = r.link {
-                body += "[" + Doc.escape(r.text, extra: "]") + "](" + link.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: ")", with: "\\)") + ")"
+                var target = link.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: ")", with: "\\)")
+                if inCell { target = target.replacingOccurrences(of: "|", with: "\\|") }
+                body += "[" + Doc.escape(r.text, extra: "]" + bar) + "](" + target + ")"
             } else {
-                body += Doc.escape(r.text, extra: "")
+                body += Doc.escape(r.text, extra: bar)
             }
         }
         closeAll(nil)
-        // a plain paragraph must not read back as a bullet, as indent or as an alignment
+        // a plain paragraph must not read back as a bullet, as indent, as a line across the page, or as one of the
+        // marks in braces ({center}, {right}, {table…}, {/table}, {bg=…})
         if p.kind == .plain {
-            let u = Array(body.unicodeScalars), low = body.lowercased()
-            if (u.count >= 2 && u[0] == "-" && u[1] == " ") || body == "-" { body = "\\" + body }
-            if p.align == .left, low.hasPrefix("{center}") || low.hasPrefix("{right}") { body = "\\" + body }
+            let u = Array(body.unicodeScalars)
+            if (u.count >= 2 && u[0] == "-" && u[1] == " ") || body == "-" || body == "---" { body = "\\" + body }
+            if u.first == "{" { body = "\\" + body }
             if let first = body.unicodeScalars.first, first == " " || first == "\t" { body = "\\" + body }
         }
         return out + body
@@ -163,7 +343,71 @@ public struct Doc: Equatable, Sendable {
 
     public static func parse(_ markup: String) -> Doc {
         let lines = markup.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-        return Doc(paras: lines.map(parseLine)).tidied
+        var paras: [Para] = []
+        var i = 0
+        while i < lines.count {
+            let t = lines[i].trimmingCharacters(in: .whitespaces)
+            let low = t.lowercased()
+            if low.hasPrefix("{table") && low.hasSuffix("}") && (low == "{table}" || low.hasPrefix("{table ")) {
+                // a table: its rows are the lines up to {/table} (or the end, when that line is missing)
+                var rowLines: [String] = []
+                i += 1
+                while i < lines.count, lines[i].trimmingCharacters(in: .whitespaces).lowercased() != "{/table}" { rowLines.append(lines[i]); i += 1 }
+                i += 1
+                paras.append(Para(kind: .table(parseTable(head: t, rows: rowLines))))
+            } else if t == "---" {
+                paras.append(Para(kind: .rule)); i += 1
+            } else {
+                paras.append(parseLine(lines[i])); i += 1
+            }
+        }
+        return Doc(paras: paras).tidied
+    }
+
+    static func parseTable(head: String, rows: [String]) -> NoteTable {
+        func numbers(_ name: String) -> [Double] {
+            (attribute(name, in: head) ?? "").split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        }
+        var table = NoteTable(widths: numbers("widths"), heights: numbers("heights"), rows: [])
+        for raw in rows {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { continue }
+            var pieces = split(Array(line.unicodeScalars), at: ["|"])
+            // the marks at the two ends of the row are not cells
+            if let f = pieces.first, f.allSatisfy({ $0 == " " }) { pieces.removeFirst() }
+            if let l = pieces.last, l.allSatisfy({ $0 == " " }), !pieces.isEmpty { pieces.removeLast() }
+            table.rows.append(pieces.map(parseCell))
+        }
+        if table.widths.isEmpty { table.widths = Array(repeating: NoteTable.defaultWidth, count: max(1, table.rows.map(\.count).max() ?? 1)) }
+        return table
+    }
+
+    static func parseCell(_ raw: [Unicode.Scalar]) -> TableCell {
+        // exactly one space each side belongs to the | marks; any more is the cell's own (an indented paragraph)
+        var u = raw
+        if u.first == " " { u.removeFirst() }
+        if u.last == " ", !(u.count >= 2 && u[u.count - 2] == "\\") { u.removeLast() }
+        var cell = TableCell()
+        var text = String(String.UnicodeScalarView(u))
+        if text.lowercased().hasPrefix("{bg="), let end = text.firstIndex(of: "}") {
+            cell.background = NoteTable.color(String(text[text.index(text.startIndex, offsetBy: 4)..<end]))
+            text = String(text[text.index(after: end)...])
+            if text.hasPrefix(" ") { text.removeFirst() }
+        }
+        cell.paras = split(Array(text.unicodeScalars), at: ["<", "b", "r", ">"]).map { parseLine(String(String.UnicodeScalarView($0))) }
+        return cell
+    }
+
+    /// Splits at each place the scalars of `mark` appear, except where the first of them has a backslash before it.
+    static func split(_ u: [Unicode.Scalar], at mark: [Unicode.Scalar]) -> [[Unicode.Scalar]] {
+        var out: [[Unicode.Scalar]] = [[]]
+        var k = 0
+        while k < u.count {
+            if u[k] == "\\", k + 1 < u.count { out[out.count - 1].append(u[k]); out[out.count - 1].append(u[k + 1]); k += 2; continue }
+            if k + mark.count <= u.count, Array(u[k..<k + mark.count]) == mark { out.append([]); k += mark.count; continue }
+            out[out.count - 1].append(u[k]); k += 1
+        }
+        return out
     }
 
     static func parseLine(_ raw: String) -> Para {

@@ -29,6 +29,14 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   `menuBarShown` in MyNotesApp.swift): `MenuBarExtra(isInserted:)` writes its value straight back, `@Published` fires
   even for an equal value, and the app then rebuilds its scenes for ever and crashes at launch. After touching the
   App's scenes or menus, run the built app on a scratch home (`MYNOTES_SNAP`) — the tests don't start the App.
+- Tables are AppKit's own text tables (`NSTextTable` / `NSTextTableBlock` on every cell paragraph's style), which is
+  another reason the editor stays on TextKit 1. Core type `NoteTable` (not `Table`: SwiftUI has one). Every change to
+  a table's shape or look goes through the model: `tableInfo(at:)` → change the `NoteTable` → `replaceTable` (one
+  Undo step); never edit blocks in place except while a line is being dragged. `setParagraph` must keep
+  `textBlocks`. A table is always followed by a paragraph (`Doc.tidied`). A line across the page is a paragraph
+  whose marker is the line (`.rule`); list / indent / alignment changes skip it.
+- The menu bar panel has ONE fixed size (`MenuBarPanel.height`): a panel that resizes with its content drifts away
+  from the menu bar.
 - SwiftUI can rebuild the editor's view: the new text view takes over through `EditorController.adopt` (never assign
   `textView` directly). Plain view and Page view are ONE layout with different numbers, so switching keeps the editor.
 - Never call `close()` on the `QLPreviewView` in the preview window: Quick Look closes it with its window, and a

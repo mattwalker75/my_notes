@@ -54,6 +54,26 @@ Copy a file in Finder and paste it into the note, drop it on the note, or use th
 into the note's own `attachments` folder (the original stays where it was) and a link appears where the cursor is.
 A copied picture or screenshot can be pasted the same way.
 
+## Lines and tables
+
+The **+** at the right end of the formatting bar adds other things to a note:
+
+- **Line Across the Page**: a separator line after the paragraph you are in, to split a note into sections. Click on
+  the line and press Backspace to remove it.
+- **Table…**: asks for the number of rows and columns and puts the table after the paragraph you are in.
+
+Working with a table:
+
+- **Type in a cell** like anywhere else; text wraps inside the cell and the row grows to fit. Everything in the
+  formatting bar works in a cell: typeface, size, bold, lists, checkboxes, alignment, links.
+- **Tab** goes to the next cell (and adds a row after the last one); **Shift-Tab** goes back.
+- **Right-click in a cell** for: Add Row Above / Below, Add Column to the Left / Right, Delete This Row / Column,
+  **Cell Colour**, **Table Size…** (set the number of rows and columns directly) and Delete Table.
+- **Drag a line of the table** to resize: a line between columns changes the column's width, a line between rows
+  sets the row's height. The pointer changes when it is over a line that can be dragged.
+- A column has one width for the whole table. For rows with different column widths, use two tables, one right
+  under the other.
+
 **Changing a link**: right-click a link or picture › **Edit Link…** to change its friendly name and, for a web
 link, the address it goes to. An attached file or picture always goes to its own file, so there you change only its
 name (**Edit Name…**). The same menu has Open, Remove Link (the words stay) and Copy Address.

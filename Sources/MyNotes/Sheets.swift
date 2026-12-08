@@ -21,6 +21,8 @@ struct SheetView: View {
         case .link: LinkSheet()
         case .editLink(let index): LinkSheet(editing: index)
         case .versions: VersionsSheet()
+        case .newTable: TableSheet(editing: nil)
+        case .tableSize(let index): TableSheet(editing: index)
         case .restore(let url, let info): RestoreSheet(zip: url, info: info)
         }
     }
@@ -160,6 +162,56 @@ private struct LinkSheet: View {
         model.editor.focus()
         if let editing { model.editor.changeLink(at: editing, name: name, target: target) }
         else if let target { model.editor.insertLink(name: name.trimmingCharacters(in: .whitespacesAndNewlines), target: target) }
+    }
+}
+
+/// A new table's size, or (with `editing`) the size of the table at that place in the note: rows and columns are
+/// added or taken away at the end. Single rows and columns are added and removed from the table's right-click menu.
+private struct TableSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    var editing: Int?
+    @State private var rows = 3
+    @State private var columns = 3
+    @State private var had: (rows: Int, columns: Int)?
+
+    var body: some View {
+        SheetFrame(title: editing == nil ? "Add a Table" : "Table Size", width: 360) {
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                GridRow {
+                    Text("Rows")
+                    TextField("", value: $rows, format: .number).textFieldStyle(.roundedBorder).frame(width: 60).multilineTextAlignment(.trailing)
+                    Stepper("", value: $rows, in: 1...NoteTable.maxRows).labelsHidden()
+                }
+                GridRow {
+                    Text("Columns")
+                    TextField("", value: $columns, format: .number).textFieldStyle(.roundedBorder).frame(width: 60).multilineTextAlignment(.trailing)
+                    Stepper("", value: $columns, in: 1...NoteTable.maxColumns).labelsHidden()
+                }
+            }
+            if let had, rows < had.rows || columns < had.columns {
+                Label("Rows and columns are taken away from the end, with what is in them.", systemImage: "exclamationmark.triangle.fill")
+                    .font(DS.small).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(editing == nil ? "You can add or remove rows and columns later: right-click in the table. Drag its lines to make a column wider or a row taller."
+                     : "Rows and columns are added at the end. To add or remove one in the middle, right-click in the table.")
+                    .font(DS.small).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(editing == nil ? "Add" : "Save") {
+                    let r = min(max(rows, 1), NoteTable.maxRows), c = min(max(columns, 1), NoteTable.maxColumns)
+                    dismiss()
+                    model.editor.focus()
+                    if let editing { model.editor.resizeTable(at: editing, rows: r, columns: c) } else { model.editor.insertTable(rows: r, columns: c) }
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .onAppear {
+            if let editing, let size = model.editor.tableSize(at: editing) { rows = size.rows; columns = size.columns; had = size }
+        }
     }
 }
 

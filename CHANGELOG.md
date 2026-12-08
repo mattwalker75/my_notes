@@ -65,5 +65,12 @@ Added the same day, after Matt's first try:
 - **Checkboxes tick in a note's own reading window.** The rest of that window stays read-only.
 - **Bullets and checklist are one menu in the formatting bar** (No List / Bulleted List / Checklist), like alignment.
 - **Plain view / Page view is chosen in Settings › Appearance only**; its switch was taken out of the formatting bar.
+- **A + menu at the right end of the formatting bar**, with:
+  - **Line Across the Page**: a separator to split a note into sections.
+  - **Table…**: a table of the rows and columns you ask for. Text wraps in its cells; Tab moves between them;
+    right-click for adding and deleting rows and columns, a cell's colour, the table's size and deleting it; drag
+    the table's lines to resize a column or a row. In the note file a table is plain rows of `| cell | cell |`.
+- **Fixed: the menu bar panel came loose from the menu bar** and drifted down the screen while searching. It now
+  keeps one size.
 - **An optional item by the clock in the menu bar** (Settings › General; off to begin with), like Data Syncer's: a
   search box, the six most recently changed notes, New Note, Open My Notes and Quit.

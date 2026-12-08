@@ -15,6 +15,10 @@ enum Sheet: Identifiable {
     /// Change the link (or picture) at this place in the open note: its name and, for a web link, where it goes.
     case editLink(Int)
     case versions
+    /// A new table: how many rows and columns.
+    case newTable
+    /// The rows and columns of the table at this place in the open note.
+    case tableSize(Int)
     case restore(URL, BackupInfo)
 
     var id: String {
@@ -27,6 +31,8 @@ enum Sheet: Identifiable {
         case .link: return "link"
         case .editLink(let i): return "editLink-\(i)"
         case .versions: return "versions"
+        case .newTable: return "newTable"
+        case .tableSize(let i): return "tableSize-\(i)"
         case .restore(let u, _): return "restore-\(u.path)"
         }
     }
@@ -108,6 +114,7 @@ final class AppModel: ObservableObject {
         editor.onAttachPicture = { [weak self] data, ext in self?.attachPicture(data, ext: ext) }
         editor.pictureProvider = { [weak self] name in self?.picture(name) }
         editor.onEditLink = { [weak self] index in self?.sheet = .editLink(index) }
+        editor.onTableSize = { [weak self] index in self?.sheet = .tableSize(index) }
         editor.noteFolder = { [weak self] in self?.openNoteNode?.url.standardizedFileURL.path }
         editor.onPasteFromNote = { [weak self] doc, source in self?.bringAlong(doc, from: source) ?? doc }
     }
@@ -521,8 +528,7 @@ final class AppModel: ObservableObject {
         do {
             let file = try store.readNote(node.url)
             var doc = file.doc
-            guard number < doc.paras.count, case .check = doc.paras[number].kind, doc.paras[number].text == words else { return false }
-            doc.paras[number].kind = .check(done)
+            guard doc.setCheck(textParagraph: number, done: done, words: words) else { return false }
             try store.saveNote(node.url, body: doc.markup, showPictures: file.showPictures, pictureWidth: file.pictureWidth, keepVersions: settings.versionsToKeep)
             let saved = try store.readNote(node.url)
             updateNode(id) { $0.text = doc.plainText; $0.modified = saved.modified }

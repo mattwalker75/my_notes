@@ -92,7 +92,13 @@ final class NoteTextView: NSTextView {
     func setParagraph(_ para: NSRange, kind: ParaKind, indent rawIndent: Int, align: ParaAlign? = nil) {
         guard let ts = textStorage else { return }
         let indent = max(0, min(Doc.maxIndent, rawIndent))
-        let style = RichText.paragraphStyle(kind: kind, indent: indent, align: align ?? self.align(of: para), scale: standard.scale)
+        var style = RichText.paragraphStyle(kind: kind, indent: indent, align: align ?? self.align(of: para), scale: standard.scale)
+        if let cell = block(at: para.location) {
+            // a paragraph in a table cell stays in its cell
+            let m = style.mutableCopy() as! NSMutableParagraphStyle
+            m.textBlocks = [cell]
+            style = m
+        }
         let oldLength = marker(in: para)?.length ?? 0
         let new = RichText.marker(kind: kind, indent: indent, standard: standard)
         let sel = selectedRange()
@@ -127,7 +133,7 @@ final class NoteTextView: NSTextView {
         let paras = selectedParagraphs()
         let first = paras.last?.location ?? sel.location
         undoManager?.beginUndoGrouping()
-        for p in paras { change(p) }
+        for p in paras where kind(of: p) != .rule { change(p) }
         undoManager?.endUndoGrouping()
         if sel.length > 0 {
             // from the start of the first line's text to the end of the last line's
@@ -175,6 +181,17 @@ final class NoteTextView: NSTextView {
         let sel = selectedRange()
         let para = paragraph(at: sel.location)
         guard let m = marker(in: para) else { super.insertNewline(sender); return }
+        if m.name == "rule" {
+            // Return on a line across the page: a new, ordinary paragraph after it
+            undoManager?.beginUndoGrouping()
+            let hasBreak = para.length > 0 && ns.character(at: NSMaxRange(para) - 1) == 10
+            setSelectedRange(NSRange(location: NSMaxRange(para) - (hasBreak ? 1 : 0), length: 0))
+            super.insertNewline(sender)
+            let newPara = paragraph(at: selectedRange().location)
+            setParagraph(newPara, kind: .plain, indent: 0, align: .left)
+            undoManager?.endUndoGrouping()
+            return
+        }
         let contentsLength = para.length - m.length - (ns.substring(with: para).hasSuffix("\n") ? 1 : 0)
         if contentsLength <= 0 && sel.length == 0 {
             // Return on an empty item ends the list (or steps out one level)
@@ -195,16 +212,44 @@ final class NoteTextView: NSTextView {
 
     override func insertTab(_ sender: Any?) {
         let sel = selectedRange()
+        // in a table Tab goes to the next cell, whether or not something is selected
+        if block(at: sel.location) != nil { moveToCell(1); return }
         let para = paragraph(at: sel.location)
         let contentStart = para.location + (marker(in: para)?.length ?? 0)
         // in a list, with several lines selected, or at the start of a line: Tab moves the line in
         if marker(in: para) != nil || sel.length > 0 || sel.location == contentStart { shiftIndent(1) } else { super.insertTab(sender) }
     }
 
-    override func insertBacktab(_ sender: Any?) { shiftIndent(-1) }
+    override func insertBacktab(_ sender: Any?) {
+        if block(at: selectedRange().location) != nil { moveToCell(-1); return }
+        shiftIndent(-1)
+    }
+
+    /// What is typed on a line across the page goes into a new paragraph after it.
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        let sel = selectedRange()
+        if replacementRange.location == NSNotFound, sel.length == 0, isEditable, kind(of: paragraph(at: sel.location)) == .rule { insertNewline(nil) }
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
+    override func deleteForward(_ sender: Any?) {
+        let sel = selectedRange()
+        // at the end of a table cell, or just before a table: nothing to pull in (it would break the table)
+        if sel.length == 0, let ts = textStorage, sel.location < ts.length, ns.character(at: sel.location) == 10 {
+            let here = block(at: sel.location), next = sel.location + 1 < ts.length ? block(at: sel.location + 1) : nil
+            if here !== next, here != nil || next != nil { return }
+        }
+        super.deleteForward(sender)
+    }
 
     override func deleteBackward(_ sender: Any?) {
         let sel = selectedRange()
+        if sel.length == 0, sel.location > 0, marker(in: paragraph(at: sel.location)) == nil || sel.location == paragraph(at: sel.location).location {
+            // at the start of a table cell, or of the paragraph just after a table: nothing to join with (joining
+            // would merge two cells, or leave nowhere to click after the table)
+            let here = block(at: sel.location), before = block(at: sel.location - 1)
+            if here !== before, here != nil || before != nil, sel.location == paragraph(at: sel.location).location { return }
+        }
         if sel.length == 0 {
             let para = paragraph(at: sel.location)
             if let m = marker(in: para), sel.location <= para.location + m.length {
@@ -230,16 +275,17 @@ final class NoteTextView: NSTextView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 1, dragTableEdge(from: event) { return }
         if let i = characterIndex(at: event), let ts = textStorage {
             // a click on a checkbox ticks or unticks it
-            if let name = ts.attribute(.noteMarker, at: i, effectiveRange: nil) as? String, name != "bullet", ts.attribute(.attachment, at: i, effectiveRange: nil) != nil {
+            if let name = ts.attribute(.noteMarker, at: i, effectiveRange: nil) as? String, name == "check" || name == "checked", ts.attribute(.attachment, at: i, effectiveRange: nil) != nil {
                 let para = paragraph(at: i)
                 if isEditable { setParagraph(para, kind: .check(name == "check"), indent: indent(of: para)) }
                 else if let tick = controller?.onTick {
                     // a note open for reading: its checkboxes still tick. Shown at once here; the note itself is
                     // changed by whoever listens (the paragraph's number and words say which box)
                     let done = name == "check"
-                    let words = RichText.doc(from: textStorage!.attributedSubstring(from: para), standard: standard).paras.first?.text ?? ""
+                    let words = self.words(of: para)
                     let number = paragraphNumber(of: para)
                     showCheck(para, done: done)
                     tick(number, done, words)
@@ -259,6 +305,19 @@ final class NoteTextView: NSTextView {
 
     // MARK: ticking a checkbox by its paragraph's number
 
+    /// A paragraph's own words (also when it is in a table cell, where reading it alone gives a one-cell table).
+    func words(of para: NSRange) -> String {
+        guard let ts = textStorage else { return "" }
+        // read as an ordinary paragraph: its cell is taken off the copy first
+        let copy = NSMutableAttributedString(attributedString: ts.attributedSubstring(from: para))
+        copy.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: copy.length)) { style, range, _ in
+            guard let m = (style as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle, !m.textBlocks.isEmpty else { return }
+            m.textBlocks = []
+            copy.addAttribute(.paragraphStyle, value: m, range: range)
+        }
+        return RichText.doc(from: copy, standard: standard).paras.first?.text ?? ""
+    }
+
     /// Which paragraph of the note this is (0 = the first).
     func paragraphNumber(of para: NSRange) -> Int {
         var n = 0, loc = 0
@@ -273,21 +332,363 @@ final class NoteTextView: NSTextView {
     /// The paragraph with that number, nil when the note has fewer.
     func paragraph(number: Int) -> NSRange? {
         var n = 0, loc = 0
-        while true {
+        while loc <= ns.length {
+            // past the last character there is one more (empty) paragraph only when the text ends with a line break
+            if loc == ns.length, ns.length > 0, ns.character(at: ns.length - 1) != 10 { return nil }
             let p = paragraph(at: loc)
             if n == number { return p }
-            if NSMaxRange(p) <= loc || NSMaxRange(p) >= ns.length && !(ns.length > 0 && ns.character(at: ns.length - 1) == 10 && NSMaxRange(p) == ns.length) { return nil }
+            if NSMaxRange(p) <= loc { return nil }
             loc = NSMaxRange(p); n += 1
-            if loc > ns.length { return nil }
         }
+        return nil
     }
 
     /// Draws a checkbox ticked or not without going through editing (the text view may be read-only).
     func showCheck(_ para: NSRange, done: Bool) {
-        guard let ts = textStorage, let m = marker(in: para), m.name != "bullet" else { return }
+        guard let ts = textStorage, let m = marker(in: para), m.name == "check" || m.name == "checked" else { return }
         let new = NSMutableAttributedString(attributedString: RichText.marker(kind: .check(done), indent: indent(of: para), standard: standard))
         if let style = ts.attribute(.paragraphStyle, at: para.location, effectiveRange: nil) { new.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: new.length)) }
         ts.replaceCharacters(in: NSRange(location: para.location, length: m.length), with: new)
+    }
+
+    // MARK: a line across the page, and tables
+
+    /// The table cell the character at `index` is in.
+    func block(at index: Int) -> NSTextTableBlock? {
+        guard let ts = textStorage, index >= 0, index < ts.length else { return nil }
+        return RichText.block(of: ts.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle)
+    }
+
+    /// The character nearest a click (also in the empty part of a table cell, where there is no character under it).
+    private func nearestCharacter(to event: NSEvent) -> Int? { nearestCharacter(toPoint: convert(event.locationInWindow, from: nil)) }
+
+    private func nearestCharacter(toPoint point: NSPoint) -> Int? {
+        guard let lm = layoutManager, let tc = textContainer, let ts = textStorage, ts.length > 0 else { return nil }
+        let p = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+        return min(lm.characterIndex(for: p, in: tc, fractionOfDistanceBetweenInsertionPoints: nil), ts.length - 1)
+    }
+
+    /// A table in the text: all its characters, the table itself, and the cell `index` is in.
+    struct TableInfo {
+        var range: NSRange
+        var table: NoteTable
+        var row: Int
+        var column: Int
+    }
+
+    func tableInfo(at index: Int) -> TableInfo? {
+        guard let ts = textStorage, let cell = block(at: index) else { return nil }
+        var start = paragraph(at: index).location, end = NSMaxRange(paragraph(at: index))
+        while start > 0, block(at: start - 1)?.table === cell.table { start = paragraph(at: start - 1).location }
+        while end < ts.length, block(at: end)?.table === cell.table { end = NSMaxRange(paragraph(at: end)) }
+        let range = NSRange(location: start, length: end - start)
+        guard case .table(let table)? = RichText.doc(from: ts.attributedSubstring(from: range), standard: standard).paras.first?.kind else { return nil }
+        return TableInfo(range: range, table: table, row: min(cell.startingRow, table.rows.count - 1), column: min(cell.startingColumn, table.columns - 1))
+    }
+
+    /// Where a cell's text starts inside a table's own characters.
+    private func offset(ofRow row: Int, column: Int, in piece: NSAttributedString) -> Int {
+        var found = 0
+        piece.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: piece.length)) { style, range, stop in
+            if let b = RichText.block(of: style as? NSParagraphStyle), b.startingRow == row, b.startingColumn == column { found = range.location; stop.pointee = true }
+        }
+        return found
+    }
+
+    /// Puts a changed table in place of the one in the text, as one step for Undo; the insertion point goes to `cell`.
+    func replaceTable(_ info: TableInfo, with table: NoteTable, cell: (row: Int, column: Int)? = nil) {
+        guard let ts = textStorage, let c = controller else { return }
+        let t = table.tidied
+        let piece = c.render(Doc(paras: [Para(kind: .table(t))]))
+        undoManager?.beginUndoGrouping()
+        defer { undoManager?.endUndoGrouping() }
+        guard shouldChangeText(in: info.range, replacementString: piece.string) else { return }
+        ts.replaceCharacters(in: info.range, with: piece)
+        didChangeText()
+        let to = cell ?? (info.row, info.column)
+        let at = offset(ofRow: min(to.row, t.rows.count - 1), column: min(to.column, t.columns - 1), in: piece)
+        let m = marker(in: paragraph(at: info.range.location + at))?.length ?? 0
+        setSelectedRange(NSRange(location: info.range.location + at + m, length: 0))
+    }
+
+    /// Changes the table the character at `index` is in.
+    func changeTable(at index: Int, cell: (row: Int, column: Int)? = nil, _ change: (inout NoteTable, TableInfo) -> Void) {
+        guard let info = tableInfo(at: index) else { return }
+        var t = info.table
+        change(&t, info)
+        replaceTable(info, with: t, cell: cell)
+    }
+
+    /// Takes a table out of the note.
+    func deleteTable(at index: Int) {
+        guard let ts = textStorage, let info = tableInfo(at: index), shouldChangeText(in: info.range, replacementString: "") else { return }
+        ts.replaceCharacters(in: info.range, with: "")
+        didChangeText()
+        setSelectedRange(NSRange(location: min(info.range.location, ts.length), length: 0))
+    }
+
+    /// Tab in a table: the next cell (after the last one, a new row); Shift-Tab: the cell before.
+    private func moveToCell(_ by: Int) {
+        guard let info = tableInfo(at: selectedRange().location), let ts = textStorage else { return }
+        var n = info.row * info.table.columns + info.column + by
+        if n < 0 { return }
+        if n >= info.table.rows.count * info.table.columns {
+            changeTable(at: selectedRange().location, cell: (info.table.rows.count, 0)) { t, _ in t.insertRow(at: t.rows.count) }
+            return
+        }
+        n = max(0, n)
+        let piece = ts.attributedSubstring(from: info.range)
+        let at = info.range.location + offset(ofRow: n / info.table.columns, column: n % info.table.columns, in: piece)
+        // the whole of the cell's text is selected, ready to be typed over
+        var end = at
+        while end < NSMaxRange(info.range), block(at: end) === block(at: at) { end = NSMaxRange(paragraph(at: end)) }
+        let m = marker(in: paragraph(at: at))?.length ?? 0
+        setSelectedRange(NSRange(location: at + m, length: max(0, end - 1 - at - m)))
+        scrollRangeToVisible(selectedRange())
+    }
+
+    /// Puts a line across the page after the paragraph the insertion point is in, and a new paragraph after the line.
+    func insertRule() {
+        guard isEditable, let ts = textStorage else { return }
+        undoManager?.beginUndoGrouping()
+        defer { undoManager?.endUndoGrouping() }
+        var para = paragraph(at: selectedRange().location)
+        let hasBreak = para.length > 0 && ns.character(at: NSMaxRange(para) - 1) == 10
+        let empty = para.length - (hasBreak ? 1 : 0) == 0
+        if !empty {
+            // a paragraph with words in it keeps them: the line goes on a paragraph of its own after it
+            setSelectedRange(NSRange(location: NSMaxRange(para) - (hasBreak ? 1 : 0), length: 0))
+            super.insertNewline(nil)
+            para = paragraph(at: selectedRange().location)
+            if marker(in: para) != nil { setParagraph(para, kind: .plain, indent: 0, align: .left); para = paragraph(at: selectedRange().location) }
+        }
+        setParagraph(para, kind: .rule, indent: 0, align: .left)
+        para = paragraph(at: min(para.location, ts.length))
+        setSelectedRange(NSRange(location: para.location, length: 0))
+        insertNewline(nil)   // the rule's own Return: an ordinary paragraph after it
+    }
+
+    /// Puts a new, empty table after the paragraph the insertion point is in (after the whole table, when it is in one).
+    func insertTable(rows: Int, columns: Int) {
+        guard isEditable, let ts = textStorage, let c = controller else { return }
+        undoManager?.beginUndoGrouping()
+        defer { undoManager?.endUndoGrouping() }
+        var at = selectedRange().location
+        if let info = tableInfo(at: min(at, max(0, ts.length - 1))), block(at: at) != nil { at = NSMaxRange(info.range) }
+        else {
+            let para = paragraph(at: at)
+            let hasBreak = para.length > 0 && ns.character(at: NSMaxRange(para) - 1) == 10
+            if para.length - (hasBreak ? 1 : 0) > 0 || marker(in: para) != nil {
+                // after a paragraph with words in it: on a new paragraph of its own
+                setSelectedRange(NSRange(location: NSMaxRange(para) - (hasBreak ? 1 : 0), length: 0))
+                super.insertNewline(nil)
+                let fresh = paragraph(at: selectedRange().location)
+                if marker(in: fresh) != nil || indent(of: fresh) > 0 { setParagraph(fresh, kind: .plain, indent: 0, align: .left) }
+                at = paragraph(at: selectedRange().location).location
+            } else { at = para.location }
+        }
+        let piece = c.render(Doc(paras: [Para(kind: .table(NoteTable(rows: rows, columns: columns)))]))
+        guard shouldChangeText(in: NSRange(location: at, length: 0), replacementString: piece.string) else { return }
+        ts.replaceCharacters(in: NSRange(location: at, length: 0), with: piece)
+        didChangeText()
+        // always a paragraph after a table to click into
+        let after = at + piece.length
+        if after >= ts.length || block(at: after) != nil {
+            let plain = NSAttributedString(string: "\n", attributes: c.plainAttributes())
+            if after >= ts.length, shouldChangeText(in: NSRange(location: ts.length, length: 0), replacementString: "") {
+                // the text now ends with the table's last line break: that already is an empty paragraph after it
+                didChangeText()
+            } else if shouldChangeText(in: NSRange(location: after, length: 0), replacementString: "\n") {
+                ts.replaceCharacters(in: NSRange(location: after, length: 0), with: plain); didChangeText()
+            }
+        }
+        setSelectedRange(NSRange(location: at, length: 0))
+        scrollRangeToVisible(NSRange(location: at, length: piece.length))
+    }
+
+    /// Pasted text: inside a table cell, tables and lines across the page become ordinary paragraphs (no table in a table).
+    func pasteDoc(_ doc: Doc) {
+        guard let c = controller else { return }
+        let inCell = block(at: min(selectedRange().location, max(0, (textStorage?.length ?? 1) - 1))) != nil && (textStorage?.length ?? 0) > 0
+        guard inCell else { insertStyled(c.render(doc)); return }
+        let cell = block(at: min(selectedRange().location, (textStorage?.length ?? 1) - 1))
+        let piece = NSMutableAttributedString(attributedString: c.render(doc.flattened))
+        // what is pasted takes on the cell
+        piece.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: piece.length)) { style, range, _ in
+            let m = ((style as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+            m.textBlocks = cell.map { [$0] } ?? []
+            piece.addAttribute(.paragraphStyle, value: m, range: range)
+        }
+        insertStyled(piece)
+    }
+
+    private func tableMenu(at index: Int) -> NSMenu {
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector, to m: NSMenu? = nil, object: Any? = nil) {
+            let item = (m ?? menu).addItem(withTitle: title, action: action, keyEquivalent: ""); item.target = self; item.tag = index; item.representedObject = object
+        }
+        add("Add Row Above", #selector(tableRowAbove(_:))); add("Add Row Below", #selector(tableRowBelow(_:)))
+        add("Add Column to the Left", #selector(tableColumnLeft(_:))); add("Add Column to the Right", #selector(tableColumnRight(_:)))
+        menu.addItem(.separator())
+        add("Delete This Row", #selector(tableDeleteRow(_:))); add("Delete This Column", #selector(tableDeleteColumn(_:)))
+        menu.addItem(.separator())
+        let colors = NSMenu()
+        add("No Colour", #selector(tableCellColor(_:)), to: colors, object: "")
+        colors.addItem(.separator())
+        for c in RichText.cellColors { add(c.name, #selector(tableCellColor(_:)), to: colors, object: c.hex) }
+        for item in colors.items where item.representedObject as? String != "" {
+            if let hex = item.representedObject as? String, let color = RichText.color(hex: hex) {
+                let swatch = NSImage(size: NSSize(width: 14, height: 14), flipped: false) { r in
+                    color.setFill(); NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3).fill()
+                    NSColor.tertiaryLabelColor.setStroke(); NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3).stroke(); return true
+                }
+                item.image = swatch
+            }
+        }
+        let colorItem = menu.addItem(withTitle: "Cell Colour", action: nil, keyEquivalent: ""); colorItem.submenu = colors
+        add("Table Size…", #selector(tableSize(_:)))
+        menu.addItem(.separator())
+        add("Delete Table", #selector(tableDelete(_:)))
+        if let extra = super.menu(for: NSApp.currentEvent ?? NSEvent()) {
+            // the usual Cut / Copy / Paste stay within reach
+            let wanted: Set<Selector> = [#selector(cut(_:)), #selector(copy(_:)), #selector(paste(_:))]
+            let keep = extra.items.filter { $0.action.map(wanted.contains) ?? false }
+            if !keep.isEmpty { menu.addItem(.separator()); for item in keep { extra.removeItem(item); menu.addItem(item) } }
+        }
+        return menu
+    }
+
+    @objc private func tableRowAbove(_ s: NSMenuItem) { changeTable(at: s.tag, cell: tableInfo(at: s.tag).map { ($0.row, $0.column) }) { t, i in t.insertRow(at: i.row) } }
+    @objc private func tableRowBelow(_ s: NSMenuItem) { changeTable(at: s.tag, cell: tableInfo(at: s.tag).map { ($0.row + 1, $0.column) }) { t, i in t.insertRow(at: i.row + 1) } }
+    @objc private func tableColumnLeft(_ s: NSMenuItem) { changeTable(at: s.tag, cell: tableInfo(at: s.tag).map { ($0.row, $0.column) }) { t, i in t.insertColumn(at: i.column) } }
+    @objc private func tableColumnRight(_ s: NSMenuItem) { changeTable(at: s.tag, cell: tableInfo(at: s.tag).map { ($0.row, $0.column + 1) }) { t, i in t.insertColumn(at: i.column + 1) } }
+    @objc private func tableDeleteRow(_ s: NSMenuItem) {
+        guard let info = tableInfo(at: s.tag) else { return }
+        if info.table.rows.count <= 1 { deleteTable(at: s.tag) } else { changeTable(at: s.tag, cell: (max(0, info.row - 1), info.column)) { t, i in t.removeRow(at: i.row) } }
+    }
+    @objc private func tableDeleteColumn(_ s: NSMenuItem) {
+        guard let info = tableInfo(at: s.tag) else { return }
+        if info.table.columns <= 1 { deleteTable(at: s.tag) } else { changeTable(at: s.tag, cell: (info.row, max(0, info.column - 1))) { t, i in t.removeColumn(at: i.column) } }
+    }
+    @objc private func tableCellColor(_ s: NSMenuItem) {
+        let hex = s.representedObject as? String
+        changeTable(at: s.tag) { t, i in t.rows[i.row][i.column].background = (hex ?? "").isEmpty ? nil : hex }
+    }
+    @objc private func tableSize(_ s: NSMenuItem) { controller?.onTableSize?(s.tag) }
+    @objc private func tableDelete(_ s: NSMenuItem) { deleteTable(at: s.tag) }
+
+    // MARK: dragging a table's lines to resize a column or a row
+
+    private enum TableEdge { case column(Int), row(Int) }
+
+    /// The column or row line of a table that is under `point` (within a few points), with the table it belongs to.
+    private func tableEdge(at point: NSPoint) -> (edge: TableEdge, index: Int)? {
+        guard let lm = layoutManager, let at = nearestCharacter(toPoint: point), let cell = block(at: at) else { return nil }
+        // the cell's own rectangle
+        var end = at
+        while let ts = textStorage, end < ts.length, block(at: end) === cell { end = NSMaxRange(paragraph(at: end)) }
+        var start = paragraph(at: at).location
+        while start > 0, block(at: start - 1) === cell { start = paragraph(at: start - 1).location }
+        let glyphs = lm.glyphRange(forCharacterRange: NSRange(location: start, length: max(1, end - start)), actualCharacterRange: nil)
+        var rect = lm.boundsRect(for: cell, glyphRange: glyphs)
+        rect.origin.x += textContainerOrigin.x; rect.origin.y += textContainerOrigin.y
+        guard rect.insetBy(dx: -5, dy: -5).contains(point) else { return nil }
+        let reach: CGFloat = 4
+        if abs(point.x - rect.maxX) <= reach { return (.column(cell.startingColumn), at) }
+        if abs(point.x - rect.minX) <= reach, cell.startingColumn > 0 { return (.column(cell.startingColumn - 1), at) }
+        if abs(point.y - rect.maxY) <= reach { return (.row(cell.startingRow), at) }
+        if abs(point.y - rect.minY) <= reach, cell.startingRow > 0 { return (.row(cell.startingRow - 1), at) }
+        return nil
+    }
+
+    /// Follows a drag on a column or row line, showing the new size as it goes; on letting go the table is changed
+    /// (as one step for Undo). True when the press was on such a line.
+    private func dragTableEdge(from down: NSEvent) -> Bool {
+        let startPoint = convert(down.locationInWindow, from: nil)
+        guard isEditable, let window, let lm = layoutManager, let ts = textStorage,
+              let hit = tableEdge(at: startPoint), let info = tableInfo(at: hit.index) else { return false }
+        // every cell's block of the table, to show the size while dragging
+        var blocks: [NSTextTableBlock] = []
+        ts.enumerateAttribute(.paragraphStyle, in: info.range) { style, _, _ in
+            if let b = RichText.block(of: style as? NSParagraphStyle), !blocks.contains(where: { $0 === b }) { blocks.append(b) }
+        }
+        let scale = CGFloat(standard.scale)
+        var newSize: Double?
+        func show(_ points: Double) {
+            for b in blocks {
+                switch hit.edge {
+                case .column(let c) where b.startingColumn == c: b.setContentWidth(CGFloat(points) * scale, type: .absoluteValueType)
+                case .row(let r) where b.startingRow == r: b.setValue(CGFloat(points) * scale, type: .absoluteValueType, for: .minimumHeight)
+                default: break
+                }
+            }
+            lm.invalidateLayout(forCharacterRange: info.range, actualCharacterRange: nil)
+            needsDisplay = true
+        }
+        let original: Double
+        switch hit.edge {
+        case .column(let c): original = info.table.widths[c]; NSCursor.resizeLeftRight.set()
+        case .row(let r):
+            // a row with no set height starts from the height it has now
+            var h = info.table.heights[r]
+            if h <= 0, let b = blocks.first(where: { $0.startingRow == r }) {
+                var first = info.range.location
+                ts.enumerateAttribute(.paragraphStyle, in: info.range) { style, range, stop in
+                    if RichText.block(of: style as? NSParagraphStyle) === b { first = range.location; stop.pointee = true }
+                }
+                let g = lm.glyphRange(forCharacterRange: NSRange(location: first, length: 1), actualCharacterRange: nil)
+                h = Double((lm.boundsRect(for: b, glyphRange: g).height - 2 * RichText.cellPadding * scale) / scale)
+            }
+            original = max(0, h); NSCursor.resizeUpDown.set()
+        }
+        while let e = window.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            let p = convert(e.locationInWindow, from: nil)
+            let moved: Double
+            switch hit.edge {
+            case .column: moved = Double((p.x - startPoint.x) / scale)
+            case .row: moved = Double((p.y - startPoint.y) / scale)
+            }
+            if e.type == .leftMouseUp { break }
+            let lower = { if case .column = hit.edge { return NoteTable.widthRange.lowerBound }; return 12.0 }()
+            newSize = min(max(((original + moved) * 2).rounded() / 2, lower), NoteTable.widthRange.upperBound)
+            show(newSize!)
+        }
+        NSCursor.arrow.set()
+        guard let size = newSize, abs(size - original) >= 0.5 else { if newSize != nil { showOriginal() }; return true }
+        showOriginal()   // back as it was, so Undo has the true "before"; then the real change
+        var t = info.table
+        switch hit.edge {
+        case .column(let c): t.widths[c] = size
+        case .row(let r): t.heights[r] = size
+        }
+        replaceTable(info, with: t)
+        return true
+
+        func showOriginal() {
+            switch hit.edge {
+            case .column: show(original)
+            case .row(let r):
+                if info.table.heights[r] > 0 { show(info.table.heights[r]) } else {
+                    for b in blocks where b.startingRow == r { b.setValue(0, type: .absoluteValueType, for: .minimumHeight) }
+                    lm.invalidateLayout(forCharacterRange: info.range, actualCharacterRange: nil)
+                }
+            }
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas where area.userInfo?["mynotes"] != nil { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: ["mynotes": true]))
+    }
+
+    /// Over a column or row line of a table the pointer shows that the line can be dragged.
+    override func mouseMoved(with event: NSEvent) {
+        if isEditable, let hit = tableEdge(at: convert(event.locationInWindow, from: nil)) {
+            if case .column = hit.edge { NSCursor.resizeLeftRight.set() } else { NSCursor.resizeUpDown.set() }
+            return
+        }
+        super.mouseMoved(with: event)
     }
 
     // MARK: a link's own menu, and changing it
@@ -344,7 +745,10 @@ final class NoteTextView: NSTextView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard let i = characterIndex(at: event), let info = linkInfo(at: i) else { return super.menu(for: event) }
+        guard let i = characterIndex(at: event), let info = linkInfo(at: i) else {
+            if isEditable, let at = nearestCharacter(to: event), block(at: at) != nil { return tableMenu(at: at) }
+            return super.menu(for: event)
+        }
         // our own menu for a link or picture: the system's "Edit Link…" can only change the address
         let menu = NSMenu()
         func add(_ title: String, _ action: Selector) { let item = menu.addItem(withTitle: title, action: action, keyEquivalent: ""); item.target = self; item.tag = i }
@@ -477,7 +881,7 @@ final class NoteTextView: NSTextView {
             // from another note: its attached files are copied into this one first, and the links follow them
             var doc = Doc.parse(clip.markup)
             if let adopt = c.onPasteFromNote, let source = clip.source, !source.isEmpty { doc = adopt(doc, source) }
-            insertStyled(c.render(doc)); return
+            pasteDoc(doc); return
         }
         if pb.string(forType: .string) != nil { pasteAsPlainText(sender); return }
         for type in [NSPasteboard.PasteboardType.png, .tiff] {
@@ -552,6 +956,8 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     var onOpenLink: ((URL) -> Void)?
     var onAttachFiles: (([URL]) -> Void)?
     var onAttachPicture: ((Data, String) -> Void)?
+    /// "Table Size…" was chosen for the table at this place in the text.
+    var onTableSize: ((Int) -> Void)?
     /// A checkbox was clicked in a note open for reading: the paragraph's number, ticked or not, and its words.
     var onTick: ((Int, Bool, String) -> Void)?
     /// "Edit Link…" was chosen for the link at this place in the text.
@@ -720,6 +1126,14 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         refreshState()
     }
 
+    func insertRule() { textView?.insertRule() }
+    func insertTable(rows: Int, columns: Int) { textView?.insertTable(rows: rows, columns: columns) }
+    /// The size of the table at this place in the text.
+    func tableSize(at index: Int) -> (rows: Int, columns: Int)? { textView?.tableInfo(at: index).map { ($0.table.rows.count, $0.table.columns) } }
+    func resizeTable(at index: Int, rows: Int, columns: Int) { textView?.changeTable(at: index) { t, _ in t.resize(rows: rows, columns: columns) } }
+    /// The attributes of ordinary text in an ordinary paragraph.
+    func plainAttributes() -> [NSAttributedString.Key: Any] { baseTyping() }
+
     /// The list menu: no list, bullets or a checklist.
     func setList(_ kind: ParaKind) { textView?.setList(kind) }
     func toggleBullets() { textView?.toggleList(.bullet) }
@@ -733,7 +1147,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     @discardableResult
     func setCheck(paragraph number: Int, done: Bool, words: String) -> Bool {
         guard let tv = textView, let ts = tv.textStorage, let para = tv.paragraph(number: number), case .check = tv.kind(of: para),
-              RichText.doc(from: ts.attributedSubstring(from: para), standard: standard).paras.first?.text == words else { return false }
+              tv.words(of: para) == words else { return false }
         let sel = tv.selectedRange()
         tv.undoManager?.beginUndoGrouping()
         tv.setParagraph(para, kind: .check(done), indent: tv.indent(of: para))

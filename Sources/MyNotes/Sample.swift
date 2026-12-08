@@ -36,6 +36,15 @@ enum Sample {
                 Para(kind: .bullet, runs: [Run("Restart the service and "), Run("watch the log", underline: true), Run(" for two minutes")]),
                 Para(),
                 Para(indent: 1, runs: [Run("A paragraph that is tabbed over, in Georgia.", face: "Georgia")]),
+                Para(kind: .rule),
+                Para(kind: .table(NoteTable(widths: [170, 110, 220], heights: [], rows: [
+                    [TableCell(paras: [Para(runs: [Run("Server", bold: true)])], background: "#E5E7EB"), TableCell(paras: [Para(runs: [Run("Status", bold: true)])], background: "#E5E7EB"),
+                     TableCell(paras: [Para(runs: [Run("Notes", bold: true)])], background: "#E5E7EB")],
+                    [TableCell(paras: [Para(runs: [Run("mac-mini")])]), TableCell(paras: [Para(runs: [Run("Running")])], background: "#D3F5DC"),
+                     TableCell(paras: [Para(runs: [Run("Text in a cell wraps onto the next line when it is longer than the column is wide.")])])],
+                    [TableCell(paras: [Para(runs: [Run("backup-disk")])]), TableCell(paras: [Para(runs: [Run("Check")])], background: "#FFF3B0"),
+                     TableCell(paras: [Para(kind: .check(true), runs: [Run("Tested")]), Para(kind: .check(false), runs: [Run("Rotated")])])],
+                ]))),
                 Para(align: .center, runs: [Run("A centred line", italic: true)]),
                 Para(align: .right, runs: [Run("and one on the right")]),
             ])

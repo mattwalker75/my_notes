@@ -272,6 +272,109 @@ final class ReviewFixAppTests: XCTestCase {
         _ = heard
     }
 
+    /// A line across the page and tables in the editor (Matt, Dec 7 2026).
+    func testLinesAndTablesInTheEditor() throws {
+        let c = EditorController(); let (tv, window) = windowed(c)
+        defer { window.close() }
+        let undo = try XCTUnwrap(tv.undoManager)
+        var table = NoteTable(widths: [200, 120.5], heights: [0, 40], rows: [
+            [TableCell(paras: [Para(runs: [Run("Server")])]), TableCell(paras: [Para(align: .center, runs: [Run("Status", bold: true)])], background: "#FFF3B0")],
+            [TableCell(paras: [Para(runs: [Run("mac-mini")]), Para(kind: .check(false), runs: [Run("patched")])]), TableCell()],
+        ])
+        let doc = Doc(paras: [Para(runs: [Run("Before")]), Para(kind: .rule), Para(kind: .table(table)), Para(kind: .table(NoteTable(rows: 1, columns: 1))), Para(runs: [Run("After")])])
+        // what is shown reads back as the same note, at any view scale
+        for scale in [1.0, 1.5, 0.6] {
+            let st = TextStandard(face: "", size: 15, scale: scale)
+            XCTAssertEqual(RichText.doc(from: RichText.attributed(doc, standard: st), standard: st), doc.tidied, "scale \(scale)")
+        }
+        c.load(doc)
+        XCTAssertEqual(c.currentDoc(), doc.tidied)
+        func at(_ word: String) -> Int { (tv.string as NSString).range(of: word).location }
+
+        // which cell a place is in
+        let info = try XCTUnwrap(tv.tableInfo(at: at("patched")))
+        XCTAssertEqual(info.row, 1); XCTAssertEqual(info.column, 0); XCTAssertEqual(info.table, table.tidied)
+        XCTAssertNil(tv.tableInfo(at: at("Before"))); XCTAssertNil(tv.tableInfo(at: at("After")))
+        XCTAssertEqual(tv.tableInfo(at: at("After") - 1)?.table.rows.count, 1, "the second table is its own table")
+
+        // rows and columns, a cell's colour, the table's size — each one step for Undo
+        tv.changeTable(at: at("patched")) { t, i in t.insertRow(at: i.row); t.insertColumn(at: i.column + 1) }
+        table.insertRow(at: 1); table.insertColumn(at: 1)
+        XCTAssertEqual(c.currentDoc().paras[2].kind, .table(table.tidied))
+        undo.undo()
+        XCTAssertEqual(c.currentDoc(), doc.tidied)
+        undo.redo()
+        tv.changeTable(at: at("Server")) { t, i in t.rows[i.row][i.column].background = "#CFE8FC" }
+        table.rows[0][0].background = "#CFE8FC"
+        c.resizeTable(at: at("Server"), rows: 4, columns: 3)
+        table.resize(rows: 4, columns: 3)
+        XCTAssertEqual(c.currentDoc().paras[2].kind, .table(table.tidied))
+        XCTAssertEqual(c.tableSize(at: at("Server"))?.rows, 4); XCTAssertEqual(c.tableSize(at: at("Server"))?.columns, 3)
+
+        // typing and styling inside a cell stays in the cell; Tab goes cell to cell, and makes a new row at the end
+        tv.setSelectedRange(NSRange(location: at("Server") + 6, length: 0))
+        tv.insertText(" name", replacementRange: tv.selectedRange())
+        c.toggleBullets(); c.setAlign(.right)
+        XCTAssertEqual(tv.tableInfo(at: at("Server"))?.table.rows[0][0].paras, [Para(kind: .bullet, align: .right, runs: [Run("Server name")])])
+        tv.insertTab(nil)
+        XCTAssertEqual(tv.tableInfo(at: tv.selectedRange().location)?.column, 1, "the new, empty column")
+        tv.insertTab(nil)
+        XCTAssertEqual((tv.string as NSString).substring(with: tv.selectedRange()), "Status", "the next cell's words are selected")
+        tv.insertBacktab(nil); tv.insertBacktab(nil)
+        XCTAssertEqual((tv.string as NSString).substring(with: tv.selectedRange()), "Server name")
+        tv.setSelectedRange(NSRange(location: at("After") - 1, length: 0))   // the one cell of the second table
+        tv.insertText("only", replacementRange: tv.selectedRange())
+        tv.insertTab(nil)
+        XCTAssertEqual(tv.tableInfo(at: at("only"))?.table.rows.count, 2, "Tab in the last cell adds a row")
+        XCTAssertEqual(tv.tableInfo(at: tv.selectedRange().location)?.row, 1)
+        // Backspace at the start of a cell, and at the start of the paragraph after a table, joins nothing
+        let before = c.currentDoc()
+        tv.setSelectedRange(NSRange(location: at("Status"), length: 0)); tv.deleteBackward(nil)
+        tv.setSelectedRange(NSRange(location: at("After"), length: 0)); tv.deleteBackward(nil)
+        tv.setSelectedRange(NSRange(location: at("patched") + 7, length: 0)); tv.deleteForward(nil)   // the end of its cell
+        XCTAssertEqual(c.currentDoc(), before)
+
+        // a checkbox inside a cell ticks by its paragraph's number (as the reading window does)
+        let box = tv.paragraph(at: at("patched"))
+        var saved = c.currentDoc()
+        XCTAssertTrue(saved.setCheck(textParagraph: tv.paragraphNumber(of: box), done: true, words: "patched"))
+        XCTAssertTrue(c.setCheck(paragraph: tv.paragraphNumber(of: box), done: true, words: "patched"))
+        XCTAssertEqual(c.currentDoc(), saved.tidied)
+        XCTAssertFalse(saved.setCheck(textParagraph: tv.paragraphNumber(of: box), done: true, words: "something else"))
+
+        // Delete Row down to the last one removes the table; Delete Table removes the other
+        tv.deleteTable(at: at("only"))
+        XCTAssertEqual(c.currentDoc().paras.filter { if case .table = $0.kind { return true }; return false }.count, 1)
+        tv.deleteTable(at: at("Server"))
+        XCTAssertEqual(c.currentDoc().paras.map(\.text).filter { !$0.isEmpty }, ["Before", "After"])
+
+        // the + menu: a line across the page after the paragraph with the insertion point, then a table
+        c.load(Doc(paras: [Para(runs: [Run("one")]), Para(kind: .bullet, indent: 1, runs: [Run("two")])]))
+        tv.setSelectedRange(NSRange(location: 1, length: 0))
+        c.insertRule()
+        XCTAssertEqual(c.currentDoc().paras.map(\.kind), [.plain, .rule, .plain, .bullet])
+        tv.insertText("typed after the line", replacementRange: tv.selectedRange())
+        XCTAssertEqual(c.currentDoc().paras[2], Para(runs: [Run("typed after the line")]))
+        tv.setSelectedRange(NSRange(location: 4, length: 0))   // on the line itself: typing goes after it, Return too
+        tv.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))   // as the keyboard sends it
+        XCTAssertEqual(c.currentDoc().paras.map(\.text), ["one", "", "x", "typed after the line", "two"])
+        c.toggleBullets(); c.indent()
+        tv.setSelectedRange(NSRange(location: 4, length: 0)); c.toggleChecklist(); c.setAlign(.center)
+        XCTAssertEqual(c.currentDoc().paras[1], Para(kind: .rule), "a line stays a line")
+        tv.setSelectedRange(NSRange(location: tv.string.count, length: 0))
+        c.insertTable(rows: 2, columns: 3)
+        let after = c.currentDoc()
+        XCTAssertEqual(after.paras.suffix(3).map(\.text), ["two", "\t\t\n\t\t", ""], "on a paragraph of its own, with one after it")
+        guard case .table(let made) = after.paras[after.paras.count - 2].kind else { return XCTFail("no table") }
+        XCTAssertEqual(made, NoteTable(rows: 2, columns: 3))
+        XCTAssertEqual(tv.tableInfo(at: tv.selectedRange().location)?.row, 0, "the insertion point is in the first cell")
+        // a table pasted into a cell becomes ordinary paragraphs
+        tv.pasteDoc(Doc(paras: [Para(kind: .table(NoteTable(widths: [50], rows: [[TableCell(paras: [Para(runs: [Run("pasted")])])]]))), Para(kind: .rule)]))
+        XCTAssertEqual(tv.tableInfo(at: at("pasted"))?.table.rows[0][0].paras.first?.text, "pasted")
+        XCTAssertEqual(c.currentDoc().paras.filter { if case .table = $0.kind { return true }; return false }.count, 1)
+        XCTAssertEqual(Doc.parse(c.currentDoc().markup), c.currentDoc(), "and all of it is written and read back the same")
+    }
+
     /// 6 — starting a search, or the editor's pane going away, never loses what was just typed.
     func testTypingIsKeptWhenASearchStartsOrTheEditorGoesAway() throws {
         let m = try makeModel()

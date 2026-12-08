@@ -40,6 +40,7 @@ struct MenuBarPanel: View {
                     Button("Show all \(hits.count) in My Notes") { model.query = query; show() }.buttonStyle(.link).font(DS.small)
                 }
             }
+            Spacer(minLength: 0)
             Divider()
             HStack {
                 Button { show(); if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) } } label: { Label("New Note…", systemImage: "plus") }
@@ -51,12 +52,15 @@ struct MenuBarPanel: View {
             .controlSize(.small)
         }
         .padding(12)
-        .frame(width: 340)
+        // one fixed size: a panel whose height followed the search results came loose from the menu bar and drifted
+        // down the screen as it shrank and grew (Matt, Dec 7 2026)
+        .frame(width: 340, height: MenuBarPanel.height, alignment: .top)
         .font(DS.body)
         .onAppear { searching = true }
     }
 
     static let shown = 6
+    static let height: CGFloat = 400
     private var hits: [SearchHit] { Search.run(query, in: model.library, limit: 50) }
     private var recent: [Node] { MenuBarPanel.recent(model.library) }
 
