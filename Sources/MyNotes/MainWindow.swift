@@ -415,9 +415,15 @@ struct FormatBar: View {
                 BarButton(symbol: "decrease.indent", help: "Move out (Shift-Tab)") { editor.outdent() }
                 BarButton(symbol: "increase.indent", help: "Move in (Tab)") { editor.indent() }
                 BarDivider()
-                BarButton(symbol: "text.alignleft", on: s.align == .left, help: "Line up on the left") { editor.setAlign(.left) }
-                BarButton(symbol: "text.aligncenter", on: s.align == .center, help: "Centre") { editor.setAlign(.center) }
-                BarButton(symbol: "text.alignright", on: s.align == .right, help: "Line up on the right") { editor.setAlign(.right) }
+                // one menu, like the typeface and size: its label shows how the paragraph is lined up now
+                Menu {
+                    ForEach(ParaAlign.allCases, id: \.self) { a in
+                        Button { editor.setAlign(a) } label: { Label(FormatBar.alignName(a), systemImage: FormatBar.alignSymbol(a)) }
+                    }
+                } label: {
+                    Label(FormatBar.alignName(s.align), systemImage: FormatBar.alignSymbol(s.align)).labelStyle(.titleAndIcon).frame(width: 74, alignment: .leading)
+                }
+                .menuStyle(.borderlessButton).fixedSize().help("Line the paragraph up on the left, in the centre or on the right")
                 BarDivider()
                 BarButton(symbol: "link", help: "Add a link") { model.sheet = .link }
                 BarButton(symbol: "paperclip", help: "Attach files (or paste or drop them into the note)") { model.chooseFilesToAttach() }
@@ -445,6 +451,13 @@ struct FormatBar: View {
     }
 
     private func isCheck(_ k: ParaKind) -> Bool { if case .check = k { return true }; return false }
+
+    static func alignName(_ a: ParaAlign) -> String {
+        switch a { case .left: return "Left"; case .center: return "Centre"; case .right: return "Right" }
+    }
+    static func alignSymbol(_ a: ParaAlign) -> String {
+        switch a { case .left: return "text.alignleft"; case .center: return "text.aligncenter"; case .right: return "text.alignright" }
+    }
 }
 
 extension Doc {
