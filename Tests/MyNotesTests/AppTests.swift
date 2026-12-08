@@ -290,6 +290,34 @@ final class AppModelTests: XCTestCase {
         let second = try XCTUnwrap(m.openNoteID)
         m.drop(second, on: note)
         XCTAssertEqual(m.library.tabs[1].children.map(\.title), ["d", "second", "inside"], "dropped on a note = placed before it")
+        // onto the top edge of the FIRST directory of a tab: the note goes above it, to the very top
+        XCTAssertEqual(m.library.tabs[1].children.map(\.title), ["d", "second", "inside"])
+        m.drop(note, on: d.id, place: .before)
+        XCTAssertEqual(m.library.tabs[1].children.map(\.title), ["inside", "d", "second"])
+        // onto its middle: into it; onto the bottom edge of a closed directory or of a note: just after it
+        m.drop(second, on: d.id, place: .into)
+        XCTAssertEqual(m.library.tabs[1].children.map(\.title), ["inside", "d"])
+        m.expanded.remove(d.id)
+        m.drop(note, on: d.id, place: .after)
+        XCTAssertEqual(m.library.tabs[1].children.map(\.title), ["d", "inside"])
+        m.drop(second, on: note, place: .after)
+        XCTAssertEqual(m.library.tabs[1].children.map(\.title), ["d", "inside", "second"], "after the last one = at the end")
+        m.drop(second, on: d.id, place: .after)
+        XCTAssertEqual(m.library.tabs[1].children.map(\.title), ["d", "second", "inside"])
+        // the bottom edge of an OPEN directory with something in it = the top of what it holds
+        m.drop(note, on: d.id, place: .into); m.expanded.insert(d.id)
+        m.drop(second, on: d.id, place: .after)
+        XCTAssertEqual(m.library.node(d.id)?.children.map(\.title), ["second", "inside"])
+        m.drop(note, on: d.id, place: .before); m.drop(second, on: note, place: .after)
+        XCTAssertEqual(m.library.tabs[1].children.map(\.title), ["inside", "second", "d"])
+        m.drop(d.id, on: note, place: .before); m.drop(note, on: second, place: .after)
+        XCTAssertEqual(m.library.tabs[1].children.map(\.title), ["d", "second", "inside"])
+        // a directory dropped on its own edge or into itself changes nothing
+        m.drop(d.id, on: d.id, place: .before)
+        XCTAssertEqual(m.library.tabs[1].children.map(\.title), ["d", "second", "inside"]); XCTAssertNil(m.problem)
+        // which part of a row means what
+        XCTAssertEqual([2, 14, 26].map { AppModel.dropPlace(y: $0, height: 28, isContainer: true) }, [.before, .into, .after])
+        XCTAssertEqual([2, 13, 15, 26].map { AppModel.dropPlace(y: $0, height: 28, isContainer: false) }, [.before, .before, .after, .after])
         // tabs need names of their own: said before anything is made, and refused if asked anyway
         XCTAssertEqual(m.tabNameProblem(" other "), "There is already a tab called “Other”. Each tab needs a name of its own.")
         XCTAssertNil(m.tabNameProblem("Other", except: other.id), "a tab may keep its own name")

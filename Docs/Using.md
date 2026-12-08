@@ -18,8 +18,10 @@ Sort by Name, Back Up, Show in Finder, Delete.
 
 Drag a note or directory:
 
-- onto a **directory** to put it inside;
-- onto a **note** to place it just before that note (this is how you set your own order);
+- onto the **middle of a directory** to put it inside (a ring shows around the directory);
+- onto the **top or bottom edge of any row** to place it just before or after that row (a line shows where it will
+  land). This is how you set your own order, and how you put something above the first directory of a tab: drop it
+  on that directory's top edge;
 - onto another **tab** to move it to the top level of that tab;
 - onto the empty part of the tree to move it to the top level of this tab.
 

@@ -385,11 +385,33 @@ final class AppModel: ObservableObject {
         } catch { fail(error); reload() }
     }
 
-    /// A drop on a row: onto a directory puts the item in it; onto a note puts it before that note.
-    func drop(_ id: String, on targetID: String) {
+    /// Where on a row something is dropped: on its top edge (goes before it), on its bottom edge (goes after it),
+    /// or on its middle (goes into it — a directory only).
+    enum DropPlace: Equatable { case before, into, after }
+
+    /// Which place a point `y` down a row of `height` means. A directory has edges and a middle; a note has two halves.
+    static func dropPlace(y: CGFloat, height: CGFloat, isContainer: Bool) -> DropPlace {
+        let f = height > 0 ? y / height : 0.5
+        if isContainer { return f < 0.3 ? .before : (f > 0.7 ? .after : .into) }
+        return f < 0.5 ? .before : .after
+    }
+
+    /// A drop on a row. Before or after puts the item beside that row, in the same tab or directory — this is how
+    /// something gets above the first directory of a tab; into puts it inside a directory.
+    func drop(_ id: String, on targetID: String, place: DropPlace = .before) {
         guard id != targetID, let target = library.node(targetID) else { return }
-        if target.isContainer { move(id, into: targetID) }
-        else if let parent = library.parent(of: targetID) { move(id, into: parent.id, before: targetID) }
+        // a tab has nothing beside it to go before or after: whatever is dropped on it goes into it
+        guard let parent = library.parent(of: targetID) else { move(id, into: targetID); return }
+        switch place {
+        case .into where target.isContainer: move(id, into: targetID)
+        case .after:
+            // after a directory that is open and holds things = at the top of what it holds (what the eye sees there)
+            if target.isContainer, expanded.contains(targetID), let first = target.children.first(where: { $0.id != id }) { move(id, into: targetID, before: first.id); return }
+            let siblings = parent.children.filter { $0.id != id }
+            let next = siblings.firstIndex { $0.id == targetID }.flatMap { $0 + 1 < siblings.count ? siblings[$0 + 1].id : nil }
+            move(id, into: parent.id, before: next)
+        default: move(id, into: parent.id, before: targetID)
+        }
     }
 
     func moveTab(_ id: String, before: String?) {

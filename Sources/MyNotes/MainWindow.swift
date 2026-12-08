@@ -243,7 +243,8 @@ private struct TreeRow: View {
     let node: Node
     let depth: Int
     @State private var hover = false
-    @State private var targeted = false
+    @State private var place: AppModel.DropPlace?
+    static let height: CGFloat = 28
 
     var body: some View {
         let on = model.selected == node.id
@@ -262,12 +263,15 @@ private struct TreeRow: View {
             }
         }
         .padding(.leading, 6 + CGFloat(depth) * 16).padding(.trailing, 8)
-        .frame(height: 28)
+        .frame(height: TreeRow.height)
         .background((on ? Theme.accent.opacity(scheme == .dark ? 0.38 : 0.28) : (hover ? DS.hover(scheme) : Color.clear)), in: RoundedRectangle(cornerRadius: DS.radiusSmall))
+        // where a drop would land: a line above (before this row), a line below (after it), or a ring (into the directory)
         .overlay {
-            if targeted {
-                if node.isContainer { RoundedRectangle(cornerRadius: DS.radiusSmall).strokeBorder(Theme.accent, lineWidth: 2) }
-                else { VStack { Rectangle().fill(Theme.accent).frame(height: 2); Spacer() } }
+            switch place {
+            case .before?: VStack { Rectangle().fill(Theme.accent).frame(height: 2.5); Spacer() }.padding(.leading, 6 + CGFloat(depth) * 16)
+            case .after?: VStack { Spacer(); Rectangle().fill(Theme.accent).frame(height: 2.5) }.padding(.leading, 6 + CGFloat(depth) * 16)
+            case .into?: RoundedRectangle(cornerRadius: DS.radiusSmall).strokeBorder(Theme.accent, lineWidth: 2)
+            case nil: EmptyView()
             }
         }
         .contentShape(Rectangle())
@@ -277,9 +281,7 @@ private struct TreeRow: View {
         }
         .help(node.tags.isEmpty ? node.title : "\(node.title) — tags: \(node.tags.joined(separator: ", "))")
         .onDrag { dragItem(node.id) }
-        .onDrop(of: [UTType.text], isTargeted: $targeted) { providers in
-            droppedID(providers) { s in if !s.hasPrefix("tab:") { model.drop(s, on: node.id) } }
-        }
+        .onDrop(of: [UTType.text], delegate: RowDrop(model: model, node: node, height: TreeRow.height, place: $place))
         .contextMenu {
             if node.isContainer {
                 Button("New Note…") { model.sheet = .newNote(parent: node.id) }
@@ -304,6 +306,25 @@ private struct TreeRow: View {
             Divider()
             Button("Delete…", role: .destructive) { model.delete(node.id) }
         }
+    }
+}
+
+/// A drop on a row of the tree: the place depends on how far down the row the pointer is (AppModel.dropPlace).
+private struct RowDrop: DropDelegate {
+    let model: AppModel
+    let node: Node
+    let height: CGFloat
+    @Binding var place: AppModel.DropPlace?
+
+    private func at(_ info: DropInfo) -> AppModel.DropPlace { AppModel.dropPlace(y: info.location.y, height: height, isContainer: node.isContainer) }
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [UTType.text]) }
+    func dropEntered(info: DropInfo) { place = at(info) }
+    func dropUpdated(info: DropInfo) -> DropProposal? { place = at(info); return DropProposal(operation: .move) }
+    func dropExited(info: DropInfo) { place = nil }
+    func performDrop(info: DropInfo) -> Bool {
+        let where_ = at(info)
+        place = nil
+        return droppedID(info.itemProviders(for: [UTType.text])) { s in if !s.hasPrefix("tab:") { model.drop(s, on: node.id, place: where_) } }
     }
 }
 
