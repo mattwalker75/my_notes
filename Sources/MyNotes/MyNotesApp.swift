@@ -93,6 +93,8 @@ private struct FileItems: View {
 private struct ViewItems: View {
     @ObservedObject var model: AppModel
     var body: some View {
+                Button(model.settings.foldersHidden ? "Show Folders" : "Hide Folders") { model.toggleFolders() }.keyboardShortcut("s", modifiers: [.command, .control])
+                Divider()
                 Button("Make the Note Larger") { model.zoom(1) }.keyboardShortcut("+", modifiers: .command).disabled(model.settings.noteZoom >= AppSettings.zoomRange.upperBound)
                 Button("Make the Note Smaller") { model.zoom(-1) }.keyboardShortcut("-", modifiers: .command).disabled(model.settings.noteZoom <= AppSettings.zoomRange.lowerBound)
                 Button("Actual Size") { model.zoom(0) }.keyboardShortcut("0", modifiers: .command).disabled(model.settings.noteZoom == 100)
@@ -197,6 +199,7 @@ enum DevHooks {
         if let theme = env["MYNOTES_THEME"], ColorTheme(rawValue: theme) != nil { model.settings.theme = theme }
         if let page = env["MYNOTES_PAGE"] { model.settings.paperView = page == "1" }
         if let z = env["MYNOTES_ZOOM"].flatMap(Int.init) { model.settings.noteZoom = min(max(z, AppSettings.zoomRange.lowerBound), AppSettings.zoomRange.upperBound) }
+        if let f = env["MYNOTES_FOLDERS"] { model.settings.foldersHidden = f == "0" }
         if let q = env["MYNOTES_SEARCH"], !q.isEmpty { model.query = q }
         if let title = env["MYNOTES_NOTE"], let n = model.library.all.first(where: { $0.kind == .note && $0.title == title }) { model.reveal(n.id) }
         if let on = env["MYNOTES_MENUBAR"] { model.settings.menuBarItem = on == "1" }

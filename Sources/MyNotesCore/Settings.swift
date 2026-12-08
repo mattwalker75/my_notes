@@ -86,7 +86,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var expanded: [String] = []
     public var lastTab: String?
     public var lastNote: String?
+    /// How wide the folder tree is, in points, and whether it is closed (the grip on the line beside it, or
+    /// View › Hide Folders), so the note can have the whole window.
+    public var foldersWidth = 260.0
+    public var foldersHidden = false
 
+    public static let foldersWidthRange = 200.0...600.0
     public static let zoomRange = 50...300
     public static let zoomStep = 10
     public static let versionsRange = 0...1000
@@ -119,6 +124,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         expanded = (try? c.decodeIfPresent([String].self, forKey: .expanded)) ?? []
         lastTab = try? c.decodeIfPresent(String.self, forKey: .lastTab)
         lastNote = try? c.decodeIfPresent(String.self, forKey: .lastNote)
+        foldersWidth = min(max((try? c.decodeIfPresent(Double.self, forKey: .foldersWidth)) ?? d.foldersWidth, AppSettings.foldersWidthRange.lowerBound), AppSettings.foldersWidthRange.upperBound)
+        foldersHidden = (try? c.decodeIfPresent(Bool.self, forKey: .foldersHidden)) ?? d.foldersHidden
     }
 
     static func clamp(_ v: Int, _ r: ClosedRange<Int>) -> Int { min(max(v, r.lowerBound), r.upperBound) }

@@ -60,6 +60,7 @@ MYNOTES_HOME=/tmp/mn MYNOTES_SAMPLE=1 .build/debug/MyNotes
 | `MYNOTES_THEME=<name>` | the colour theme (standard, paper, sky, mint, rose, midnight, forest, graphite, plum) |
 | `MYNOTES_PAGE=1\|0` | page view or plain view |
 | `MYNOTES_ZOOM=<percent>` | the size the note is drawn at (50–300) |
+| `MYNOTES_FOLDERS=1\|0` | the folder tree shown or hidden |
 | `MYNOTES_SEARCH=<words>` | starts with these words in the search box |
 | `MYNOTES_NOTE=<title>` | opens the note with that title |
 | `MYNOTES_MENUBAR=1\|0` | turns the item by the clock on or off |

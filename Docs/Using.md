@@ -15,6 +15,11 @@
 - **Names**: two directories in the same place can't have the same name, and neither can two notes (capitals
   don't make a name different). The same name is fine in another tab or another directory, and a note may be called
   the same as a directory. Moving something to a place that already has one of its name is refused: rename one first.
+- **The line between the folders and the note** can be dragged to make the folders wider or narrower. To give the
+  note the whole window, click the small **grip** on that line (the arrow pointing left), drag the line all the way
+  to the left, or press **⌃⌘S** (View › Hide Folders). The grip then sits at the left edge of the window, pointing
+  right: click it, drag the edge back out, or press ⌃⌘S again to bring the folders back. The window remembers the
+  width and whether the folders were hidden.
 - **The note** you click opens on the right, under the formatting bar.
 - **The search box** is at the top of the window, and the gear beside it opens Settings.
 
@@ -177,6 +182,7 @@ keys other apps use for it: Make the Note Larger (⌘+), Make the Note Smaller (
 | ⌘N / ⇧⌘N / ⌘T | New note / directory / tab |
 | ⌘1 … ⌘9 | Show that tab |
 | ⇧⌘F | Search |
+| ⌃⌘S | Hide / show the folders, so the note has the whole window |
 | ⌘F | Find inside the open note |
 | ⌘B / ⌘I / ⌘U | Bold / italic / underline |
 | ⌘+ / ⌘− / ⌘0 | Draw the note larger / smaller / at actual size (changes only the view) |

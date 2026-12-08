@@ -142,6 +142,11 @@ final class AppModel: ObservableObject {
         settings.noteZoom = min(max(z, AppSettings.zoomRange.lowerBound), AppSettings.zoomRange.upperBound)
     }
 
+    /// Closes the folder tree so the note has the whole window, or opens it again (the grip on the line, ⌃⌘S).
+    func toggleFolders() {
+        withAnimation(.easeInOut(duration: 0.25)) { settings.foldersHidden.toggle() }
+    }
+
     // MARK: - what is showing
 
     var currentTab: Node? { library.tabs.first { $0.id == selectedTab } ?? library.tabs.first }

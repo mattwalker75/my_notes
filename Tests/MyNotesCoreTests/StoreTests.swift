@@ -364,4 +364,21 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(Home.folder(environment: [:]).path.contains("Application Support"), "a test never gets the real folder")
         XCTAssertEqual(Home.folder(environment: ["MYNOTES_HOME": "/tmp/h"]).path, "/tmp/h")
     }
+
+    func testTheFolderTreeKeepsItsWidthAndWhetherItIsClosed() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("mynotes-settings-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = SettingsStore(home: home)
+        XCTAssertEqual(AppSettings().foldersWidth, 260); XCTAssertFalse(AppSettings().foldersHidden, "open to begin with")
+        var s = AppSettings(); s.foldersWidth = 333; s.foldersHidden = true
+        try store.save(s)
+        XCTAssertEqual(store.load().foldersWidth, 333); XCTAssertTrue(store.load().foldersHidden)
+        // a settings file from before the grip, or with a width out of range, still loads sensibly
+        try #"{"versionsToKeep": 20}"#.write(to: store.file, atomically: true, encoding: .utf8)
+        XCTAssertEqual(store.load().foldersWidth, 260); XCTAssertFalse(store.load().foldersHidden)
+        try #"{"foldersWidth": 5, "foldersHidden": "yes"}"#.write(to: store.file, atomically: true, encoding: .utf8)
+        XCTAssertEqual(store.load().foldersWidth, 200); XCTAssertFalse(store.load().foldersHidden)
+        try #"{"foldersWidth": 9000}"#.write(to: store.file, atomically: true, encoding: .utf8)
+        XCTAssertEqual(store.load().foldersWidth, 600)
+    }
 }

@@ -430,4 +430,16 @@ final class AppModelTests: XCTestCase {
         let again = AppModel(home: m.home)
         XCTAssertEqual(again.openNoteID, id)
     }
+
+    func testTheFoldersCloseAndOpenAndStayThatWay() throws {
+        let (m, _) = try makeModel()
+        defer { try? FileManager.default.removeItem(at: base) }
+        XCTAssertFalse(m.settings.foldersHidden)
+        m.toggleFolders()
+        XCTAssertTrue(m.settings.foldersHidden, "the grip closes the folders")
+        XCTAssertTrue(AppModel(home: m.home).settings.foldersHidden, "and the window opens that way next time")
+        m.toggleFolders()
+        XCTAssertFalse(m.settings.foldersHidden, "a second click opens them again")
+        XCTAssertFalse(AppModel(home: m.home).settings.foldersHidden)
+    }
 }

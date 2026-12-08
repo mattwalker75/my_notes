@@ -24,8 +24,7 @@ struct MainWindow: View {
         VStack(spacing: 0) {
             TabStrip()
             Divider()
-            HSplitView {
-                TreePane().frame(minWidth: 200, idealWidth: 260, maxWidth: 420)
+            FoldersSplit {
                 // the open note stays in place under the search results (hidden, not removed): taking its editor away
                 // mid-typing is how the last words typed could be lost (review, Dec 7 2026)
                 ZStack {
@@ -33,7 +32,6 @@ struct MainWindow: View {
                     else if !model.isSearching { EmptyNote() }
                     if model.isSearching { SearchResults() }
                 }
-                .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .toolbar {
@@ -47,6 +45,108 @@ struct MainWindow: View {
             Button("OK") { model.problem = nil }
         } message: { Text(model.problem ?? "") }
         .overlay(alignment: .bottom) { Toast() }
+    }
+}
+
+/// The folder tree on the left and the note on the right, with the line between them. Drag the line to make the
+/// tree wider or narrower; drag it nearly to the left edge, click the grip on it, or press ⌃⌘S to close the tree
+/// so the note has the whole window (like the drawer handle in My Business Manager). The width and whether it is
+/// closed are kept in the settings, so the window opens the same way.
+private struct FoldersSplit<Note: View>: View {
+    @EnvironmentObject var model: AppModel
+    @ViewBuilder var note: Note
+    /// The width while the line is being dragged (nil when it isn't), so the settings are written once, at the end.
+    @State private var dragging: CGFloat?
+    /// While dragging: the tree would close if the line were let go here.
+    @State private var wouldClose = false
+
+    /// Let go of the line closer than this to the left edge and the tree closes.
+    static var closeBelow: CGFloat { 120 }
+    static var noteMin: CGFloat { 480 }
+
+    var body: some View {
+        GeometryReader { geo in
+            let shown = dragging.map { !wouldClose && $0 > 0 } ?? !model.settings.foldersHidden
+            let width = treeWidth(dragging ?? model.settings.foldersWidth, in: geo.size.width)
+            HStack(spacing: 0) {
+                if shown {
+                    TreePane().frame(width: width)
+                        .transition(.move(edge: .leading))
+                    Divider()
+                }
+                note.frame(minWidth: Self.noteMin, maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .clipped()
+            // the part of the line that can be dragged: a few points either side of it (at the window's edge when closed)
+            .overlay(alignment: .leading) {
+                LineDragZone()
+                    .offset(x: shown ? width - 3 : 0)
+                    .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("folders"))
+                        .onChanged { v in
+                            wouldClose = v.location.x < Self.closeBelow
+                            dragging = max(v.location.x, 0)
+                        }
+                        .onEnded { v in
+                            let x = v.location.x
+                            dragging = nil; wouldClose = false
+                            if x < Self.closeBelow { model.settings.foldersHidden = true }
+                            else {
+                                model.settings.foldersWidth = Double(treeWidth(x, in: geo.size.width))
+                                model.settings.foldersHidden = false
+                            }
+                        })
+            }
+            .overlay(alignment: .leading) {
+                FoldersGrip(open: shown) { model.toggleFolders() }
+                    .offset(x: shown ? width + 1 : 0)
+            }
+        }
+        .coordinateSpace(name: "folders")
+    }
+
+    /// The tree's width: what was asked for, kept to its range and leaving the note its room.
+    private func treeWidth(_ asked: CGFloat, in total: CGFloat) -> CGFloat {
+        let r = AppSettings.foldersWidthRange
+        let most = max(CGFloat(r.lowerBound), min(CGFloat(r.upperBound), total - Self.noteMin - 1))
+        return min(max(asked, CGFloat(r.lowerBound)), most)
+    }
+}
+
+/// An invisible strip over the line that shows the left–right arrows and takes the drag.
+private struct LineDragZone: View {
+    @State private var cursorPushed = false
+    var body: some View {
+        Color.clear.contentShape(Rectangle()).frame(width: 7).frame(maxHeight: .infinity)
+            .onHover { inside in
+                if inside, !cursorPushed { NSCursor.resizeLeftRight.push(); cursorPushed = true }
+                else if !inside, cursorPushed { NSCursor.pop(); cursorPushed = false }
+            }
+            .onDisappear { if cursorPushed { NSCursor.pop(); cursorPushed = false } }
+            .help("Drag to make the folders wider or narrower, or all the way left to close them")
+    }
+}
+
+/// The small tab on the line: an arrow pointing the way it goes. Click to close the folders, click again to open them.
+private struct FoldersGrip: View {
+    let open: Bool
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var hover = false
+    var body: some View {
+        let shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: 0, bottomLeading: 0, bottomTrailing: 7, topTrailing: 7))
+        Button(action: action) {
+            Image(systemName: open ? "chevron.left" : "chevron.right")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(hover ? Theme.accent : Color.secondary)
+                .frame(width: 16, height: 52)
+                .background(shape.fill(DS.bar(scheme)))
+                .overlay(shape.strokeBorder(Color.primary.opacity(hover ? 0.28 : 0.16)))
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(open ? "Hide the folders so the note has the whole window (⌃⌘S)" : "Show the folders (⌃⌘S)")
+        .accessibilityLabel(open ? "Hide the folders" : "Show the folders")
     }
 }
 
