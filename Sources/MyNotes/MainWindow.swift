@@ -76,7 +76,15 @@ final class FoldersController: NSViewController {
     private let tree: NSHostingController<AnyView>
     private let note: NSHostingController<AnyView>
     private let treeItem: NSSplitViewItem
-    private let grip = NSHostingView(rootView: AnyView(EmptyView()))
+    let grip = GripView()
+    /// Whether the mouse button is down; tests stand in for the real button.
+    var mouseIsDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 == 1 }
+    /// For tests: the first width and close are in place, the folders' width now, and whether they are closed.
+    var isReady: Bool { ready && !sliding }
+    var treeWidth: CGFloat { tree.view.frame.width }
+    var foldersClosed: Bool { treeItem.isCollapsed }
+    /// Where the line was when a drag on the grip began (0 = the folders were closed).
+    private var gripDragStart: CGFloat = 0
     private var started = false
     /// The first width and close have been put in place; from then on the line's moves are kept.
     private var ready = false
@@ -117,6 +125,12 @@ final class FoldersController: NSViewController {
         split.view.autoresizingMask = [.width, .height]
         view.addSubview(split.view)
         view.addSubview(grip)   // above the split, so it is never under the note
+        grip.onClick = { [weak self] in self?.model.toggleFolders() }
+        grip.onDragBegan = { [weak self] in
+            guard let self else { return }
+            self.gripDragStart = self.treeItem.isCollapsed ? 0 : self.tree.view.frame.width
+        }
+        grip.onDrag = { [weak self] dx in self?.gripDragged(dx) }
         NotificationCenter.default.addObserver(self, selector: #selector(lineMoved), name: NSSplitView.didResizeSubviewsNotification, object: split.splitView)
         look = model.settings.theme + model.settings.accent
         placeGrip()
@@ -146,6 +160,7 @@ final class FoldersController: NSViewController {
             look = l
             tree.rootView = Self.styled(AnyView(TreePane()), model)
             note.rootView = Self.styled(AnyView(NoteArea()), model)
+            grip.render()
         }
         guard ready, !sliding, treeItem.isCollapsed != model.settings.foldersHidden else { placeGrip(); return }
         let hide = model.settings.foldersHidden
@@ -171,7 +186,7 @@ final class FoldersController: NSViewController {
         if model.settings.foldersHidden != closed { model.settings.foldersHidden = closed }
         // only a width the person drags is kept: while the window lays itself out the line passes through other
         // places (it went by 420 at every start, and that was being saved)
-        guard !closed, NSEvent.pressedMouseButtons & 1 == 1 else { return }
+        guard !closed, mouseIsDown() else { return }
         // the width is written once the line has stopped moving, not for every step of a drag
         saveWidth?.cancel()
         let w = Double(tree.view.frame.width)
@@ -183,38 +198,111 @@ final class FoldersController: NSViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }
 
+    /// A drag on the grip moves the line the same as dragging the line itself: wider, narrower, and past half the
+    /// narrowest the folders go they close (as the Mac's own line does); dragged out from the edge they open again.
+    private func gripDragged(_ dx: CGFloat) {
+        guard ready, !sliding else { return }
+        let x = gripDragStart + dx
+        if x < Self.narrowest / 2 {
+            if !treeItem.isCollapsed { treeItem.isCollapsed = true }
+        } else {
+            if treeItem.isCollapsed { treeItem.isCollapsed = false }
+            split.splitView.setPosition(max(x, Self.narrowest), ofDividerAt: 0)
+        }
+        lineMoved()
+    }
+
     /// The grip sits just right of the line, half-way down; at the window's left edge when the folders are closed.
     private func placeGrip() {
         let open = !treeItem.isCollapsed
-        grip.rootView = AnyView(FoldersGrip(open: open) { [weak self] in self?.model.toggleFolders() }.tint(Theme.accent))
+        grip.open = open
         let x = open ? tree.view.frame.maxX + split.splitView.dividerThickness : 0
-        let size = NSSize(width: FoldersGrip.width, height: FoldersGrip.height)
+        let size = NSSize(width: GripView.width, height: GripView.height)
         grip.frame = NSRect(x: x, y: ((view.bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
     }
 }
 
-/// The small tab on the line: an arrow pointing the way it goes. Click to close the folders, click again to open them.
-private struct FoldersGrip: View {
+/// The small tab on the line, with an arrow pointing the way a click goes. A click closes or opens the folders;
+/// pressing and dragging it moves the line, just like dragging the line itself (Matt, Dec 8 2026). An AppKit view so
+/// the drag can follow the mouse while the grip itself moves with the line.
+@MainActor
+final class GripView: NSView {
     static let width: CGFloat = 16, height: CGFloat = 52
+    /// A press that moves less than this is a click.
+    static let dragAfter: CGFloat = 3
+    var open = true { didSet { if open != oldValue { render() } } }
+    var onClick: () -> Void = {}
+    var onDragBegan: () -> Void = {}
+    var onDrag: (CGFloat) -> Void = { _ in }
+    private let host = NSHostingView(rootView: AnyView(EmptyView()))
+    private var hover = false { didSet { if hover != oldValue { render() } } }
+    private var pressedAt: NSPoint?
+    private var dragging = false
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        addSubview(host)
+        host.autoresizingMask = [.width, .height]
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        render()
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func render() {
+        host.rootView = AnyView(FoldersGrip(open: open, hover: hover || dragging).tint(Theme.accent))
+        toolTip = open ? "Click to hide the folders so the note has the whole window (⌃⌘S), or drag to make them wider or narrower"
+                       : "Click to show the folders (⌃⌘S), or drag them out"
+        setAccessibilityLabel(open ? "Hide the folders" : "Show the folders")
+    }
+
+    override func layout() { super.layout(); host.frame = bounds }
+    // every press lands here, not on the drawing inside
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false }
+
+    override func mouseDown(with event: NSEvent) { pressedAt = event.locationInWindow; dragging = false }
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = pressedAt else { return }
+        let dx = event.locationInWindow.x - start.x
+        if !dragging {
+            guard abs(dx) >= Self.dragAfter else { return }
+            dragging = true
+            onDragBegan()
+            render()
+        }
+        onDrag(dx)
+    }
+    override func mouseUp(with event: NSEvent) {
+        let wasDrag = dragging
+        pressedAt = nil; dragging = false
+        if wasDrag { render() } else { onClick() }
+    }
+    override func accessibilityPerformPress() -> Bool { onClick(); return true }
+}
+
+/// What the grip looks like.
+private struct FoldersGrip: View {
     let open: Bool
-    let action: () -> Void
+    let hover: Bool
     @Environment(\.colorScheme) private var scheme
-    @State private var hover = false
     var body: some View {
         let shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: 0, bottomLeading: 0, bottomTrailing: 7, topTrailing: 7))
-        Button(action: action) {
-            Image(systemName: open ? "chevron.left" : "chevron.right")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(hover ? Theme.accent : Color.secondary)
-                .frame(width: Self.width, height: Self.height)
-                .background(shape.fill(DS.bar(scheme)))
-                .overlay(shape.strokeBorder(Color.primary.opacity(hover ? 0.28 : 0.16)))
-                .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
-        .help(open ? "Hide the folders so the note has the whole window (⌃⌘S)" : "Show the folders (⌃⌘S)")
-        .accessibilityLabel(open ? "Hide the folders" : "Show the folders")
+        Image(systemName: open ? "chevron.left" : "chevron.right")
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(hover ? Theme.accent : Color.secondary)
+            .frame(width: GripView.width, height: GripView.height)
+            .background(shape.fill(DS.bar(scheme)))
+            .overlay(shape.strokeBorder(Color.primary.opacity(hover ? 0.28 : 0.16)))
+            .accessibilityHidden(true)
     }
 }
 

@@ -7,6 +7,9 @@
   Manager: click it (or press ⌃⌘S, View › Hide Folders) and the folders slide away; the grip then waits at the
   window's left edge to bring them back. Dragging the line past the narrowest the folders go closes them too. The
   folders' width and whether they are hidden are remembered.
+- **The grip drags as well** (Dec 8 2026): press on it and drag to move the line, just like dragging the line itself
+  — wider, narrower, past the narrowest to close the folders, out from the window's edge to open them. A press that
+  doesn't move is still a click.
 - **The window can be much shorter** (Dec 8 2026): 280 points at the least, half of the 560 it was.
 
 - **Fixed: a table inside a Side by Side column could not be clicked into properly.** A click in the top or

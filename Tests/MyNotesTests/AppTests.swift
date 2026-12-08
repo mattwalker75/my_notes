@@ -431,6 +431,71 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(again.openNoteID, id)
     }
 
+    /// The grip on the folders' line: a click closes and opens them; pressing and dragging moves the line like the
+    /// line itself (Matt, Dec 8 2026). Real mouse events, sent to the grip in a real window.
+    func testTheGripClicksAndDragsLikeTheLine() throws {
+        let (m, _) = try makeModel()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let c = FoldersController(model: m)
+        var down = true
+        c.mouseIsDown = { down }
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 700), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        defer { w.close() }
+        w.contentViewController = c
+        w.setContentSize(NSSize(width: 1200, height: 700))
+        func settle(_ seconds: Double = 0.1) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        for _ in 0..<50 where !c.isReady { c.view.layoutSubtreeIfNeeded(); settle(0.05) }
+        XCTAssertTrue(c.isReady)
+        XCTAssertEqual(c.treeWidth, 260, accuracy: 1, "opens at the width in the settings")
+
+        // where the press began, in the window (a real mouse reports places in the window, which stay put while the
+        // grip moves with the line)
+        var pressed = NSPoint.zero
+        func event(_ type: NSEvent.EventType, _ x: CGFloat) -> NSEvent {
+            if type == .leftMouseDown { pressed = c.grip.convert(NSPoint(x: GripView.width / 2, y: GripView.height / 2), to: nil) }
+            return NSEvent.mouseEvent(with: type, location: NSPoint(x: pressed.x + x, y: pressed.y), modifierFlags: [], timestamp: 0,
+                                      windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        func drag(_ dx: CGFloat) {
+            down = true
+            c.grip.mouseDown(with: event(.leftMouseDown, 0))
+            for step in 1...5 { c.grip.mouseDragged(with: event(.leftMouseDragged, dx * CGFloat(step) / 5)) }
+            c.grip.mouseUp(with: event(.leftMouseUp, dx))
+            settle(0.6)   // the width is saved once the line stops
+            down = false
+        }
+
+        drag(80)
+        XCTAssertFalse(c.foldersClosed)
+        XCTAssertEqual(c.treeWidth, 340, accuracy: 1, "dragging the grip right widens the folders")
+        XCTAssertEqual(m.settings.foldersWidth, 340, accuracy: 1, "and the width is kept")
+        drag(-60)
+        XCTAssertEqual(c.treeWidth, 280, accuracy: 1, "dragging it left narrows them")
+        drag(500)
+        XCTAssertEqual(c.treeWidth, 420, accuracy: 1, "no wider than the line allows")
+        drag(-300)
+        XCTAssertEqual(c.treeWidth, 200, accuracy: 1, "no narrower than the line allows, short of closing")
+        XCTAssertFalse(c.foldersClosed)
+        drag(-150)
+        XCTAssertTrue(c.foldersClosed, "dragged on past half the narrowest, they close")
+        XCTAssertTrue(m.settings.foldersHidden)
+        drag(310)
+        XCTAssertFalse(c.foldersClosed, "dragging the grip out from the edge opens them")
+        XCTAssertEqual(c.treeWidth, 310, accuracy: 2)
+        XCTAssertFalse(m.settings.foldersHidden)
+
+        // a press that hardly moves is a click: it closes them, and a second click opens them again
+        c.grip.mouseDown(with: event(.leftMouseDown, 0)); c.grip.mouseDragged(with: event(.leftMouseDragged, 1)); c.grip.mouseUp(with: event(.leftMouseUp, 1))
+        XCTAssertTrue(m.settings.foldersHidden)
+        c.update(); settle(0.5)
+        XCTAssertTrue(c.foldersClosed, "the click closed them")
+        c.grip.mouseDown(with: event(.leftMouseDown, 0)); c.grip.mouseUp(with: event(.leftMouseUp, 0))
+        c.update(); settle(0.5)
+        XCTAssertFalse(c.foldersClosed, "a second click opened them")
+        XCTAssertEqual(c.treeWidth, 310, accuracy: 2, "at the width they had")
+    }
+
     func testTheFoldersCloseAndOpenAndStayThatWay() throws {
         let (m, _) = try makeModel()
         defer { try? FileManager.default.removeItem(at: base) }

@@ -19,7 +19,9 @@
   To give the note the whole window, click the small **grip** on that line (the arrow pointing left), keep dragging
   the line left past the narrowest the folders go, or press **⌃⌘S** (View › Hide Folders). The grip then sits at the
   left edge of the window, pointing right: click it, drag the edge back out, or press ⌃⌘S again to bring the folders
-  back at the width they had. The window remembers the width and whether the folders were hidden.
+  back at the width they had. **The grip drags too:** press on it and drag, and the line follows, exactly as if you
+  had grabbed the line itself (wider, narrower, past the narrowest to close, out from the edge to open); a press that
+  doesn't move is a click. The window remembers the width and whether the folders were hidden.
 - **The window** can be made as short as 280 points (half what it was), so a note can sit in a small strip of the
   screen; with the folders hidden the whole formatting bar fits at the narrowest width (900).
 - **The note** you click opens on the right, under the formatting bar.
