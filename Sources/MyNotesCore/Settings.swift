@@ -91,7 +91,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var foldersWidth = 260.0
     public var foldersHidden = false
 
-    public static let foldersWidthRange = 200.0...600.0
+    public static let foldersWidthRange = 200.0...420.0
     public static let zoomRange = 50...300
     public static let zoomStep = 10
     public static let versionsRange = 0...1000

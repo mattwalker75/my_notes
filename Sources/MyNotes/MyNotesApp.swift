@@ -22,7 +22,7 @@ struct MyNotesApp: App {
                 .preferredColorScheme(Theme.scheme(model.settings))
                 .tint(Theme.accent)
                 .font(DS.body)
-                .frame(minWidth: 900, minHeight: 560)
+                .frame(minWidth: 900, minHeight: 280)
                 .onAppear {
                     AppDelegate.beforeQuit = { model.leaveOpenNote() }
                     AppDelegate.save = { model.saveNow() }
@@ -199,6 +199,10 @@ enum DevHooks {
         if let theme = env["MYNOTES_THEME"], ColorTheme(rawValue: theme) != nil { model.settings.theme = theme }
         if let page = env["MYNOTES_PAGE"] { model.settings.paperView = page == "1" }
         if let z = env["MYNOTES_ZOOM"].flatMap(Int.init) { model.settings.noteZoom = min(max(z, AppSettings.zoomRange.lowerBound), AppSettings.zoomRange.upperBound) }
+        if let size = env["MYNOTES_WINDOW"]?.split(separator: "x").compactMap({ Double($0) }), size.count == 2,
+           let w = NSApp.windows.first(where: { $0.title == "My Notes" && $0.isVisible }) {
+            w.setContentSize(NSSize(width: size[0], height: size[1]))   // the window's size for this run (no smaller than it allows)
+        }
         if let f = env["MYNOTES_FOLDERS"] { model.settings.foldersHidden = f == "0" }
         if let q = env["MYNOTES_SEARCH"], !q.isEmpty { model.query = q }
         if let title = env["MYNOTES_NOTE"], let n = model.library.all.first(where: { $0.kind == .note && $0.title == title }) { model.reveal(n.id) }

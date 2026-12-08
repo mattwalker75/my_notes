@@ -379,6 +379,6 @@ final class SettingsTests: XCTestCase {
         try #"{"foldersWidth": 5, "foldersHidden": "yes"}"#.write(to: store.file, atomically: true, encoding: .utf8)
         XCTAssertEqual(store.load().foldersWidth, 200); XCTAssertFalse(store.load().foldersHidden)
         try #"{"foldersWidth": 9000}"#.write(to: store.file, atomically: true, encoding: .utf8)
-        XCTAssertEqual(store.load().foldersWidth, 600)
+        XCTAssertEqual(store.load().foldersWidth, 420)
     }
 }

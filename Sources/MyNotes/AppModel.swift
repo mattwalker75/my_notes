@@ -144,7 +144,7 @@ final class AppModel: ObservableObject {
 
     /// Closes the folder tree so the note has the whole window, or opens it again (the grip on the line, ⌃⌘S).
     func toggleFolders() {
-        withAnimation(.easeInOut(duration: 0.25)) { settings.foldersHidden.toggle() }
+        settings.foldersHidden.toggle()   // the window slides the folders away or back (FoldersController)
     }
 
     // MARK: - what is showing

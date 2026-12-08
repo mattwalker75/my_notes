@@ -46,10 +46,15 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   line's glyph positions, and `mouseDown` uses it when AppKit's answer is outside the clicked cell.
   `testEveryPartOfATableCellCanBeClicked` sends real mouse events down every cell; keep it passing. A press on a
   table or column line that doesn't turn into a drag must still place the insertion point.
-- The folder tree and the note are split by `FoldersSplit` (MainWindow.swift), not `HSplitView`: SwiftUI's split
-  can't be closed from code or carry a grip. Width and hidden live in settings (`foldersWidth` 200–600,
-  `foldersHidden`); a drag writes them once, when it ends. Matt asked for the grip (like My Business Manager's
-  drawer handle), Dec 8 2026; ⌃⌘S / View › Hide Folders does the same.
+- The folder tree and the note are split by `FoldersSplit` → `FoldersController` (MainWindow.swift): the Mac's own
+  `NSSplitViewController` (what HSplitView is made of, so the line drags exactly as before, 200–420), whose tree item
+  can collapse (drag past its minimum, the grip, ⌃⌘S / View › Hide Folders). Matt asked for the grip (like My Business
+  Manager's drawer handle) and for the line to keep working as it did, Dec 8 2026 — don't replace it with a hand-made
+  line. The grip is its own NSHostingView above the split. Settings `foldersWidth` / `foldersHidden`: a width is kept
+  only while the mouse is down (the window's own layout passes through other widths at every start); the first width
+  and close are put in place once the view is in its window; `FoldersSplit` takes `hidden` and `look` as values,
+  because SwiftUI only updates a representable when what is passed in changes.
+- The window's smallest size is 900 × 280 (Matt, Dec 8 2026: half the old height).
 - The menu bar panel has ONE fixed size (`MenuBarPanel.height`): a panel that resizes with its content drifts away
   from the menu bar.
 - SwiftUI can rebuild the editor's view: the new text view takes over through `EditorController.adopt` (never assign

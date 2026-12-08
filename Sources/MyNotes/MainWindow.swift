@@ -24,15 +24,7 @@ struct MainWindow: View {
         VStack(spacing: 0) {
             TabStrip()
             Divider()
-            FoldersSplit {
-                // the open note stays in place under the search results (hidden, not removed): taking its editor away
-                // mid-typing is how the last words typed could be lost (review, Dec 7 2026)
-                ZStack {
-                    if model.openNoteID != nil { NotePane().opacity(model.isSearching ? 0 : 1).allowsHitTesting(!model.isSearching).accessibilityHidden(model.isSearching) }
-                    else if !model.isSearching { EmptyNote() }
-                    if model.isSearching { SearchResults() }
-                }
-            }
+            FoldersSplit(model: model, hidden: model.settings.foldersHidden, look: model.settings.theme + model.settings.accent)
         }
         .toolbar {
             ToolbarItem(placement: .principal) { SearchBox().frame(width: 360) }
@@ -48,86 +40,162 @@ struct MainWindow: View {
     }
 }
 
-/// The folder tree on the left and the note on the right, with the line between them. Drag the line to make the
-/// tree wider or narrower; drag it nearly to the left edge, click the grip on it, or press ⌃⌘S to close the tree
-/// so the note has the whole window (like the drawer handle in My Business Manager). The width and whether it is
-/// closed are kept in the settings, so the window opens the same way.
-private struct FoldersSplit<Note: View>: View {
+/// The folder tree on the left and the note on the right. The line between them is the Mac's own split-view line
+/// (what HSplitView is made of): it drags the same as ever, 200 to 420 points wide. On top of that the folders can
+/// be closed so the note has the whole window: drag the line past the narrowest the folders go (the Mac's own
+/// collapse), click the grip on the line (like the drawer handle in My Business Manager), or press ⌃⌘S. The width
+/// and whether they are closed are kept in the settings, so the window opens the same way.
+private struct FoldersSplit: NSViewControllerRepresentable {
+    let model: AppModel
+    // passed in so that SwiftUI tells the split when they change (it skips the update when nothing passed in changed)
+    let hidden: Bool
+    let look: String
+    func makeNSViewController(context: Context) -> FoldersController { FoldersController(model: model) }
+    func updateNSViewController(_ c: FoldersController, context: Context) { c.update() }
+}
+
+/// The note side: the open note, kept in place (hidden, not removed) under the search results — taking its editor
+/// away mid-typing is how the last words typed could be lost (review, Dec 7 2026).
+private struct NoteArea: View {
     @EnvironmentObject var model: AppModel
-    @ViewBuilder var note: Note
-    /// The width while the line is being dragged (nil when it isn't), so the settings are written once, at the end.
-    @State private var dragging: CGFloat?
-    /// While dragging: the tree would close if the line were let go here.
-    @State private var wouldClose = false
-
-    /// Let go of the line closer than this to the left edge and the tree closes.
-    static var closeBelow: CGFloat { 120 }
-    static var noteMin: CGFloat { 480 }
-
     var body: some View {
-        GeometryReader { geo in
-            let shown = dragging.map { !wouldClose && $0 > 0 } ?? !model.settings.foldersHidden
-            let width = treeWidth(dragging ?? model.settings.foldersWidth, in: geo.size.width)
-            HStack(spacing: 0) {
-                if shown {
-                    TreePane().frame(width: width)
-                        .transition(.move(edge: .leading))
-                    Divider()
-                }
-                note.frame(minWidth: Self.noteMin, maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .clipped()
-            // the part of the line that can be dragged: a few points either side of it (at the window's edge when closed)
-            .overlay(alignment: .leading) {
-                LineDragZone()
-                    .offset(x: shown ? width - 3 : 0)
-                    .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("folders"))
-                        .onChanged { v in
-                            wouldClose = v.location.x < Self.closeBelow
-                            dragging = max(v.location.x, 0)
-                        }
-                        .onEnded { v in
-                            let x = v.location.x
-                            dragging = nil; wouldClose = false
-                            if x < Self.closeBelow { model.settings.foldersHidden = true }
-                            else {
-                                model.settings.foldersWidth = Double(treeWidth(x, in: geo.size.width))
-                                model.settings.foldersHidden = false
-                            }
-                        })
-            }
-            .overlay(alignment: .leading) {
-                FoldersGrip(open: shown) { model.toggleFolders() }
-                    .offset(x: shown ? width + 1 : 0)
-            }
+        ZStack {
+            if model.openNoteID != nil { NotePane().opacity(model.isSearching ? 0 : 1).allowsHitTesting(!model.isSearching).accessibilityHidden(model.isSearching) }
+            else if !model.isSearching { EmptyNote() }
+            if model.isSearching { SearchResults() }
         }
-        .coordinateSpace(name: "folders")
-    }
-
-    /// The tree's width: what was asked for, kept to its range and leaving the note its room.
-    private func treeWidth(_ asked: CGFloat, in total: CGFloat) -> CGFloat {
-        let r = AppSettings.foldersWidthRange
-        let most = max(CGFloat(r.lowerBound), min(CGFloat(r.upperBound), total - Self.noteMin - 1))
-        return min(max(asked, CGFloat(r.lowerBound)), most)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-/// An invisible strip over the line that shows the left–right arrows and takes the drag.
-private struct LineDragZone: View {
-    @State private var cursorPushed = false
-    var body: some View {
-        Color.clear.contentShape(Rectangle()).frame(width: 7).frame(maxHeight: .infinity)
-            .onHover { inside in
-                if inside, !cursorPushed { NSCursor.resizeLeftRight.push(); cursorPushed = true }
-                else if !inside, cursorPushed { NSCursor.pop(); cursorPushed = false }
+@MainActor
+final class FoldersController: NSViewController {
+    static let narrowest = CGFloat(AppSettings.foldersWidthRange.lowerBound), widest = CGFloat(AppSettings.foldersWidthRange.upperBound), noteNarrowest: CGFloat = 480
+    private let model: AppModel
+    private let split = NSSplitViewController()
+    private let tree: NSHostingController<AnyView>
+    private let note: NSHostingController<AnyView>
+    private let treeItem: NSSplitViewItem
+    private let grip = NSHostingView(rootView: AnyView(EmptyView()))
+    private var started = false
+    /// The first width and close have been put in place; from then on the line's moves are kept.
+    private var ready = false
+    /// A close or open from the grip / ⌃⌘S is sliding: the line's moves are not the person's.
+    private var sliding = false
+    private var saveWidth: DispatchWorkItem?
+    private var look = ""
+
+    init(model: AppModel) {
+        self.model = model
+        tree = NSHostingController(rootView: FoldersController.styled(AnyView(TreePane()), model))
+        note = NSHostingController(rootView: FoldersController.styled(AnyView(NoteArea()), model))
+        treeItem = NSSplitViewItem(viewController: tree)
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    private static func styled(_ v: AnyView, _ model: AppModel) -> AnyView {
+        AnyView(v.environmentObject(model).tint(Theme.accent).font(DS.body))
+    }
+
+    override func loadView() {
+        view = NSView()
+        treeItem.canCollapse = true
+        treeItem.minimumThickness = Self.narrowest
+        treeItem.maximumThickness = Self.widest
+        // the folders keep their width while the window is resized; the note takes the change
+        treeItem.holdingPriority = NSLayoutConstraint.Priority(rawValue: 260)
+        let noteItem = NSSplitViewItem(viewController: note)
+        noteItem.minimumThickness = Self.noteNarrowest
+        noteItem.holdingPriority = NSLayoutConstraint.Priority(rawValue: 250)
+        split.splitView.isVertical = true
+        split.splitView.dividerStyle = .thin
+        split.addSplitViewItem(treeItem)
+        split.addSplitViewItem(noteItem)
+        addChild(split)
+        split.view.frame = view.bounds
+        split.view.autoresizingMask = [.width, .height]
+        view.addSubview(split.view)
+        view.addSubview(grip)   // above the split, so it is never under the note
+        NotificationCenter.default.addObserver(self, selector: #selector(lineMoved), name: NSSplitView.didResizeSubviewsNotification, object: split.splitView)
+        look = model.settings.theme + model.settings.accent
+        placeGrip()
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        // the first time it is in the window with room: the width last used, then closed if it was closed — after
+        // this layout is over, not from inside it. Until then the line's moves are the window settling, not the person.
+        if !started, view.window != nil, split.splitView.bounds.width > 0 {
+            started = true
+            split.splitView.setPosition(CGFloat(model.settings.foldersWidth), ofDividerAt: 0)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.split.splitView.setPosition(CGFloat(self.model.settings.foldersWidth), ofDividerAt: 0)
+                self.treeItem.isCollapsed = self.model.settings.foldersHidden
+                DispatchQueue.main.async { self.ready = true; self.update() }
             }
-            .onDisappear { if cursorPushed { NSCursor.pop(); cursorPushed = false } }
-            .help("Drag to make the folders wider or narrower, or all the way left to close them")
+        }
+        placeGrip()
+    }
+
+    /// The settings changed (or anything else in the model): follow a close / open asked for elsewhere, and a new look.
+    func update() {
+        let l = model.settings.theme + model.settings.accent
+        if l != look {
+            look = l
+            tree.rootView = Self.styled(AnyView(TreePane()), model)
+            note.rootView = Self.styled(AnyView(NoteArea()), model)
+        }
+        guard ready, !sliding, treeItem.isCollapsed != model.settings.foldersHidden else { placeGrip(); return }
+        let hide = model.settings.foldersHidden
+        sliding = true
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.25
+            ctx.allowsImplicitAnimation = true
+            treeItem.animator().isCollapsed = hide
+        }, completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.sliding = false
+                self.lineMoved()
+            }
+        })
+    }
+
+    /// The line moved (dragged, the window resized, or a slide): keep the settings and the grip in step.
+    @objc private func lineMoved() {
+        placeGrip()
+        guard ready, !sliding else { return }
+        let closed = treeItem.isCollapsed
+        if model.settings.foldersHidden != closed { model.settings.foldersHidden = closed }
+        // only a width the person drags is kept: while the window lays itself out the line passes through other
+        // places (it went by 420 at every start, and that was being saved)
+        guard !closed, NSEvent.pressedMouseButtons & 1 == 1 else { return }
+        // the width is written once the line has stopped moving, not for every step of a drag
+        saveWidth?.cancel()
+        let w = Double(tree.view.frame.width)
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.treeItem.isCollapsed, abs(self.model.settings.foldersWidth - w) >= 1 else { return }
+            self.model.settings.foldersWidth = min(max(w, AppSettings.foldersWidthRange.lowerBound), AppSettings.foldersWidthRange.upperBound)
+        }
+        saveWidth = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    /// The grip sits just right of the line, half-way down; at the window's left edge when the folders are closed.
+    private func placeGrip() {
+        let open = !treeItem.isCollapsed
+        grip.rootView = AnyView(FoldersGrip(open: open) { [weak self] in self?.model.toggleFolders() }.tint(Theme.accent))
+        let x = open ? tree.view.frame.maxX + split.splitView.dividerThickness : 0
+        let size = NSSize(width: FoldersGrip.width, height: FoldersGrip.height)
+        grip.frame = NSRect(x: x, y: ((view.bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
     }
 }
 
 /// The small tab on the line: an arrow pointing the way it goes. Click to close the folders, click again to open them.
 private struct FoldersGrip: View {
+    static let width: CGFloat = 16, height: CGFloat = 52
     let open: Bool
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -138,7 +206,7 @@ private struct FoldersGrip: View {
             Image(systemName: open ? "chevron.left" : "chevron.right")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(hover ? Theme.accent : Color.secondary)
-                .frame(width: 16, height: 52)
+                .frame(width: Self.width, height: Self.height)
                 .background(shape.fill(DS.bar(scheme)))
                 .overlay(shape.strokeBorder(Color.primary.opacity(hover ? 0.28 : 0.16)))
                 .contentShape(shape)

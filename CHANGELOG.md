@@ -3,9 +3,11 @@
 ## 1.0.0 — Dec 7 2026 (the first release)
 
 - **Hide the folders so the note has the whole window** (Dec 8 2026). The line between the folders and the note
-  has a small grip on it, like the drawer handle in My Business Manager: click it (or press ⌃⌘S, View › Hide
-  Folders) and the folders slide away; the grip then waits at the window's left edge to bring them back. Dragging
-  the line all the way to the left closes them too. The folders' width and whether they are hidden are remembered.
+  drags just as before (200 to 420 points) and now has a small grip on it, like the drawer handle in My Business
+  Manager: click it (or press ⌃⌘S, View › Hide Folders) and the folders slide away; the grip then waits at the
+  window's left edge to bring them back. Dragging the line past the narrowest the folders go closes them too. The
+  folders' width and whether they are hidden are remembered.
+- **The window can be much shorter** (Dec 8 2026): 280 points at the least, half of the 560 it was.
 
 - **Fixed: a table inside a Side by Side column could not be clicked into properly.** A click in the top or
   bottom part of a cell, or in an empty cell beside a taller one, put the insertion point somewhere else. Any click
