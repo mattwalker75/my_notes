@@ -146,7 +146,6 @@ private struct AppearancePane: View {
                         Text("Page — the note is a sheet of paper on a desk").tag(true)
                     }
                     .pickerStyle(.radioGroup).labelsHidden()
-                    Hint("The same switch is at the right end of the formatting bar.")
                 }
             }
         }

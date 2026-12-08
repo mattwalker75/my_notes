@@ -42,7 +42,6 @@ Click in the note and type. It saves itself a moment after you stop, and wheneve
 | Paperclip | Attach files |
 | Picture | Show pictures inside this note, or as links; the slider beside it sets their size |
 | Clock | Earlier versions of this note |
-| The two-part switch at the right | Plain view or Page view |
 
 In a list, **Return** starts the next item, **Tab** makes it a sub-item, **Shift-Tab** moves it back out, and Return
 on an empty item ends the list. At the start of an ordinary line, Tab moves the whole paragraph in.

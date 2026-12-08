@@ -472,12 +472,6 @@ struct FormatBar: View {
                 }
                 BarDivider()
                 BarButton(symbol: "clock.arrow.circlepath", help: "Earlier versions of this note") { model.sheet = .versions }
-                Spacer(minLength: 12)
-                Picker("", selection: $model.settings.paperView) {
-                    Image(systemName: "rectangle").tag(false).help("Plain view")
-                    Image(systemName: "doc.plaintext").tag(true).help("Page view")
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize().help("Plain view or page view")
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             .frame(minWidth: 0)
