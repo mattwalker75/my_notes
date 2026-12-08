@@ -75,6 +75,8 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   directories / notes among notes in one tab or directory (`NotesStore.sibling`), checked in create, rename and —
   before anything is moved — in `move`. A note may share a directory's name; the same name in another place is
   fine. Items that already share a name are left as they are.
+- A sheet that checks what is typed (NameSheet's `check`) stops checking once its button is pressed (`done`): it
+  stays on screen while closing, and by then the thing it made exists and would fail its own check.
 - A tab in the strip is not a `Button` (a button swallows the press and the tab can't be dragged); tree rows likewise.
 - Icon: "Stack of notes" (slate tile, blue / pink / yellow sheets) — `icon/icon.svg`.
 - Look: mockup **A · Classic** with the coloured index tabs of **E · Paper**; a switch between the plain view and E's

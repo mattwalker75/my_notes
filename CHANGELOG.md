@@ -2,6 +2,9 @@
 
 ## 1.0.0 — Dec 7 2026 (the first release)
 
+- **Fixed after the release: a red "there is already one called that" message flashed** when a new tab, directory
+  or note was made, although it had been made correctly. The name box was checking the name once more while it closed.
+
 Everything below was built during the day as version 0.5.0 and became 1.0.0 that evening.
 
 - **Notes as plain folders and files.** The notes folder mirrors the window: one folder per tab (`My_work_tab`), per

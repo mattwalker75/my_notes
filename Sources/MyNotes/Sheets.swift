@@ -64,7 +64,11 @@ private struct NameSheet: View {
     let action: (String) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
-    private var trouble: String? { clean.isEmpty ? nil : check?(clean) }
+    /// True from the moment Create / Rename is pressed. The name is not checked again after that: the sheet is still
+    /// on screen for a moment while it closes, and by then the new item exists — so the check said "there is already
+    /// one called that" about the very thing just made (Matt's bug, Dec 7 2026).
+    @State private var done = false
+    private var trouble: String? { done || clean.isEmpty ? nil : check?(clean) }
 
     var body: some View {
         SheetFrame(title: title) {
@@ -81,7 +85,13 @@ private struct NameSheet: View {
     }
 
     private var clean: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private func go() { guard !clean.isEmpty, trouble == nil else { return }; dismiss(); action(clean) }
+    private func go() {
+        guard !done, !clean.isEmpty, trouble == nil else { return }
+        let name = clean
+        done = true
+        dismiss()
+        action(name)
+    }
 }
 
 private struct TagsSheet: View {
