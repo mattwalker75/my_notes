@@ -113,7 +113,8 @@ private struct TabStrip: View {
                 .buttonStyle(.plain).help("New tab").padding(.leading, 2)
                 // a tab dropped here, after the last one, goes to the end
                 .onDrop(of: [UTType.text], isTargeted: $endTargeted) { providers in
-                    droppedID(providers) { s in if s.hasPrefix("tab:") { model.moveTab(String(s.dropFirst(4)), before: nil) } }
+                    TabDrop.dragging = nil
+                    return droppedID(providers) { s in if s.hasPrefix("tab:") { model.moveTab(String(s.dropFirst(4)), before: nil) } }
                 }
                 .overlay(alignment: .leading) { if endTargeted { Rectangle().fill(Theme.accent).frame(width: 3, height: 24) } }
             }
@@ -124,35 +125,67 @@ private struct TabStrip: View {
     }
 }
 
+/// A drop on a tab: another tab lands before or after it (the half of the tab the pointer is over); a note or
+/// directory goes into it.
+private struct TabDrop: DropDelegate {
+    /// The tab being dragged, if any (what is dragged can only be read when it is dropped; this says it sooner).
+    @MainActor static var dragging: String?
+    let model: AppModel
+    let tab: Node
+    let width: CGFloat
+    @Binding var place: AppModel.DropPlace?
+
+    private func at(_ info: DropInfo) -> AppModel.DropPlace {
+        guard TabDrop.dragging != nil else { return .into }
+        return info.location.x < width / 2 ? .before : .after
+    }
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [UTType.text]) }
+    func dropEntered(info: DropInfo) { place = TabDrop.dragging == tab.id ? nil : at(info) }
+    func dropUpdated(info: DropInfo) -> DropProposal? { place = TabDrop.dragging == tab.id ? nil : at(info); return DropProposal(operation: .move) }
+    func dropExited(info: DropInfo) { place = nil }
+    func performDrop(info: DropInfo) -> Bool {
+        let side = at(info)
+        place = nil; TabDrop.dragging = nil
+        return droppedID(info.itemProviders(for: [UTType.text])) { s in
+            if s.hasPrefix("tab:") {
+                let id = String(s.dropFirst(4))
+                guard id != tab.id else { return }
+                if side == .after { model.moveTab(id, after: tab.id) } else { model.moveTab(id, before: tab.id) }
+            } else { model.move(s, into: tab.id) }   // from another tab: it lands at the top level of this one
+        }
+    }
+}
+
 private struct TabButton: View {
     @EnvironmentObject var model: AppModel
     let tab: Node
-    @State private var targeted = false
+    @State private var place: AppModel.DropPlace?
+    @State private var width: CGFloat = 80
 
     var body: some View {
         let on = tab.id == model.currentTab?.id
-        Button { model.selectTab(tab.id) } label: {
-            Text(tab.title)
-                .font(.system(size: 13, weight: on ? .bold : .medium))
-                .foregroundStyle(Theme.tabText)
-                .lineLimit(1)
-                .padding(.horizontal, 16)
-                .frame(height: on ? 34 : 29)
-                .background(Theme.tab(tab.color).opacity(on ? 1 : 0.72),
-                            in: UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 10))
-                .overlay(alignment: .top) {
-                    if targeted { Rectangle().fill(Theme.tabText.opacity(0.55)).frame(height: 3).padding(.horizontal, 6) }
-                }
-        }
-        .buttonStyle(.plain)
-        .help(tab.tags.isEmpty ? tab.title : "\(tab.title) — tags: \(tab.tags.joined(separator: ", "))")
-        .onDrag { dragItem(tab.id, tab: true) }
-        .onDrop(of: [UTType.text], isTargeted: $targeted) { providers in
-            droppedID(providers) { s in
-                if s.hasPrefix("tab:") { model.moveTab(String(s.dropFirst(4)), before: tab.id) }
-                else { model.move(s, into: tab.id) }   // from another tab: it lands at the top level of this one
+        // not a Button: a button takes the mouse press for itself, and a tab could then not be picked up and dragged
+        Text(tab.title)
+            .font(.system(size: 13, weight: on ? .bold : .medium))
+            .foregroundStyle(Theme.tabText)
+            .lineLimit(1)
+            .padding(.horizontal, 16)
+            .frame(height: on ? 34 : 29)
+            .background(Theme.tab(tab.color).opacity(on ? 1 : 0.72),
+                        in: UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 10))
+            .background(GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { _, w in width = w } })
+            // where a dragged tab would land (a bar at this tab's left or right edge), or that an item would go into this tab
+            .overlay(alignment: place == .after ? .trailing : .leading) {
+                if place == .before || place == .after { Rectangle().fill(Theme.tabText).frame(width: 3).padding(.vertical, 3) }
             }
-        }
+            .overlay { if place == .into { UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 10).strokeBorder(Theme.tabText, lineWidth: 2) } }
+            .contentShape(Rectangle())
+            .onTapGesture { model.selectTab(tab.id) }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(tab.title)
+        .help(tab.tags.isEmpty ? tab.title : "\(tab.title) — tags: \(tab.tags.joined(separator: ", "))")
+        .onDrag { TabDrop.dragging = tab.id; return dragItem(tab.id, tab: true) }
+        .onDrop(of: [UTType.text], delegate: TabDrop(model: model, tab: tab, width: width, place: $place))
         .contextMenu {
             Button("New Note…") { model.selectTab(tab.id); model.sheet = .newNote(parent: tab.id) }
             Button("New Directory…") { model.selectTab(tab.id); model.sheet = .newDirectory(parent: tab.id) }
@@ -213,6 +246,9 @@ private struct TreePane: View {
                 .padding(.horizontal, 6).padding(.bottom, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            // a click on the empty part of the pane selects nothing: new notes and directories then go at the top level
+            // of the tab (before, a tab with one directory kept it selected for good)
+            .background(Color.clear.contentShape(Rectangle()).onTapGesture { model.selected = nil })
             // a drop on the empty part of the pane puts the item at the top level of this tab
             .onDrop(of: [UTType.text], isTargeted: $targeted) { providers in
                 droppedID(providers) { s in if !s.hasPrefix("tab:"), let t = model.currentTab { model.move(s, into: t.id) } }
@@ -280,7 +316,7 @@ private struct TreeRow: View {
             if node.isContainer { model.selected = node.id; model.toggle(node.id) } else { model.open(node.id) }
         }
         .help(node.tags.isEmpty ? node.title : "\(node.title) — tags: \(node.tags.joined(separator: ", "))")
-        .onDrag { dragItem(node.id) }
+        .onDrag { TabDrop.dragging = nil; return dragItem(node.id) }
         .onDrop(of: [UTType.text], delegate: RowDrop(model: model, node: node, height: TreeRow.height, place: $place))
         .contextMenu {
             if node.isContainer {
@@ -411,7 +447,11 @@ private struct NoteHeader: View {
     private func commit() {
         guard let id = model.openNoteID else { return }
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.isEmpty { title = model.openNote?.title ?? "" } else { model.rename(id, to: t) }
+        if t.isEmpty { title = model.openNote?.title ?? "" } else {
+            model.rename(id, to: t)
+            // refused (another note here has that name): the box shows the note's real title again
+            if model.openNote?.title != t { title = model.openNote?.title ?? "" }
+        }
     }
 }
 

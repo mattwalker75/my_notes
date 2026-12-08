@@ -327,6 +327,34 @@ final class AppModelTests: XCTestCase {
         m.rename(tab.id, to: "other")
         XCTAssertNotNil(m.problem); m.problem = nil
         XCTAssertEqual(m.library.tabs.map(\.title), ["Notes", "Other"])
+        // names in one place: said before anything is made, and a move onto a taken name is blocked with the reason
+        XCTAssertEqual(m.nameProblem(" SECOND ", kind: .note, in: other.id), "“Other” already has a note called “second”. Two notes in the same place can't have the same name.")
+        XCTAssertNil(m.nameProblem("second", kind: .directory, in: other.id), "a directory may share a note's name")
+        XCTAssertNil(m.nameProblem("second", kind: .note, in: other.id, except: second), "a note may keep its own name")
+        XCTAssertNil(m.nameProblem("second", kind: .note, in: d.id), "another place")
+        m.createNote("Second", in: other.id)
+        XCTAssertNotNil(m.problem); m.problem = nil
+        m.selectTab(tab.id)
+        m.createNote("second", in: tab.id)
+        let twin = try XCTUnwrap(m.openNoteID)
+        m.move(twin, into: other.id)
+        XCTAssertEqual(m.problem, "It can't be moved there: “Other” already has a note called “second”. Rename one of them first."); m.problem = nil
+        XCTAssertEqual(m.library.trail(to: twin).map(\.title), ["Notes", "second"], "it stayed where it was")
+        m.rename(twin, to: "second copy"); m.move(twin, into: other.id)
+        XCTAssertNil(m.problem); XCTAssertEqual(m.library.tab(containing: twin)?.title, "Other")
+        m.drop(twin, on: d.id, place: .into)
+        // tabs: before, after, to the end
+        m.createTab("Third")
+        let third = try XCTUnwrap(m.currentTab).id
+        XCTAssertEqual(m.library.tabs.map(\.title), ["Notes", "Other", "Third"])
+        m.moveTab(third, after: tab.id)
+        XCTAssertEqual(m.library.tabs.map(\.title), ["Notes", "Third", "Other"])
+        m.moveTab(tab.id, after: other.id)
+        XCTAssertEqual(m.library.tabs.map(\.title), ["Third", "Other", "Notes"])
+        m.moveTab(tab.id, before: third)
+        XCTAssertEqual(m.library.tabs.map(\.title), ["Notes", "Third", "Other"])
+        m.delete(third)
+        XCTAssertEqual(m.library.tabs.map(\.title), ["Notes", "Other"])
         // the switch in Settings
         m.move(note, into: d.id)
         m.settings.allowDeletingWithData = true

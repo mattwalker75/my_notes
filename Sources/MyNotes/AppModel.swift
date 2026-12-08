@@ -308,6 +308,22 @@ final class AppModel: ObservableObject {
         return StoreError.tabNameTaken(taken).localizedDescription
     }
 
+    /// Why a directory or note can't have this name in that place (nil = it can): another one of the same kind there
+    /// already has it. `except` = the item being renamed.
+    func nameProblem(_ title: String, kind: NodeKind, in parentID: String?, except id: String? = nil) -> String? {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, kind != .tab, let parent = library.node(parentID),
+              let taken = store.sibling(named: t, kind: kind, in: parent.url, except: id.flatMap { library.node($0)?.url }) else { return nil }
+        return StoreError.nameTaken(kind: kind, title: taken.title, place: taken.place).localizedDescription
+    }
+
+    /// Puts a tab just after another one.
+    func moveTab(_ id: String, after target: String) {
+        let others = library.tabs.filter { $0.id != id }
+        let next = others.firstIndex { $0.id == target }.flatMap { $0 + 1 < others.count ? others[$0 + 1].id : nil }
+        moveTab(id, before: next)
+    }
+
     func createTab(_ title: String) {
         do {
             let url = try store.createTab(title: title)

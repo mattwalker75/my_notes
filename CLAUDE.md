@@ -65,8 +65,11 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
 ## Matt's decisions (Dec 7 2026)
 
 - Everything is **version 0.5.0** until he says to move it.
-- Tabs must have unique names, capitals ignored (`NotesStore.tabNamed`, checked in `createTab` and `rename`).
-  Directories and notes may share names. Two tabs that already share a name are left as they are.
+- Names are unique within one place, capitals ignored: tabs (`NotesStore.tabNamed`), and directories among
+  directories / notes among notes in one tab or directory (`NotesStore.sibling`), checked in create, rename and —
+  before anything is moved — in `move`. A note may share a directory's name; the same name in another place is
+  fine. Items that already share a name are left as they are.
+- A tab in the strip is not a `Button` (a button swallows the press and the tab can't be dragged); tree rows likewise.
 - Icon: "Stack of notes" (slate tile, blue / pink / yellow sheets) — `icon/icon.svg`.
 - Look: mockup **A · Classic** with the coloured index tabs of **E · Paper**; a switch between the plain view and E's
   page view — in Settings › Appearance only (Matt took it out of the formatting bar, Dec 7 2026); the formatting bar

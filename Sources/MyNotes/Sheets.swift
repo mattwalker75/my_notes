@@ -11,12 +11,18 @@ struct SheetView: View {
         case .newTab:
             NameSheet(title: "New Tab", label: "Name", initial: "", button: "Create", check: { model.tabNameProblem($0) }) { model.createTab($0) }
         case .newDirectory(let parent):
-            NameSheet(title: "New Directory", label: "Name", initial: "", button: "Create", note: place(parent)) { model.createDirectory($0, in: parent) }
+            NameSheet(title: "New Directory", label: "Name", initial: "", button: "Create", note: place(parent),
+                      check: { model.nameProblem($0, kind: .directory, in: parent) }) { model.createDirectory($0, in: parent) }
         case .newNote(let parent):
-            NameSheet(title: "New Note", label: "Title", initial: "", button: "Create", note: place(parent)) { model.createNote($0, in: parent) }
+            NameSheet(title: "New Note", label: "Title", initial: "", button: "Create", note: place(parent),
+                      check: { model.nameProblem($0, kind: .note, in: parent) }) { model.createNote($0, in: parent) }
         case .rename(let id):
             NameSheet(title: "Rename", label: "Name", initial: model.library.node(id)?.title ?? "", button: "Rename",
-                      check: { model.library.node(id)?.kind == .tab ? model.tabNameProblem($0, except: id) : nil }) { model.rename(id, to: $0) }
+                      check: { name in
+                          guard let node = model.library.node(id) else { return nil }
+                          return node.kind == .tab ? model.tabNameProblem(name, except: id)
+                              : model.nameProblem(name, kind: node.kind, in: model.library.parent(of: id)?.id, except: id)
+                      }) { model.rename(id, to: $0) }
         case .tags(let id): TagsSheet(id: id)
         case .link: LinkSheet()
         case .editLink(let index): LinkSheet(editing: index)

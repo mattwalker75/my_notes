@@ -65,10 +65,9 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.store.tabNamed("my work"), "MY WORK"); XCTAssertNil(s.store.tabNamed("Ideas"))
         // names that only look alike on disk are different names: "My_work" is not "My work"
         XCTAssertNoThrow(try s.store.createTab(title: "MY_WORK"))
-        // directories and notes may share names (they get different folders); a directory may be called like a tab
+        // a directory or a note may be called like a tab
         let d = try s.store.createDirectory(title: "Home", in: home)
-        XCTAssertNoThrow(try s.store.createDirectory(title: "Home", in: home))
-        XCTAssertNoThrow(try s.store.createNote(title: "Home", in: d)); XCTAssertNoThrow(try s.store.createNote(title: "Home", in: d))
+        XCTAssertNoThrow(try s.store.createNote(title: "Home", in: d))
         // a restore as a copy still works: its tabs come in under other names
         let zip = s.base.appendingPathComponent("all.zip")
         try Backup.make(of: s.root, root: s.root, to: zip)
@@ -132,13 +131,67 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(s.titles(s.store.load().tabs), ["B", "A"])
     }
 
-    func testMovingOntoATakenNameMakesANewNameAndRefusesNonsense() throws {
+    /// Directories, and notes, in one place need names of their own (Matt, Dec 7 2026). The same name in another tab
+    /// or directory is fine, and a note and a directory may share a name.
+    func testNamesMustBeDifferentWithinOnePlace() throws {
+        let s = try Scratch()
+        let a = try s.store.createTab(title: "A"), b = try s.store.createTab(title: "B")
+        let plans = try s.store.createDirectory(title: "Plans", in: a)
+        let note = try s.store.createNote(title: "Budget", in: a)
+        // making
+        for same in ["Plans", " plans ", "PLANS"] {
+            XCTAssertThrowsError(try s.store.createDirectory(title: same, in: a)) {
+                XCTAssertEqual($0 as? StoreError, .nameTaken(kind: .directory, title: "Plans", place: "A"))
+                XCTAssertEqual($0.localizedDescription, "“A” already has a directory called “Plans”. Two directories in the same place can't have the same name.")
+            }
+        }
+        XCTAssertThrowsError(try s.store.createNote(title: "budget", in: a)) {
+            XCTAssertEqual($0.localizedDescription, "“A” already has a note called “Budget”. Two notes in the same place can't have the same name.")
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: a.path).sorted(), ["Budget_note", "Plans", "_tab.yaml"], "nothing was made")
+        // fine: a note called like a directory, the same names in another tab, and inside the directory
+        XCTAssertNoThrow(try s.store.createNote(title: "Plans", in: a))
+        let plansB = try s.store.createDirectory(title: "Plans", in: b)
+        let budgetB = try s.store.createNote(title: "Budget", in: b)
+        XCTAssertNoThrow(try s.store.createDirectory(title: "Plans", in: plans)); XCTAssertNoThrow(try s.store.createNote(title: "Budget", in: plans))
+        // renaming
+        let other = try s.store.createDirectory(title: "Other", in: a)
+        XCTAssertThrowsError(try s.store.rename(other, to: "plans")) { XCTAssertEqual($0 as? StoreError, .nameTaken(kind: .directory, title: "Plans", place: "A")) }
+        XCTAssertTrue(s.exists("A_tab/Other"), "not renamed")
+        XCTAssertEqual(try s.store.rename(plans, to: "PLANS").lastPathComponent, "PLANS", "its own name in other capitals is fine")
+        let renamedPlans = a.appendingPathComponent("PLANS")
+        let n2 = try s.store.createNote(title: "Second", in: a)
+        XCTAssertThrowsError(try s.store.rename(n2, to: "Budget"))
+        // moving: checked first, and nothing moves when the place already has that name
+        XCTAssertThrowsError(try s.store.move(note, into: b)) {
+            XCTAssertEqual($0 as? StoreError, .cannotMoveNameTaken(kind: .note, title: "Budget", place: "B"))
+            XCTAssertEqual($0.localizedDescription, "It can't be moved there: “B” already has a note called “Budget”. Rename one of them first.")
+        }
+        XCTAssertThrowsError(try s.store.move(renamedPlans, into: b)) { XCTAssertEqual($0 as? StoreError, .cannotMoveNameTaken(kind: .directory, title: "Plans", place: "B")) }
+        XCTAssertTrue(s.exists("A_tab/Budget_note")); XCTAssertTrue(s.exists("A_tab/PLANS")); XCTAssertEqual(s.store.load().tabs[1].children.count, 2)
+        // a note may go where only a DIRECTORY has its name; reordering inside its own place is never blocked
+        XCTAssertNoThrow(try s.store.move(note, into: plansB))
+        XCTAssertNoThrow(try s.store.move(n2, into: a, before: "Other"))
+        // after renaming one of them the move goes through
+        _ = try s.store.rename(budgetB, to: "Budget 2026")
+        let back = try s.store.move(plansB.appendingPathComponent("Budget_note"), into: b)
+        XCTAssertEqual(back.lastPathComponent, "Budget_note")
+        XCTAssertEqual(s.store.sibling(named: "budget", kind: .note, in: b)?.title, "Budget"); XCTAssertNil(s.store.sibling(named: "budget", kind: .directory, in: b))
+        // a restore as a copy next to an earlier copy gets a name of its own
+        let zip = s.base.appendingPathComponent("d.zip")
+        try Backup.make(of: renamedPlans, root: s.root, to: zip)
+        _ = try Backup.restore(zip, into: s.root, mode: .copy(ending: "restore", into: nil))
+        _ = try Backup.restore(zip, into: s.root, mode: .copy(ending: "restore", into: nil))
+        let titles = s.store.load().tabs[0].children.filter { $0.kind == .directory }.map(\.title)
+        XCTAssertTrue(titles.contains("PLANS restore") && titles.contains("PLANS restore 2"), "\(titles)")
+    }
+
+    func testMovingRefusesNonsense() throws {
         let s = try Scratch()
         let a = try s.store.createTab(title: "A"), b = try s.store.createTab(title: "B")
         let n = try s.store.createNote(title: "same", in: a)
-        try s.store.createNote(title: "same", in: b)
         let moved = try s.store.move(n, into: b)
-        XCTAssertEqual(moved.lastPathComponent, "same_2_note")
+        XCTAssertEqual(moved.lastPathComponent, "same_note")
         let d = try s.store.createDirectory(title: "d", in: a)
         let inner = try s.store.createDirectory(title: "inner", in: d)
         XCTAssertThrowsError(try s.store.move(d, into: inner)) { XCTAssertEqual($0 as? StoreError, .intoItself) }

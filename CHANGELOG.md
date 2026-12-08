@@ -77,5 +77,11 @@ Added the same day, after Matt's first try:
 - **Colour themes** in Settings › Appearance: Standard (the Mac's light or dark), four light ones (Paper, Sky, Mint,
   Rose) and four dark ones (Midnight, Forest, Graphite, Plum). The accent colour works with all of them.
 - **Fixed: Return under a table at the end of a note** made the table's last row taller each time.
+- **Names must be different within one place.** Two directories, or two notes, in the same tab or directory can't
+  share a name (capitals ignored); the name box says so while you type, and moving something onto a taken name is
+  refused with the reason. The same name elsewhere is fine.
+- **Tabs can be dragged to a new place**: press, hold and drag onto another tab (left half = before, right half = after).
+- **Clicking the empty part of the folder tree selects nothing**, so new notes and directories go at the top level
+  of the tab.
 - **An optional item by the clock in the menu bar** (Settings › General; off to begin with), like Data Syncer's: a
   search box, the six most recently changed notes, New Note, Open My Notes and Quit.

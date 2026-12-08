@@ -4,10 +4,15 @@
 
 - **Tabs** run across the top, each in its own colour. Click one to show it. The **+** makes a new tab. Every tab
   needs a name of its own (capitals don't make a name different); directories and notes may share names. Right-click
-  a tab to rename it, change its colour, give it tags, sort it, back it up or delete it. Drag a tab onto another to
-  put it before that one, or onto the **+** to put it last.
+  a tab to rename it, change its colour, give it tags, sort it, back it up or delete it. To change the order, press
+  on a tab, hold and drag it onto another tab: its left half puts it before that tab, its right half after (a bar
+  shows which).
 - **The folder tree** on the left shows the directories and notes of the tab. Directories start closed; click one to
-  open or close it. The two buttons at the top make a note or a directory inside whatever is selected.
+  open or close it. The two buttons at the top make a note or a directory inside whatever is selected; click on the
+  empty part of the tree to select nothing, and they then make it at the top level of the tab.
+- **Names**: two directories in the same place can't have the same name, and neither can two notes (capitals
+  don't make a name different). The same name is fine in another tab or another directory, and a note may be called
+  the same as a directory. Moving something to a place that already has one of its name is refused: rename one first.
 - **The note** you click opens on the right, under the formatting bar.
 - **The search box** is at the top of the window, and the gear beside it opens Settings.
 

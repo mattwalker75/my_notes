@@ -19,10 +19,20 @@ public enum StoreError: LocalizedError, Equatable {
     case missing(String)
     case failed(String)
     case tabNameTaken(String)
+    /// A directory or note with that name is already in that place (`place` = the tab's or directory's title).
+    case nameTaken(kind: NodeKind, title: String, place: String)
+    /// The same, found when moving something there.
+    case cannotMoveNameTaken(kind: NodeKind, title: String, place: String)
 
     public var errorDescription: String? {
         switch self {
         case .tabNameTaken(let t): return "There is already a tab called “\(t)”. Each tab needs a name of its own."
+        case .nameTaken(let kind, let title, let place):
+            let what = kind == .note ? "note" : "directory"
+            return "“\(place)” already has a \(what) called “\(title)”. Two \(kind == .note ? "notes" : "directories") in the same place can't have the same name."
+        case .cannotMoveNameTaken(let kind, let title, let place):
+            let what = kind == .note ? "note" : "directory"
+            return "It can't be moved there: “\(place)” already has a \(what) called “\(title)”. Rename one of them first."
         case .notEmpty(let title, let kind, let notes, let directories):
             var parts: [String] = []
             if notes > 0 { parts.append(notes == 1 ? "1 note" : "\(notes) notes") }
@@ -231,6 +241,18 @@ public final class NotesStore: @unchecked Sendable {
         return load(writing: false).tabs.first { NotesStore.nameKey($0.title) == want && $0.url.standardizedFileURL.path != skip }?.title
     }
 
+    /// The directory (or note) in `parent` that already has this name — same kind only: a note and a directory may
+    /// share a name — leaving out the item `except` (the one being renamed or moved). Returns it with the title of
+    /// `parent`. Names must be different within one place; the same name in another tab or directory is fine
+    /// (Matt, Dec 7 2026).
+    public func sibling(named title: String, kind: NodeKind, in parent: URL, except: URL? = nil) -> (title: String, place: String)? {
+        let want = NotesStore.nameKey(title)
+        let skip = except?.standardizedFileURL.path, parentPath = parent.standardizedFileURL.path
+        guard let place = load(writing: false).all.first(where: { $0.url.standardizedFileURL.path == parentPath }) else { return nil }
+        guard let found = place.children.first(where: { $0.kind == kind && NotesStore.nameKey($0.title) == want && $0.url.standardizedFileURL.path != skip }) else { return nil }
+        return (found.title, place.title)
+    }
+
     static func nameKey(_ title: String) -> String {
         title.trimmingCharacters(in: .whitespacesAndNewlines).folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
     }
@@ -258,6 +280,7 @@ public final class NotesStore: @unchecked Sendable {
         try check(parent)
         guard !isRoot(parent), !isNote(parent) else { throw StoreError.wrongPlace("A directory goes in a tab or in another directory.") }
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let taken = sibling(named: t.isEmpty ? "Untitled" : t, kind: .directory, in: parent) { throw StoreError.nameTaken(kind: .directory, title: taken.title, place: taken.place) }
         // a directory may not take a note's or a tab's ending by accident — it is told apart by what it holds
         let name = Naming.unique(t, suffix: "", in: parent)
         let folder = parent.appendingPathComponent(name, isDirectory: true)
@@ -275,6 +298,7 @@ public final class NotesStore: @unchecked Sendable {
         try check(parent)
         guard !isRoot(parent), !isNote(parent) else { throw StoreError.wrongPlace("A note goes in a tab or in a directory.") }
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let taken = sibling(named: t.isEmpty ? "Untitled" : t, kind: .note, in: parent) { throw StoreError.nameTaken(kind: .note, title: taken.title, place: taken.place) }
         let name = Naming.unique(t, suffix: Naming.noteSuffix, in: parent)
         let folder = parent.appendingPathComponent(name, isDirectory: true)
         let existing = order(of: parent)
@@ -295,6 +319,10 @@ public final class NotesStore: @unchecked Sendable {
         guard !t.isEmpty else { throw StoreError.failed("A name can't be empty.") }
         if isTab(folder), let taken = tabNamed(t, except: folder) { throw StoreError.tabNameTaken(taken) }
         let parent = folder.deletingLastPathComponent()
+        if !isTab(folder) {
+            let kind: NodeKind = isNote(folder) ? .note : .directory
+            if let taken = sibling(named: t, kind: kind, in: parent, except: folder) { throw StoreError.nameTaken(kind: kind, title: taken.title, place: taken.place) }
+        }
         let suffix = isNote(folder) ? Naming.noteSuffix : (isTab(folder) ? Naming.tabSuffix : "")
         try change(folder) { $0["title"] = .string(t) }
         let old = folder.lastPathComponent
@@ -361,6 +389,11 @@ public final class NotesStore: @unchecked Sendable {
             try setOrder(place(old, in: order(of: oldParent)), of: oldParent)
             return folder
         }
+        // checked before anything is moved: the place it is going to must not already have one of that name
+        let kind: NodeKind = isNote(folder) ? .note : .directory
+        let title = readYaml(metaFile(folder)).string("title").flatMap { $0.isEmpty ? nil : $0 }
+            ?? Naming.title(fromFolder: old, suffix: kind == .note ? Naming.noteSuffix : "")
+        if let taken = sibling(named: title, kind: kind, in: newParent) { throw StoreError.cannotMoveNameTaken(kind: kind, title: taken.title, place: taken.place) }
         var name = old
         let taken = Set(((try? fm.contentsOfDirectory(atPath: newParent.path)) ?? []).map { $0.lowercased() })
         if taken.contains(name.lowercased()) {

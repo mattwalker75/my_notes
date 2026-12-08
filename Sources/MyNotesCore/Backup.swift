@@ -239,6 +239,11 @@ public enum Backup {
             // tabs need names of their own: a second copy of the same tab is "… restore 2"
             let base = newTitle; var n = 2
             while store.tabNamed(newTitle, except: dest) != nil { newTitle = "\(base) \(n)"; n += 1 }
+        } else {
+            // and so do directories and notes in one place
+            let kind: NodeKind = store.isNote(dest) ? .note : .directory
+            let base = newTitle; var n = 2
+            while store.sibling(named: newTitle, kind: kind, in: parent, except: dest) != nil { newTitle = "\(base) \(n)"; n += 1 }
         }
         y["title"] = .string(newTitle)
         if y.string("id") == nil { y["id"] = .string(UUID().uuidString) }
