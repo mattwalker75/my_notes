@@ -35,8 +35,7 @@ Click in the note and type. It saves itself a moment after you stop, and wheneve
 |---|---|
 | Typeface and size menus | Change the selected text, or what you type next |
 | **B**, *I*, U | Bold, italic, underline |
-| Bulleted list | Turns the lines into bullets (again to turn them back) |
-| Checklist | Turns the lines into checkboxes; click a box to tick it |
+| List menu (No List / Bullets / Checklist) | Turns the lines into bullets or checkboxes, or back into plain text; the menu shows what the line is now. Click a checkbox to tick it |
 | Move out / Move in | One level of indent less / more |
 | Left / Centre / Right menu | Lines the paragraph up on the left, in the middle or on the right; the menu shows how it is lined up now |
 | Link | A web address with a friendly name |

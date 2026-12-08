@@ -157,6 +157,14 @@ final class NoteTextView: NSTextView {
         }
     }
 
+    /// Makes the selected paragraphs plain text, bullets or checkboxes (a checkbox that is already ticked stays ticked).
+    func setList(_ wanted: ParaKind) {
+        changeParagraphs { p in
+            if case .check = wanted, case .check(let done) = kind(of: p) { setParagraph(p, kind: .check(done), indent: indent(of: p)) }
+            else { setParagraph(p, kind: wanted, indent: indent(of: p)) }
+        }
+    }
+
     func shiftIndent(_ by: Int) {
         changeParagraphs { p in setParagraph(p, kind: kind(of: p), indent: indent(of: p) + by) }
     }
@@ -712,6 +720,8 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         refreshState()
     }
 
+    /// The list menu: no list, bullets or a checklist.
+    func setList(_ kind: ParaKind) { textView?.setList(kind) }
     func toggleBullets() { textView?.toggleList(.bullet) }
     func toggleChecklist() { textView?.toggleList(.check(false)) }
     func setAlign(_ a: ParaAlign) { textView?.setAlign(a) }
