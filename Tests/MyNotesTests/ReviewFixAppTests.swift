@@ -97,6 +97,53 @@ final class ReviewFixAppTests: XCTestCase {
         XCTAssertEqual(c.currentDoc().paras[3], Para(kind: .bullet, runs: [Run("four")]))
     }
 
+    /// Dragging a picture or a link to another place in the note (Matt, Dec 7 2026).
+    func testAPictureOrLinkCanBeMovedWithinTheNote() throws {
+        let c = EditorController(); let (tv, window) = windowed(c)
+        defer { window.close() }
+        let undo = try XCTUnwrap(tv.undoManager); undo.groupsByEvent = false
+        let image = NSImage(size: NSSize(width: 40, height: 20))
+        c.showPictures = true; c.pictureProvider = { $0 == "pic.png" ? image : nil }
+        let pic = Run("pic.png", link: Doc.attachmentLink("pic.png"))
+        let web = [Run("My ", link: "https://example.com"), Run("site", bold: true, link: "https://example.com")]
+        c.load(Doc(paras: [
+            Para(runs: [Run("first "), pic, Run(" line")]),
+            Para(kind: .check(false), indent: 1, align: .right, runs: [Run("a box")]),
+            Para(runs: [Run("see ")] + web + [Run(" here")]),
+        ]))
+        let s = tv.string as NSString
+        // the whole link is found from any character in it, though part of it is bold
+        let inWeb = s.range(of: "site").location
+        let webRange = try XCTUnwrap(tv.linkRange(at: inWeb))
+        XCTAssertEqual(s.substring(with: webRange), "My site")
+        XCTAssertEqual(tv.linkRange(at: s.range(of: "\u{FFFC}", options: [], range: NSRange(location: 6, length: 1)).location), NSRange(location: 6, length: 1))
+        XCTAssertNil(tv.linkRange(at: 0))
+
+        // the picture goes to the end of the note
+        XCTAssertTrue(tv.moveLink(NSRange(location: 6, length: 1), to: tv.string.count))
+        XCTAssertEqual(c.currentDoc().paras[0].runs, [Run("first  line")])
+        XCTAssertEqual(c.currentDoc().paras[2].runs.last, pic)
+        XCTAssertTrue(c.dirty)
+        // the link goes into the checkbox line: dropped on its marker it lands after the marker and takes on that line
+        let s2 = tv.string as NSString
+        let box = tv.paragraph(at: s2.range(of: "a box").location)
+        XCTAssertTrue(tv.moveLink(try XCTUnwrap(tv.linkRange(at: s2.range(of: "site").location)), to: box.location))
+        let doc = c.currentDoc()
+        XCTAssertEqual(doc.paras[1], Para(kind: .check(false), indent: 1, align: .right, runs: web + [Run("a box")]))
+        XCTAssertEqual(doc.paras[2].runs, [Run("see  here"), pic])
+        XCTAssertEqual(doc.attachmentNames, ["pic.png"], "the picture is still the same file's link")
+        // dropped on itself, or just beside itself: nothing changes
+        let s3 = tv.string as NSString
+        let w = try XCTUnwrap(tv.linkRange(at: s3.range(of: "site").location))
+        XCTAssertFalse(tv.moveLink(w, to: w.location + 2)); XCTAssertFalse(tv.moveLink(w, to: w.location)); XCTAssertFalse(tv.moveLink(w, to: NSMaxRange(w)))
+        XCTAssertEqual(c.currentDoc(), doc)
+        // one Undo puts it back
+        XCTAssertTrue(tv.moveLink(w, to: 0))
+        XCTAssertEqual(c.currentDoc().paras[0].runs, web + [Run("first  line")])
+        undo.undo()
+        XCTAssertEqual(c.currentDoc(), doc)
+    }
+
     /// 6 — starting a search, or the editor's pane going away, never loses what was just typed.
     func testTypingIsKeptWhenASearchStartsOrTheEditorGoesAway() throws {
         let m = try makeModel()

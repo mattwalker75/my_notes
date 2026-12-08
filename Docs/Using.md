@@ -56,6 +56,9 @@ Copy a file in Finder and paste it into the note, drop it on the note, or use th
 into the note's own `attachments` folder (the original stays where it was) and a link appears where the cursor is.
 A copied picture or screenshot can be pasted the same way.
 
+**Moving a picture or a link**: press on it, hold, and drag it to another place in the note; the insertion point
+shows where it will land. This works for pictures, file links and web links.
+
 Click a link or a picture to open the file in its own window, which you can move anywhere. From there:
 
 - **Download…** saves a copy wherever you choose;

@@ -58,5 +58,7 @@ Added the same day, after Matt's first try:
 - **Dragging in the tree can place things precisely.** Drop on a row's top or bottom edge to put the item before or
   after it (a line shows where), or on the middle of a directory to put it inside. A note can now go above the first
   directory of a tab.
+- **Pictures and links can be dragged to another place in the note.** Press, hold and drag; the insertion point
+  shows where it will land. A plain click still opens them.
 - **An optional item by the clock in the menu bar** (Settings › General; off to begin with), like Data Syncer's: a
   search box, the six most recently changed notes, New Note, Open My Notes and Quit.

@@ -229,12 +229,91 @@ final class NoteTextView: NSTextView {
                 if isEditable { setParagraph(para, kind: .check(name == "check"), indent: indent(of: para)) }
                 return
             }
-            // a click on a picture or file link opens it (also while editing, where a click would otherwise only select)
-            if let name = RichText.fileName(ts.attribute(.link, at: i, effectiveRange: nil)), event.clickCount == 1, !event.modifierFlags.contains(.shift) {
-                if ts.attribute(.attachment, at: i, effectiveRange: nil) != nil { controller?.onOpenFile?(name); return }
+            // a picture or a link: press and drag moves it to another place in the note; a plain click opens it
+            if event.clickCount == 1, !event.modifierFlags.contains(.shift), let link = ts.attribute(.link, at: i, effectiveRange: nil), let range = linkRange(at: i) {
+                if isEditable, dragLink(range, from: event) { return }
+                if let name = RichText.fileName(link) { controller?.onOpenFile?(name) }
+                else if let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:)) { controller?.onOpenLink?(url) }
+                return
             }
         }
         super.mouseDown(with: event)
+    }
+
+    // MARK: moving a picture or a link by dragging it
+
+    /// The whole of the link (or picture) the character at `index` belongs to.
+    func linkRange(at index: Int) -> NSRange? {
+        guard let ts = textStorage, index < ts.length, let link = ts.attribute(.link, at: index, effectiveRange: nil) else { return nil }
+        // one link can be several runs (part of it bold): widen while the neighbours carry the same link
+        func same(_ at: Int) -> Bool { (ts.attribute(.link, at: at, effectiveRange: nil) as AnyObject?)?.isEqual(link) ?? false }
+        let para = paragraph(at: index)
+        var start = index, end = index + 1
+        while start > para.location, same(start - 1) { start -= 1 }
+        while end < NSMaxRange(para), end < ts.length, same(end) { end += 1 }
+        return NSRange(location: start, length: end - start)
+    }
+
+    /// Follows the mouse after a press on a link or picture. Returns false when the button came up without a drag
+    /// (a click); true when it was dragged, in which case the piece has been moved to where it was let go.
+    private func dragLink(_ range: NSRange, from down: NSEvent) -> Bool {
+        guard let window else { return false }
+        let start = down.locationInWindow
+        var dragging = false
+        while let e = window.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            let p = e.locationInWindow
+            if e.type == .leftMouseUp {
+                if dragging {
+                    NSCursor.arrow.set()
+                    moveLink(range, to: characterIndexForInsertion(at: convert(p, from: nil)))
+                }
+                return dragging
+            }
+            if !dragging, hypot(p.x - start.x, p.y - start.y) < 4 { continue }
+            dragging = true
+            NSCursor.closedHand.set()
+            autoscroll(with: e)
+            // the insertion point shows where it would land
+            setSelectedRange(NSRange(location: dropIndex(characterIndexForInsertion(at: convert(p, from: nil)), moving: range), length: 0))
+        }
+        return dragging
+    }
+
+    /// Where a piece dropped at `index` really goes: never inside a list marker, and nowhere when dropped on itself.
+    func dropIndex(_ index: Int, moving range: NSRange) -> Int {
+        guard let ts = textStorage else { return index }
+        var i = max(0, min(index, ts.length))
+        let para = paragraph(at: i)
+        if let m = marker(in: para), i < para.location + m.length { i = para.location + m.length }
+        if i > range.location && i < NSMaxRange(range) { i = range.location }
+        return i
+    }
+
+    /// Moves a link or picture to another place in the note, as one step for Undo. It takes on the paragraph it
+    /// lands in (its indent, list and alignment). Returns false when that is where it already was.
+    @discardableResult
+    func moveLink(_ range: NSRange, to index: Int) -> Bool {
+        guard let ts = textStorage, range.length > 0, NSMaxRange(range) <= ts.length else { return false }
+        let at = dropIndex(index, moving: range)
+        guard at < range.location || at > NSMaxRange(range) else { setSelectedRange(NSRange(location: NSMaxRange(range), length: 0)); return false }
+        let piece = NSMutableAttributedString(attributedString: ts.attributedSubstring(from: range))
+        // the paragraph style of where it lands, so one paragraph never ends up with two styles
+        let styleAt = at < ts.length ? at : max(0, ts.length - 1)
+        if ts.length > 0, let style = ts.attribute(.paragraphStyle, at: at > 0 && (at == ts.length || ns.character(at: at - 1) != 10) ? at - 1 : styleAt, effectiveRange: nil) {
+            piece.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: piece.length))
+        }
+        let dest = at > range.location ? at - range.length : at
+        undoManager?.beginUndoGrouping()
+        defer { undoManager?.endUndoGrouping() }
+        guard shouldChangeText(in: range, replacementString: "") else { return false }
+        ts.replaceCharacters(in: range, with: "")
+        didChangeText()
+        guard shouldChangeText(in: NSRange(location: dest, length: 0), replacementString: piece.string) else { return false }
+        ts.replaceCharacters(in: NSRange(location: dest, length: 0), with: piece)
+        didChangeText()
+        setSelectedRange(NSRange(location: dest + piece.length, length: 0))
+        scrollRangeToVisible(NSRange(location: dest, length: piece.length))
+        return true
     }
 
     // MARK: copy, paste, drop
