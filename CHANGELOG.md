@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.5.0 — Dec 7 2026 (the first version)
+## 1.0.0 — Dec 7 2026 (the first release)
+
+Everything below was built during the day as version 0.5.0 and became 1.0.0 that evening.
 
 - **Notes as plain folders and files.** The notes folder mirrors the window: one folder per tab (`My_work_tab`), per
   directory and per note (`…_note`), each note with a readable `note.yaml` and an `attachments` folder. Exact titles

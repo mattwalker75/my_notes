@@ -74,4 +74,4 @@ MYNOTES_HOME=/tmp/mn MYNOTES_SAMPLE=1 .build/debug/MyNotes
 - Nothing is deleted for good: removal goes through `NotesStore.trash` (the Mac's Trash). Files are written whole
   (`.atomic`).
 - A restore never overwrites.
-- One commit per change, with a CHANGELOG entry. The version stays 0.5.0 until Matt says to move it.
+- One commit per change, with a CHANGELOG entry. The version (1.0.0) changes only when Matt says so.
