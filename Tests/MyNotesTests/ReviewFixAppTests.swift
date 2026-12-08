@@ -375,6 +375,41 @@ final class ReviewFixAppTests: XCTestCase {
         XCTAssertEqual(Doc.parse(c.currentDoc().markup), c.currentDoc(), "and all of it is written and read back the same")
     }
 
+    /// Matt's bug (Dec 7 2026): Return under a table at the end of a note made the table's last row taller each time.
+    func testTypingUnderATableAtTheEndOfANoteStaysOutOfTheTable() throws {
+        let c = EditorController(); let (tv, window) = windowed(c)
+        defer { window.close() }
+        var table = NoteTable(rows: 2, columns: 2)
+        table.rows[1][1] = TableCell(paras: [Para(runs: [Run("last cell")])], background: "#FFF3B0")
+        for scale in [1.0, 1.5] {
+            c.setScale(scale)
+            c.load(Doc(paras: [Para(runs: [Run("above")]), Para(kind: .table(table))]))
+            // click under the table (the end of the note), then Return several times and type
+            tv.setSelectedRange(NSRange(location: tv.string.utf16.count, length: 0))
+            for _ in 0..<4 { tv.insertNewline(nil) }
+            tv.insertText("typed under it", replacementRange: NSRange(location: NSNotFound, length: 0))
+            tv.insertNewline(nil)
+            let doc = c.currentDoc()
+            XCTAssertEqual(doc.paras.count, 8, "above, the table, four empty lines, the typed line, one more")
+            XCTAssertEqual(doc.paras[1].kind, .table(table.tidied), "the table is exactly as it was: its last row did not grow")
+            XCTAssertEqual(doc.paras[6], Para(runs: [Run("typed under it")]), "ordinary text, not in a cell, not coloured")
+            XCTAssertEqual(doc.paras.dropFirst(2).filter { $0.kind != .plain }.count, 0)
+            XCTAssertNil(tv.block(at: tv.string.utf16.count - 1))
+            // and in the middle of a note: the line after a table that has text after it
+            c.load(Doc(paras: [Para(kind: .table(table)), Para(), Para(runs: [Run("below")])]))
+            let below = (tv.string as NSString).range(of: "below").location
+            tv.setSelectedRange(NSRange(location: below - 1, length: 0))
+            tv.insertNewline(nil); tv.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+            XCTAssertEqual(c.currentDoc().paras.map(\.text).suffix(3), ["", "x", "below"])
+            XCTAssertEqual(c.currentDoc().paras[0].kind, .table(table.tidied))
+            // typing INSIDE the last cell still goes into the cell
+            let cellEnd = (tv.string as NSString).range(of: "last cell").location + 9
+            tv.setSelectedRange(NSRange(location: cellEnd, length: 0))
+            tv.insertNewline(nil); tv.insertText("second line", replacementRange: NSRange(location: NSNotFound, length: 0))
+            XCTAssertEqual(tv.tableInfo(at: cellEnd)?.table.rows[1][1].paras.map(\.text), ["last cell", "second line"])
+        }
+    }
+
     /// 6 — starting a search, or the editor's pane going away, never loses what was just typed.
     func testTypingIsKeptWhenASearchStartsOrTheEditorGoesAway() throws {
         let m = try makeModel()

@@ -178,6 +178,7 @@ final class NoteTextView: NSTextView {
     // MARK: keys
 
     override func insertNewline(_ sender: Any?) {
+        keepTypingOutOfTheTable()
         let sel = selectedRange()
         let para = paragraph(at: sel.location)
         guard let m = marker(in: para) else { super.insertNewline(sender); return }
@@ -228,6 +229,7 @@ final class NoteTextView: NSTextView {
     /// What is typed on a line across the page goes into a new paragraph after it.
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let sel = selectedRange()
+        keepTypingOutOfTheTable()
         if replacementRange.location == NSNotFound, sel.length == 0, isEditable, kind(of: paragraph(at: sel.location)) == .rule { insertNewline(nil) }
         super.insertText(string, replacementRange: replacementRange)
     }
@@ -352,6 +354,23 @@ final class NoteTextView: NSTextView {
     }
 
     // MARK: a line across the page, and tables
+
+    /// With the insertion point in the paragraph just after a table, what is typed next must not belong to the
+    /// table. At the very end of a note that paragraph has no character of its own yet, and AppKit then takes the
+    /// style of the character before it — the last cell's — so every Return made the table's last row taller
+    /// (Matt's bug, Dec 7 2026). The style to type with is put right here.
+    func keepTypingOutOfTheTable() {
+        guard let ts = textStorage, ts.length > 0 else { return }
+        let sel = selectedRange()
+        guard sel.length == 0, sel.location > 0, sel.location <= ts.length else { return }
+        let inCellHere = sel.location < ts.length && block(at: sel.location) != nil
+        guard !inCellHere, ns.character(at: sel.location - 1) == 10, block(at: sel.location - 1) != nil,
+              RichText.block(of: typingAttributes[.paragraphStyle] as? NSParagraphStyle) != nil || typingAttributes[.paragraphStyle] == nil else { return }
+        var typing = typingAttributes
+        typing[.paragraphStyle] = RichText.paragraphStyle(kind: .plain, indent: 0, scale: standard.scale)
+        typing[.foregroundColor] = NSColor.labelColor
+        typingAttributes = typing
+    }
 
     /// The table cell the character at `index` is in.
     func block(at index: Int) -> NSTextTableBlock? {
@@ -1241,7 +1260,11 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         refreshState()
     }
 
-    func textViewDidChangeSelection(_ notification: Notification) { if !loading { refreshState() } }
+    func textViewDidChangeSelection(_ notification: Notification) {
+        guard !loading else { return }
+        textView?.keepTypingOutOfTheTable()
+        refreshState()
+    }
 
     func textView(_ textView: NSTextView, shouldChangeTypingAttributes old: [String: Any] = [:], toAttributes new: [NSAttributedString.Key: Any] = [:]) -> [NSAttributedString.Key: Any] {
         // what is typed next is never part of a marker, a link or a picture
