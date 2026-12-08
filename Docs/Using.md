@@ -112,7 +112,7 @@ hold notes**, delete, and turn it off again. Everything deleted goes to the Mac'
 
 - **General**: the notes folder, how many versions to keep, the deleting rule, the item by the clock, pictures in new notes.
 - **Appearance**: light / dark / match the Mac, the accent colour, the standard typeface and size, the size of the
-  note, plain or page view.
+  note, plain or page view (the note filling the window, or shown as a sheet of paper on a desk).
 
 ### Size of the note
 

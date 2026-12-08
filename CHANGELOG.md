@@ -64,5 +64,6 @@ Added the same day, after Matt's first try:
   for an attached file or picture, its name. The menu also has Open, Remove Link and Copy Address.
 - **Checkboxes tick in a note's own reading window.** The rest of that window stays read-only.
 - **Bullets and checklist are one menu in the formatting bar** (No List / Bulleted List / Checklist), like alignment.
+- **Plain view / Page view is chosen in Settings › Appearance only**; its switch was taken out of the formatting bar.
 - **An optional item by the clock in the menu bar** (Settings › General; off to begin with), like Data Syncer's: a
   search box, the six most recently changed notes, New Note, Open My Notes and Quit.

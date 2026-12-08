@@ -61,7 +61,8 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   Directories and notes may share names. Two tabs that already share a name are left as they are.
 - Icon: "Stack of notes" (slate tile, blue / pink / yellow sheets) — `icon/icon.svg`.
 - Look: mockup **A · Classic** with the coloured index tabs of **E · Paper**; a switch between the plain view and E's
-  page view; the formatting bar always at the top.
+  page view — in Settings › Appearance only (Matt took it out of the formatting bar, Dec 7 2026); the formatting bar
+  always at the top.
 - One `note.yaml` per note (metadata + Markdown-style body). Tabs end `_tab`, notes `_note`, directories nothing.
 - Own order by dragging, plus Sort by Name. A tab can hold notes directly.
 - Deletes go to the Trash. Autosave. Versions per note, how many set in Settings.

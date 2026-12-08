@@ -27,8 +27,8 @@ My Notes/                                   the notes folder you choose in Setti
 - **Attached files.** Paste or drop a file or picture into a note and it is copied into the note's own folder. Click
   it to see it in its own window (pictures, PDFs, Word, Excel and PowerPoint files, text, Markdown, JSON, YAML…),
   download a copy, or delete it. Pictures can be shown inside the note, at the size you choose, or kept as links.
-- **Two ways to look at a note.** Plain (the note fills the window) or Page (a sheet of paper on a desk). The
-  formatting bar stays at the top in both.
+- **Two ways to look at a note**, chosen in Settings: Plain (the note fills the window) or Page (a sheet of paper
+  on a desk). The formatting bar stays at the top in both.
 - **Search everything.** One box searches titles, text and tags across every tab and shows where each result is.
   Notes, directories and tabs can all have tags.
 - **Nothing is lost by accident.** Notes save themselves. Earlier versions of each note are kept (you choose how
