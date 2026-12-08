@@ -56,7 +56,7 @@ A copied picture or screenshot can be pasted the same way.
 
 ## Lines and tables
 
-The **+** at the right end of the formatting bar adds other things to a note:
+The **+** in the formatting bar, just after the versions (clock) button, adds other things to a note:
 
 - **Line Across the Page**: a separator line after the paragraph you are in, to split a note into sections. Click on
   the line and press Backspace to remove it.

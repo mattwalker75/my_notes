@@ -422,7 +422,6 @@ struct FormatBar: View {
 
     var body: some View {
         let s = editor.state
-        HStack(spacing: 0) {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 2) {
                 Menu {
@@ -473,21 +472,19 @@ struct FormatBar: View {
                 }
                 BarDivider()
                 BarButton(symbol: "clock.arrow.circlepath", help: "Earlier versions of this note") { model.sheet = .versions }
+                // just after the versions button: other things to put in a note
+                Menu {
+                    Button { editor.focus(); editor.insertRule() } label: { Label("Line Across the Page", systemImage: "minus") }
+                    Button { model.sheet = .newTable } label: { Label("Table…", systemImage: "tablecells") }
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).frame(width: 22)
+                }
+                .menuStyle(.borderlessButton).fixedSize().help("Add a line across the page or a table")
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             .frame(minWidth: 0)
         }
         .frame(maxWidth: .infinity)
-        // at the right end of the bar, whatever the window's width: other things to put in a note
-        Menu {
-            Button { editor.focus(); editor.insertRule() } label: { Label("Line Across the Page", systemImage: "minus") }
-            Button { model.sheet = .newTable } label: { Label("Table…", systemImage: "tablecells") }
-        } label: {
-            Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).frame(width: 22)
-        }
-        .menuStyle(.borderlessButton).fixedSize().help("Add a line across the page or a table")
-        .padding(.trailing, 12)
-        }
         .background(DS.bar(scheme))
     }
 
