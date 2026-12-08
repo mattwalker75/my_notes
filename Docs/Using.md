@@ -105,8 +105,8 @@ hold notes**, delete, and turn it off again. Everything deleted goes to the Mac'
 
 Settings › Appearance › **Size of the note** draws everything in a note larger or smaller, from 50% to 300%: text,
 lists, checkboxes and pictures. Only the view changes. The notes themselves, and the text sizes you chose in them,
-stay exactly as they are, so a note looks the same again at 100%. The same control is in the View menu: Make the
-Note Larger (⌥⌘+), Make the Note Smaller (⌥⌘−), Actual Size (⌥⌘0).
+stay exactly as they are, so a note looks the same again at 100%. The same control is in the View menu and on the
+keys other apps use for it: Make the Note Larger (⌘+), Make the Note Smaller (⌘−), Actual Size (⌘0).
 - **Backups**: see [Backups.md](Backups.md).
 
 ## Keys
@@ -118,8 +118,8 @@ Note Larger (⌥⌘+), Make the Note Smaller (⌥⌘−), Actual Size (⌥⌘0).
 | ⇧⌘F | Search |
 | ⌘F | Find inside the open note |
 | ⌘B / ⌘I / ⌘U | Bold / italic / underline |
-| ⌘+ / ⌘− | Bigger / smaller text (changes the note) |
-| ⌥⌘+ / ⌥⌘− / ⌥⌘0 | Draw the note larger / smaller / at actual size (changes only the view) |
+| ⌘+ / ⌘− / ⌘0 | Draw the note larger / smaller / at actual size (changes only the view) |
+| ⌥⌘+ / ⌥⌘− | Bigger / smaller text for the selection (changes the note) |
 | ⇧⌘L / ⇧⌘C | Bulleted list / checklist |
 | ⌘] / ⌘[ | Move in / out |
 | ⇧⌘[ / ⇧⌘\ / ⇧⌘] | Align left / centre / right |

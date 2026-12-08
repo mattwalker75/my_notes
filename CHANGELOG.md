@@ -31,7 +31,7 @@ Added the same day, after Matt's first try:
 - **Left, centre and right alignment**, as a menu in the formatting bar like the typeface and size (and in the Format menu). In the note file a centred or
   right-aligned line starts with `{center}` or `{right}`.
 - **Fixed: closing an attached file's preview window quit the app.** The preview was being closed twice.
-- **Size of the note** (Settings › Appearance, and the View menu): draw notes larger or smaller, 50% to 300%. Only
+- **Size of the note** (Settings › Appearance, the View menu, and ⌘+ / ⌘− / ⌘0 as in other apps): draw notes larger or smaller, 50% to 300%. Only
   the view changes; the notes and the text sizes chosen in them stay as they are.
 - **An optional item by the clock in the menu bar** (Settings › General; off to begin with), like Data Syncer's: a
   search box, the six most recently changed notes, New Note, Open My Notes and Quit.

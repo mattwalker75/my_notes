@@ -92,9 +92,9 @@ private struct FileItems: View {
 private struct ViewItems: View {
     @ObservedObject var model: AppModel
     var body: some View {
-                Button("Make the Note Larger") { model.zoom(1) }.keyboardShortcut("+", modifiers: [.command, .option]).disabled(model.settings.noteZoom >= AppSettings.zoomRange.upperBound)
-                Button("Make the Note Smaller") { model.zoom(-1) }.keyboardShortcut("-", modifiers: [.command, .option]).disabled(model.settings.noteZoom <= AppSettings.zoomRange.lowerBound)
-                Button("Actual Size") { model.zoom(0) }.keyboardShortcut("0", modifiers: [.command, .option]).disabled(model.settings.noteZoom == 100)
+                Button("Make the Note Larger") { model.zoom(1) }.keyboardShortcut("+", modifiers: .command).disabled(model.settings.noteZoom >= AppSettings.zoomRange.upperBound)
+                Button("Make the Note Smaller") { model.zoom(-1) }.keyboardShortcut("-", modifiers: .command).disabled(model.settings.noteZoom <= AppSettings.zoomRange.lowerBound)
+                Button("Actual Size") { model.zoom(0) }.keyboardShortcut("0", modifiers: .command).disabled(model.settings.noteZoom == 100)
                 Divider()
     }
 }
@@ -117,8 +117,9 @@ private struct FormatStyleItems: View {
         Button("Italic") { model.editor.toggleItalic() }.keyboardShortcut("i")
         Button("Underline") { model.editor.toggleUnderline() }.keyboardShortcut("u")
         Divider()
-        Button("Bigger Text") { model.editor.setSize(model.editor.state.size + 1) }.keyboardShortcut("+")
-        Button("Smaller Text") { model.editor.setSize(model.editor.state.size - 1) }.keyboardShortcut("-")
+        // ⌘+ / ⌘− belong to the view scale (View menu), as in other apps; changing the text itself takes Option too
+        Button("Bigger Text") { model.editor.setSize(model.editor.state.size + 1) }.keyboardShortcut("+", modifiers: [.command, .option])
+        Button("Smaller Text") { model.editor.setSize(model.editor.state.size - 1) }.keyboardShortcut("-", modifiers: [.command, .option])
     }
 }
 

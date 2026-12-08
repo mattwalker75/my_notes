@@ -135,7 +135,7 @@ private struct AppearancePane: View {
                         Text("\(model.settings.noteZoom)%").monospacedDigit().frame(width: 50, alignment: .trailing)
                         Button("Actual Size") { model.zoom(0) }.disabled(model.settings.noteZoom == 100)
                     }
-                    Hint("Draws everything in a note larger or smaller: text, lists, checkboxes and pictures. Only the view changes; the notes themselves and the sizes you chose in them stay as they are. Also in the View menu (Option-Command-plus and minus).")
+                    Hint("Draws everything in a note larger or smaller: text, lists, checkboxes and pictures. Only the view changes; the notes themselves and the sizes you chose in them stay as they are. Also in the View menu, and with Command-plus and Command-minus.")
                 }
             }
             SectionLabel("Note view")
