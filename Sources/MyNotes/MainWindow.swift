@@ -332,6 +332,7 @@ private struct RowDrop: DropDelegate {
 
 private struct EmptyNote: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: "note.text").font(.system(size: 40)).foregroundStyle(.tertiary)
@@ -341,7 +342,7 @@ private struct EmptyNote: View {
                 .disabled(model.currentTab == nil).padding(.top, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(DS.noteGround(scheme))
     }
 }
 
@@ -545,6 +546,6 @@ private struct SearchResults: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Theme.palette?.panel ?? Color(nsColor: .windowBackgroundColor))
     }
 }

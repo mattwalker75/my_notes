@@ -131,7 +131,7 @@ final class AppModel: ObservableObject {
         }
         if old.showEndOfNote != settings.showEndOfNote { editor.showEndOfNote = settings.showEndOfNote }
         if old.noteZoom != settings.noteZoom { editor.setScale(Double(settings.noteZoom) / 100) }
-        if old.accent != settings.accent { editor.redraw() }
+        if old.accent != settings.accent || old.theme != settings.theme { editor.redraw() }
     }
 
     private func fail(_ error: Error) { problem = error.localizedDescription }

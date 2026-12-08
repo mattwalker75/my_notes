@@ -52,6 +52,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// Where the notes are kept; nil = `Home.defaultNotesFolder()`.
     public var notesFolder: String?
     public var look = Look.system
+    /// The colour theme's name (Themes.swift in the app); "standard" = the Mac's own colours, light or dark as `look` says.
+    public var theme = "standard"
     /// The accent colour's name (Themes.swift in the app).
     public var accent = "yellow"
     /// Tabs and directories that still hold something can be deleted (for removing a lot at once). Off by default.
@@ -98,6 +100,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let d = AppSettings()
         notesFolder = try? c.decodeIfPresent(String.self, forKey: .notesFolder)
         look = (try? c.decodeIfPresent(Look.self, forKey: .look)) ?? d.look
+        theme = (try? c.decodeIfPresent(String.self, forKey: .theme)) ?? d.theme
         accent = (try? c.decodeIfPresent(String.self, forKey: .accent)) ?? d.accent
         allowDeletingWithData = (try? c.decodeIfPresent(Bool.self, forKey: .allowDeletingWithData)) ?? d.allowDeletingWithData
         versionsToKeep = AppSettings.clamp((try? c.decodeIfPresent(Int.self, forKey: .versionsToKeep)) ?? d.versionsToKeep, AppSettings.versionsRange)

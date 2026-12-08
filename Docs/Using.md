@@ -131,13 +131,14 @@ hold notes**, delete, and turn it off again. Everything deleted goes to the Mac'
 ## Settings
 
 - **General**: the notes folder, how many versions to keep, the deleting rule, the item by the clock, pictures in new notes.
-- **Appearance**: light / dark / match the Mac, the accent colour, the standard typeface and size, the size of the
+- **Appearance**: the colour theme (Standard, which is light / dark / match the Mac, or one of eight others: Paper,
+  Sky, Mint and Rose are light; Midnight, Forest, Graphite and Plum are dark), the accent colour, the standard typeface and size, the size of the
   note, plain or page view (the note filling the window, or shown as a sheet of paper on a desk).
 
 ### The end-of-note mark
 
-Under the last line of every note there is a faint line with the words "End of note". Blank lines at the end of a
-note sit above it, so you can see at a glance whether you are at the real end or just looking at empty space. It
+Under the last line of every note there is a faint line with the words "End of note", and everything below it is
+lightly tinted down to the bottom of the window. Blank lines at the end of a note sit above the line, so you can see at a glance whether you are at the real end or just looking at empty space. It
 is only drawn on screen and is never part of the note. Turn it off or on in Settings › Appearance › **Show where a
 note ends**.
 

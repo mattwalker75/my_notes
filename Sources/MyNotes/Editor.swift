@@ -58,16 +58,21 @@ final class NoteTextView: NSTextView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard controller?.showEndOfNote ?? false, let r = endMarkRect(), r.intersects(dirtyRect.insetBy(dx: 0, dy: -4)) else { return }
+        guard controller?.showEndOfNote ?? false, let r = endMarkRect(), dirtyRect.maxY >= r.minY - 4 else { return }
+        // everything below the mark is tinted, down to the bottom of the pane: past here there is no note
+        let midLine = (r.minY + r.height / 2).rounded()
+        NSColor.labelColor.withAlphaComponent(0.055).setFill()
+        NSBezierPath(rect: NSRect(x: bounds.minX, y: midLine, width: bounds.width, height: max(0, bounds.maxY - midLine))).fill()
         // a faint line with the words in the middle: ── End of note ──
         let words = NSAttributedString(string: "End of note", attributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: .medium), .foregroundColor: NSColor.tertiaryLabelColor])
         let size = words.size()
         let midY = (r.minY + r.height / 2).rounded()
         let gap: CGFloat = 8
         let textX = (r.midX - size.width / 2).rounded()
-        NSColor.tertiaryLabelColor.withAlphaComponent(0.35).setFill()
-        NSRect(x: r.minX, y: midY, width: max(0, textX - gap - r.minX), height: 1).fill()
-        NSRect(x: textX + size.width + gap, y: midY, width: max(0, r.maxX - (textX + size.width + gap)), height: 1).fill()
+        // the line runs the whole width of the pane, as the top edge of the tint
+        NSColor.tertiaryLabelColor.withAlphaComponent(0.45).setFill()
+        NSRect(x: bounds.minX, y: midY, width: max(0, textX - gap - bounds.minX), height: 1).fill()
+        NSRect(x: textX + size.width + gap, y: midY, width: max(0, bounds.maxX - (textX + size.width + gap)), height: 1).fill()
         words.draw(at: NSPoint(x: textX, y: midY - size.height / 2))
     }
 

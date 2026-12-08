@@ -3,13 +3,15 @@ import SwiftUI
 import MyNotesCore
 
 struct SettingsView: View {
+    /// The pane showing: "general", "appearance" or "backups".
+    @State var pane = "general"
     var body: some View {
-        TabView {
-            GeneralPane().tabItem { Label("General", systemImage: "gearshape") }
-            AppearancePane().tabItem { Label("Appearance", systemImage: "paintbrush") }
-            BackupsPane().tabItem { Label("Backups", systemImage: "externaldrive") }
+        TabView(selection: $pane) {
+            GeneralPane().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
+            AppearancePane().tabItem { Label("Appearance", systemImage: "paintbrush") }.tag("appearance")
+            BackupsPane().tabItem { Label("Backups", systemImage: "externaldrive") }.tag("backups")
         }
-        .frame(width: 620, height: 680)
+        .frame(width: 640, height: 720)
     }
 }
 
@@ -87,12 +89,22 @@ private struct AppearancePane: View {
 
     var body: some View {
         Pane {
-            SectionLabel("Look")
+            SectionLabel("Colour theme")
             Card {
-                Picker("", selection: $model.settings.look) {
-                    ForEach(Look.allCases, id: \.self) { Text($0.label).tag($0) }
+                VStack(alignment: .leading, spacing: 10) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
+                        ForEach(ColorTheme.allCases) { theme in ThemeSwatch(theme: theme, on: model.settings.theme == theme.rawValue) { model.settings.theme = theme.rawValue } }
+                    }
+                    if model.settings.theme == ColorTheme.standard.rawValue {
+                        Picker("", selection: $model.settings.look) {
+                            ForEach(Look.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 360)
+                        Hint("Standard uses the Mac's own colours: light, dark, or whichever the Mac is using.")
+                    } else {
+                        Hint("This theme is \((ColorTheme(rawValue: model.settings.theme)?.palette?.dark ?? false) ? "dark" : "light") by itself. Choose Standard to follow the Mac's light or dark look. The accent colour below works with every theme.")
+                    }
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 360)
             }
             SectionLabel("Accent colour")
             Card {
@@ -156,6 +168,43 @@ private struct AppearancePane: View {
                 }
             }
         }
+    }
+}
+
+/// A small picture of a theme (its bar, tree and note colours) to click.
+private struct ThemeSwatch: View {
+    @Environment(\.colorScheme) private var scheme
+    let theme: ColorTheme
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let p = theme.palette
+        Button(action: action) {
+            VStack(spacing: 5) {
+                VStack(spacing: 0) {
+                    (p?.bar ?? Color(white: scheme == .dark ? 0.2 : 0.9)).frame(height: 11)
+                    HStack(spacing: 0) {
+                        (p?.panel ?? Color(white: scheme == .dark ? 0.14 : 0.95)).frame(width: 28)
+                        ZStack(alignment: .topLeading) {
+                            p?.note ?? Color(nsColor: .textBackgroundColor)
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(0..<3, id: \.self) { i in
+                                    RoundedRectangle(cornerRadius: 1).fill((p.map { $0.dark ? Color.white : Color.black } ?? Color.primary).opacity(0.45)).frame(width: i == 2 ? 26 : 46, height: 2.5)
+                                }
+                            }
+                            .padding(7)
+                        }
+                    }
+                }
+                .frame(height: 52)
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(on ? Theme.accent : Color.primary.opacity(0.18), lineWidth: on ? 2.5 : 1))
+                Text(theme.label).font(.system(size: 12, weight: on ? .semibold : .regular))
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(theme.label) theme")
     }
 }
 

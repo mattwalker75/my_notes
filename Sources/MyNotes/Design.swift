@@ -20,15 +20,15 @@ enum DS {
     static func surface(_ s: ColorScheme) -> Color { s == .dark ? Color.white.opacity(0.06) : Color(nsColor: .controlBackgroundColor) }
     static func edge(_ s: ColorScheme) -> Color { s == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.09) }
     /// the folder tree's ground
-    static func panel(_ s: ColorScheme) -> Color { s == .dark ? Color.black.opacity(0.18) : Color.black.opacity(0.03) }
+    static func panel(_ s: ColorScheme) -> Color { Theme.palette?.panel ?? (s == .dark ? Color.black.opacity(0.18) : Color.black.opacity(0.03)) }
     static func hover(_ s: ColorScheme) -> Color { s == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.05) }
     /// the strip the tabs and the formatting bar sit on
-    static func bar(_ s: ColorScheme) -> Color { s == .dark ? Color(white: 0.13) : Color(white: 0.955) }
+    static func bar(_ s: ColorScheme) -> Color { Theme.palette?.bar ?? (s == .dark ? Color(white: 0.13) : Color(white: 0.955)) }
     /// the note's ground in the plain view
-    static func noteGround(_ s: ColorScheme) -> Color { Color(nsColor: .textBackgroundColor) }
+    static func noteGround(_ s: ColorScheme) -> Color { Theme.palette?.note ?? Color(nsColor: .textBackgroundColor) }
     /// the page view: the desk behind the page, and the page
-    static func desk(_ s: ColorScheme) -> Color { s == .dark ? Color(red: 0.07, green: 0.075, blue: 0.085) : Color(red: 0.91, green: 0.885, blue: 0.83) }
-    static func page(_ s: ColorScheme) -> Color { s == .dark ? Color(red: 0.135, green: 0.14, blue: 0.155) : Color(red: 1.0, green: 0.992, blue: 0.972) }
+    static func desk(_ s: ColorScheme) -> Color { if let p = Theme.palette { return p.desk }; return s == .dark ? Color(red: 0.07, green: 0.075, blue: 0.085) : Color(red: 0.91, green: 0.885, blue: 0.83) }
+    static func page(_ s: ColorScheme) -> Color { if let p = Theme.palette { return p.page }; return s == .dark ? Color(red: 0.135, green: 0.14, blue: 0.155) : Color(red: 1.0, green: 0.992, blue: 0.972) }
 }
 
 /// A card: the surface colour and a hairline edge.

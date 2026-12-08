@@ -440,6 +440,22 @@ final class ReviewFixAppTests: XCTestCase {
         m.settings.showEndOfNote = false
         XCTAssertFalse(m.editor.showEndOfNote)
         XCTAssertFalse(SettingsStore(home: m.home).load().showEndOfNote)
+
+        // colour themes: Standard follows the Look; every other theme is light or dark by itself and brings its colours
+        XCTAssertEqual(m.settings.theme, "standard"); XCTAssertNil(Theme.palette)
+        m.settings.look = .dark
+        XCTAssertEqual(Theme.scheme(m.settings), .dark)
+        m.settings.theme = ColorTheme.paper.rawValue
+        XCTAssertEqual(Theme.scheme(m.settings), .light, "Paper is a light theme whatever the Look says")
+        XCTAssertNotNil(Theme.palette); XCTAssertEqual(Theme.palette?.dark, false)
+        m.settings.theme = ColorTheme.midnight.rawValue
+        XCTAssertEqual(Theme.scheme(m.settings), .dark); XCTAssertEqual(Theme.palette?.dark, true)
+        XCTAssertEqual(SettingsStore(home: m.home).load().theme, "midnight")
+        m.settings.theme = "no such theme"
+        XCTAssertNil(Theme.palette, "an unknown name in the settings file is the Standard theme")
+        m.settings.theme = "standard"; m.settings.look = .system
+        XCTAssertNil(Theme.scheme(m.settings))
+        XCTAssertEqual(ColorTheme.allCases.filter { $0.palette?.dark == false }.count, 4); XCTAssertEqual(ColorTheme.allCases.filter { $0.palette?.dark == true }.count, 4)
     }
 
     /// 6 — starting a search, or the editor's pane going away, never loses what was just typed.

@@ -37,7 +37,7 @@ enum Windows {
         let key = "file:" + url.path
         show(key: key, title: url.lastPathComponent, size: NSSize(width: 760, height: 620)) {
             AnyView(FilePreview(url: url, noteID: noteID, key: key).environmentObject(model)
-                .preferredColorScheme(model.settings.look.colorScheme).tint(Theme.accent).font(DS.body))
+                .preferredColorScheme(Theme.scheme(model.settings)).tint(Theme.accent).font(DS.body))
         }
     }
 
@@ -45,7 +45,7 @@ enum Windows {
         guard let node = model.library.node(id), node.kind == .note else { return }
         show(key: "note:" + id, title: node.title, size: NSSize(width: 680, height: 720)) {
             AnyView(NoteReader(noteID: id).environmentObject(model)
-                .preferredColorScheme(model.settings.look.colorScheme).tint(Theme.accent).font(DS.body))
+                .preferredColorScheme(Theme.scheme(model.settings)).tint(Theme.accent).font(DS.body))
         }
     }
 }

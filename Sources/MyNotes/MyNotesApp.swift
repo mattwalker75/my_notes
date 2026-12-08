@@ -19,7 +19,7 @@ struct MyNotesApp: App {
         Window("My Notes", id: "main") {
             MainWindow()
                 .environmentObject(model)
-                .preferredColorScheme(model.settings.look.colorScheme)
+                .preferredColorScheme(Theme.scheme(model.settings))
                 .tint(Theme.accent)
                 .font(DS.body)
                 .frame(minWidth: 900, minHeight: 560)
@@ -37,7 +37,7 @@ struct MyNotesApp: App {
         MenuBarExtra(isInserted: menuBarShown) {
             MenuBarPanel()
                 .environmentObject(model)
-                .preferredColorScheme(model.settings.look.colorScheme)
+                .preferredColorScheme(Theme.scheme(model.settings))
                 .tint(Theme.accent)
         } label: {
             Image(systemName: "note.text").accessibilityLabel("My Notes")
@@ -47,7 +47,7 @@ struct MyNotesApp: App {
         Settings {
             SettingsView()
                 .environmentObject(model)
-                .preferredColorScheme(model.settings.look.colorScheme)
+                .preferredColorScheme(Theme.scheme(model.settings))
                 .tint(Theme.accent)
                 .font(DS.body)
         }
@@ -194,16 +194,17 @@ enum DevHooks {
         guard !(env[Home.environmentKey] ?? "").isEmpty else { return }
         if env["MYNOTES_SAMPLE"] == "1" { Sample.addIfEmpty(model) }
         if let look = env["MYNOTES_LOOK"].flatMap(Look.init(rawValue:)) { model.settings.look = look }
+        if let theme = env["MYNOTES_THEME"], ColorTheme(rawValue: theme) != nil { model.settings.theme = theme }
         if let page = env["MYNOTES_PAGE"] { model.settings.paperView = page == "1" }
         if let z = env["MYNOTES_ZOOM"].flatMap(Int.init) { model.settings.noteZoom = min(max(z, AppSettings.zoomRange.lowerBound), AppSettings.zoomRange.upperBound) }
         if let q = env["MYNOTES_SEARCH"], !q.isEmpty { model.query = q }
         if let title = env["MYNOTES_NOTE"], let n = model.library.all.first(where: { $0.kind == .note && $0.title == title }) { model.reveal(n.id) }
         if let on = env["MYNOTES_MENUBAR"] { model.settings.menuBarItem = on == "1" }
-        if env["MYNOTES_SETTINGS"] == "1" {
+        if let pane = env["MYNOTES_SETTINGS"], !pane.isEmpty {
             // the Settings scene can't be opened from code on every macOS: for pictures, the same view in a plain window
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 720), styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.title = "Settings"; w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: SettingsView().environmentObject(model).preferredColorScheme(model.settings.look.colorScheme).tint(Theme.accent).font(DS.body))
+            w.contentView = NSHostingView(rootView: SettingsView(pane: pane == "1" ? "general" : pane).environmentObject(model).preferredColorScheme(Theme.scheme(model.settings)).tint(Theme.accent).font(DS.body))
             w.center(); w.makeKeyAndOrderFront(nil)
         }
         if let s = env["MYNOTES_SHEET"] {
@@ -217,7 +218,7 @@ enum DevHooks {
                 // the menu bar panel can't be opened from code: for pictures, the same view in a plain window
                 let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 360), styleMask: [.titled, .closable], backing: .buffered, defer: false)
                 w.title = "Menu bar panel"; w.isReleasedWhenClosed = false
-                w.contentView = NSHostingView(rootView: MenuBarPanel().environmentObject(model).preferredColorScheme(model.settings.look.colorScheme).tint(Theme.accent))
+                w.contentView = NSHostingView(rootView: MenuBarPanel().environmentObject(model).preferredColorScheme(Theme.scheme(model.settings)).tint(Theme.accent))
                 w.center(); w.makeKeyAndOrderFront(nil)
             case "preview", "previewClose":
                 // attaches a small picture to the open note and opens its preview; "previewClose" then closes that window

@@ -32,13 +32,62 @@ enum Accent: String, CaseIterable, Identifiable {
     }
 }
 
+/// A colour theme: the grounds of the window's parts. "Standard" has none of its own (the Mac's colours, light or
+/// dark as the Look says); every other theme is wholly light or wholly dark and decides that itself.
+enum ColorTheme: String, CaseIterable, Identifiable {
+    case standard, paper, sky, mint, rose, midnight, forest, graphite, plum
+    var id: String { rawValue }
+    var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+
+    struct Palette {
+        var dark: Bool
+        /// the strip the tabs and the formatting bar sit on
+        var bar: Color
+        /// the folder tree
+        var panel: Color
+        /// the note in the plain view
+        var note: Color
+        /// the page view: the desk and the page
+        var desk: Color
+        var page: Color
+    }
+
+    private static func c(_ hex: Int) -> Color {
+        Color(.sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+
+    var palette: Palette? {
+        let c = ColorTheme.c
+        switch self {
+        case .standard: return nil
+        case .paper: return Palette(dark: false, bar: c(0xEFE9DD), panel: c(0xF6F1E7), note: c(0xFFFDF8), desk: c(0xE9E1D1), page: c(0xFFFDF8))
+        case .sky: return Palette(dark: false, bar: c(0xE3ECF6), panel: c(0xEDF3FA), note: c(0xFBFDFF), desk: c(0xD6E3F1), page: c(0xFFFFFF))
+        case .mint: return Palette(dark: false, bar: c(0xE1EFE7), panel: c(0xEBF5EF), note: c(0xFAFEFB), desk: c(0xD3E7DC), page: c(0xFFFFFF))
+        case .rose: return Palette(dark: false, bar: c(0xF5E6EA), panel: c(0xFAEFF2), note: c(0xFFFCFD), desk: c(0xEFD9DF), page: c(0xFFFFFF))
+        case .midnight: return Palette(dark: true, bar: c(0x161D2B), panel: c(0x121826), note: c(0x0F1522), desk: c(0x0A0F19), page: c(0x182033))
+        case .forest: return Palette(dark: true, bar: c(0x16241D), panel: c(0x111D17), note: c(0x0E1813), desk: c(0x0A120E), page: c(0x17271F))
+        case .graphite: return Palette(dark: true, bar: c(0x252528), panel: c(0x1D1D20), note: c(0x18181A), desk: c(0x101012), page: c(0x242427))
+        case .plum: return Palette(dark: true, bar: c(0x261B2C), panel: c(0x1F1625), note: c(0x1A1220), desk: c(0x120C17), page: c(0x291D31))
+        }
+    }
+}
+
 /// What the views use. Set by AppModel whenever the settings change; read on the main thread.
 enum Theme {
     nonisolated(unsafe) static var accentNS: NSColor = Accent.yellow.nsColor
     static var accent: Color { Color(nsColor: accentNS) }
+    /// The colour theme in force (nil = Standard).
+    nonisolated(unsafe) static var palette: ColorTheme.Palette?
 
     @MainActor static func apply(_ s: AppSettings) {
         accentNS = (Accent(rawValue: s.accent) ?? .yellow).nsColor
+        palette = (ColorTheme(rawValue: s.theme) ?? .standard).palette
+    }
+
+    /// Light or dark, as the theme decides; with the Standard theme, as the Look says (nil = follow the Mac).
+    static func scheme(_ s: AppSettings) -> ColorScheme? {
+        if let p = (ColorTheme(rawValue: s.theme) ?? .standard).palette { return p.dark ? .dark : .light }
+        return s.look.colorScheme
     }
 
     /// A tab's colour: the sheet colours of the app's icon first.

@@ -57,13 +57,14 @@ MYNOTES_HOME=/tmp/mn MYNOTES_SAMPLE=1 .build/debug/MyNotes
 | `MYNOTES_HOME=<folder>` | the app's own folder; notes then go in `<folder>/Notes`. The hooks below work only with it. |
 | `MYNOTES_SAMPLE=1` | fills an empty notes folder with an example |
 | `MYNOTES_LOOK=light\|dark` | the look for this run |
+| `MYNOTES_THEME=<name>` | the colour theme (standard, paper, sky, mint, rose, midnight, forest, graphite, plum) |
 | `MYNOTES_PAGE=1\|0` | page view or plain view |
 | `MYNOTES_ZOOM=<percent>` | the size the note is drawn at (50–300) |
 | `MYNOTES_SEARCH=<words>` | starts with these words in the search box |
 | `MYNOTES_NOTE=<title>` | opens the note with that title |
 | `MYNOTES_MENUBAR=1\|0` | turns the item by the clock on or off |
 | `MYNOTES_SHEET=versions\|link\|newNote\|tags\|noteWindow\|menubar\|preview\|previewClose` | opens that sheet or window (`menubar` = the menu bar panel in a plain window; `previewClose` opens a picture's preview and closes it again) |
-| `MYNOTES_SETTINGS=1` | shows the Settings view in a plain window |
+| `MYNOTES_SETTINGS=1\|appearance\|backups` | shows the Settings view (that pane) in a plain window |
 | `MYNOTES_SNAP=<folder>` | after a moment draws each of the app's own windows into a PNG there, then quits (`MYNOTES_SNAP_WAIT=<seconds>`) |
 
 ## Rules
