@@ -35,6 +35,12 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   Undo step); never edit blocks in place except while a line is being dragged. `setParagraph` must keep
   `textBlocks`. A table is always followed by a paragraph (`Doc.tidied`). A line across the page is a paragraph
   whose marker is the line (`.rule`); list / indent / alignment changes skip it.
+- Things side by side (`SideBySide`, `ParaKind.columns`) are a second, invisible text table (`LayoutTable`, told
+  apart by its class) with one row; a table in a column carries BOTH blocks, the column's first. So: "the table
+  cell here" is `block(at:)` (real tables only), "the column here" is `layoutBlock(at:)`, and anything that guards
+  structure (Backspace at a start, typing after the end) uses `innermost(at:)`. Reading folds blocks outermost
+  first (`RichText.fold`). No side-by-side inside a side-by-side or a table (`tidied` opens it out). Matt chose
+  this (option A) over tables as movable objects, Dec 7 2026.
 - The menu bar panel has ONE fixed size (`MenuBarPanel.height`): a panel that resizes with its content drifts away
   from the menu bar.
 - SwiftUI can rebuild the editor's view: the new text view takes over through `EditorController.adopt` (never assign

@@ -216,6 +216,65 @@ final class MarkupTests: XCTestCase {
         XCTAssertEqual(t, t.tidied, "never fewer than one row and one column"); XCTAssertEqual(t.rows.count, 1); XCTAssertEqual(t.columns, 1)
     }
 
+    func testThingsSideBySideAreWrittenReadably() {
+        let table = NoteTable(widths: [90, 90], rows: [[TableCell(paras: [Para(runs: [Run("Server", bold: true)])]), TableCell(paras: [Para(runs: [Run("Status")])], background: "#D3F5DC")]])
+        let side = SideBySide(widths: [170, 200.5, 260], columns: [
+            [Para(runs: [Run("rack.png", link: Doc.attachmentLink("rack.png"))])],
+            [Para(kind: .table(table))],
+            [Para(runs: [Run("Both servers are in the hall cupboard.")]), Para(kind: .check(false), indent: 1, runs: [Run("swap the disk")]), Para(), Para(runs: [Run("{column} is only text here")])],
+        ])
+        let d = Doc(paras: [Para(runs: [Run("Before")]), Para(kind: .columns(side)), Para(runs: [Run("{side-by-side} only looks like it")]), Para(kind: .columns(SideBySide(columns: 2)))])
+        XCTAssertEqual(d.markup, """
+        Before
+        {side-by-side widths="170,200.5,260"}
+        {column}
+        [rack.png](attachments/rack.png)
+        {column}
+        {table widths="90,90"}
+        | **Server** | {bg=#D3F5DC} Status |
+        {/table}
+
+        {column}
+        Both servers are in the hall cupboard.
+            - [ ] swap the disk
+
+        \\{column} is only text here
+        {/side-by-side}
+        \\{side-by-side} only looks like it
+        {side-by-side widths="220,220"}
+        {column}
+
+        {column}
+
+        {/side-by-side}
+
+        """)
+        XCTAssertEqual(Doc.parse(d.markup), d.tidied)
+        let note = NoteFile(title: "t", body: d.markup)
+        XCTAssertEqual(NoteFile(yaml: YamlDoc.parse(note.yaml.text), fallbackTitle: "").doc, d.tidied)
+        XCTAssertEqual(d.attachmentNames, ["rack.png"]); XCTAssertTrue(d.plainText.contains("hall cupboard")); XCTAssertTrue(d.plainText.contains("Server"))
+        // a checkbox in a column is found by its paragraph's number in the text as shown:
+        // Before(0), rack(1), the table's two cells (2, 3), the paragraph after the table (4), the text (5), the box (6)
+        var ticked = d.tidied
+        XCTAssertTrue(ticked.setCheck(textParagraph: 6, done: true, words: "swap the disk"))
+        XCTAssertFalse(ticked.setCheck(textParagraph: 5, done: true, words: "Both servers are in the hall cupboard."))
+        guard case .columns(let after) = ticked.paras[1].kind else { return XCTFail() }
+        XCTAssertEqual(after.columns[2][1].kind, .check(true))
+        // by hand, damaged, or nested: still reads, and never a side-by-side inside a side-by-side or a table
+        let hand = Doc.parse("{SIDE-BY-SIDE}\nno column line first\n{column}\nsecond\n{side-by-side}\n{column}\ninner\n{/side-by-side}\nstill in the second")
+        guard case .columns(let h) = hand.paras[0].kind else { return XCTFail() }
+        XCTAssertEqual(h.columns.map { $0.map(\.text) }, [["no column line first"], ["second"], ["inner"]], "an inner one just adds its columns; the outer one ends at the first closing line")
+        XCTAssertEqual(hand.paras.map(\.text).suffix(1), ["still in the second"])
+        XCTAssertEqual(h.widths, [220, 220, 220])
+        var t = NoteTable(rows: 1, columns: 1); t.rows[0][0].paras = [Para(kind: .columns(side))]
+        XCTAssertFalse(t.tidied.rows[0][0].paras.contains { if case .columns = $0.kind { return true }; return false })
+        var s = SideBySide(columns: 2); s.insertColumn(at: 1); s.removeColumn(at: 0)
+        XCTAssertEqual(s.columns.count, 2); s.removeColumn(at: 0); s.removeColumn(at: 0); XCTAssertEqual(s.columns.count, 1, "never fewer than one")
+        XCTAssertEqual(SideBySide(columns: 99).columns.count, SideBySide.maxColumns)
+        XCTAssertEqual(d.withoutColumns.paras.filter { if case .table = $0.kind { return true }; return false }.count, 1, "opened out, its table kept")
+        XCTAssertEqual(d.flattened.paras.filter { $0.kind == .plain || $0.kind == .check(false) }.count, d.flattened.paras.count)
+    }
+
     func testHandWrittenMarkdownIsUnderstood() {
         let d = Doc.parse("Title line\n\n- one\n\t- two\n- [X] three\n**b** and *i*")
         XCTAssertEqual(d.paras.map(\.kind), [.plain, .plain, .bullet, .bullet, .check(true), .plain])

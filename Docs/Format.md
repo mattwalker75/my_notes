@@ -89,6 +89,7 @@ block of text; `|2-` says so).
 | `{center} text` / `{right} text` | a centred / right-aligned paragraph (left-aligned needs nothing) |
 | `---` on a line of its own | a line across the page |
 | `{table widths="200,120"}` … `{/table}` | a table (see below) |
+| `{side-by-side widths="220,220"}` … `{/side-by-side}` | things side by side (see below) |
 | `**bold**`, `*italic*`, `<u>underline</u>` | styles |
 | `<font face="Georgia" size="18">text</font>` | another typeface and / or size (either part may be left out) |
 | `[name](https://example.com)` | a link |
@@ -112,6 +113,30 @@ block of text; `|2-` says so).
   inside the cell. `{bg=#RRGGBB}` at the start of a cell is its background colour.
 - A `|` that is part of the text is written `\|`.
 - A table is always followed by a paragraph (an empty line if nothing else), so there is somewhere to click after it.
+
+#### Things side by side
+
+```
+{side-by-side widths="150,210,230"}
+{column}
+Left column: plain text, or a picture.
+- [x] Done
+{column}
+{table widths="95,85"}
+| **Server** | **Status** |
+| mac-mini | {bg=#D3F5DC} Running |
+{/table}
+
+{column}
+Right column: both servers are in the hall cupboard.
+{/side-by-side}
+```
+
+- One row of columns with no lines around them. `widths` are the columns' widths in points.
+- After each `{column}` line come that column's own lines, written exactly as anywhere else: paragraphs, lists,
+  pictures, a line across, a table.
+- There is no side-by-side inside a side-by-side or inside a table. For a second row, write a second
+  `{side-by-side}` right under the first.
 
 ## Doing things by hand
 

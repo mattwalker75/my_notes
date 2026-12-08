@@ -45,6 +45,15 @@ enum Sample {
                     [TableCell(paras: [Para(runs: [Run("backup-disk")])]), TableCell(paras: [Para(runs: [Run("Check")])], background: "#FFF3B0"),
                      TableCell(paras: [Para(kind: .check(true), runs: [Run("Tested")]), Para(kind: .check(false), runs: [Run("Rotated")])])],
                 ]))),
+                Para(runs: [Run("Side by side", bold: true, size: 18)]),
+                Para(kind: .columns(SideBySide(widths: [150, 210, 230], columns: [
+                    [Para(runs: [Run("Left column: plain text, or a picture.")]), Para(kind: .check(true), runs: [Run("Done")]), Para(kind: .check(false), runs: [Run("To do")])],
+                    [Para(kind: .table(NoteTable(widths: [95, 85], heights: [], rows: [
+                        [TableCell(paras: [Para(runs: [Run("Server", bold: true)])], background: "#E5E7EB"), TableCell(paras: [Para(runs: [Run("Status", bold: true)])], background: "#E5E7EB")],
+                        [TableCell(paras: [Para(runs: [Run("mac-mini")])]), TableCell(paras: [Para(runs: [Run("Running")])], background: "#D3F5DC")],
+                    ])))],
+                    [Para(runs: [Run("Right column: both servers are in the hall cupboard. The backup disk is swapped every Friday.")])],
+                ]))),
                 Para(align: .center, runs: [Run("A centred line", italic: true)]),
                 Para(align: .right, runs: [Run("and one on the right")]),
             ])

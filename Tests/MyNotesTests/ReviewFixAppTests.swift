@@ -458,6 +458,104 @@ final class ReviewFixAppTests: XCTestCase {
         XCTAssertEqual(ColorTheme.allCases.filter { $0.palette?.dark == false }.count, 4); XCTAssertEqual(ColorTheme.allCases.filter { $0.palette?.dark == true }.count, 4)
     }
 
+    /// Things side by side: columns that hold text, pictures and tables (Matt chose this over movable tables, Dec 7 2026).
+    func testThingsSideBySideInTheEditor() throws {
+        let c = EditorController(); let (tv, window) = windowed(c)
+        defer { window.close() }
+        let undo = try XCTUnwrap(tv.undoManager)
+        let table = NoteTable(widths: [90, 90], heights: [0, 30], rows: [
+            [TableCell(paras: [Para(runs: [Run("Server", bold: true)])], background: "#E5E7EB"), TableCell(paras: [Para(runs: [Run("Status")])])],
+            [TableCell(paras: [Para(kind: .check(false), runs: [Run("patched")])]), TableCell()],
+        ])
+        let side = SideBySide(widths: [170, 200.5, 260], columns: [
+            [Para(runs: [Run("rack.png", link: Doc.attachmentLink("rack.png"))])],
+            [Para(kind: .table(table)), Para()],
+            [Para(runs: [Run("In the hall cupboard.")]), Para(kind: .bullet, indent: 1, align: .right, runs: [Run("swap the disk")])],
+        ])
+        let doc = Doc(paras: [Para(runs: [Run("Before")]), Para(kind: .columns(side)), Para(kind: .table(NoteTable(rows: 1, columns: 1))), Para(runs: [Run("After")])])
+        for scale in [1.0, 1.5, 0.6] {
+            let st = TextStandard(face: "", size: 15, scale: scale)
+            XCTAssertEqual(RichText.doc(from: RichText.attributed(doc, standard: st), standard: st), doc.tidied, "scale \(scale)")
+        }
+        c.load(doc)
+        XCTAssertEqual(c.currentDoc(), doc.tidied)
+        func at(_ word: String) -> Int { (tv.string as NSString).range(of: word).location }
+        func sideNow() -> SideBySide? { if case .columns(let s)? = c.currentDoc().paras.first(where: { if case .columns = $0.kind { return true }; return false })?.kind { return s }; return nil }
+
+        // where things are
+        XCTAssertEqual(tv.layoutInfo(at: at("hall"))?.column, 2); XCTAssertEqual(tv.layoutInfo(at: at("hall"))?.side, side.tidied)
+        XCTAssertEqual(tv.layoutInfo(at: at("patched"))?.column, 1, "a table in a column is in that column")
+        XCTAssertEqual(tv.tableInfo(at: at("patched"))?.table, table.tidied, "and reads as its own table")
+        XCTAssertNil(tv.layoutInfo(at: at("Before"))); XCTAssertNil(tv.layoutInfo(at: at("After") - 1), "the table after the columns is not in them")
+
+        // typing, lists and alignment in a column stay in the column; so do changes to the table in the middle one
+        tv.setSelectedRange(NSRange(location: at("hall cupboard.") + 14, length: 0))
+        tv.insertText(" Really.", replacementRange: NSRange(location: NSNotFound, length: 0))
+        c.toggleChecklist(); c.setAlign(.center)
+        tv.changeTable(at: at("patched")) { t, i in t.insertColumn(at: 2); t.rows[i.row][i.column].background = "#FFF3B0" }
+        tv.setSelectedRange(NSRange(location: at("Status"), length: 0)); tv.insertTab(nil)   // into the new third cell
+        tv.insertText("new cell", replacementRange: NSRange(location: NSNotFound, length: 0))
+        var want = side
+        want.columns[2][0] = Para(kind: .check(false), align: .center, runs: [Run("In the hall cupboard. Really.")])
+        var t2 = table; t2.insertColumn(at: 2); t2.rows[1][0].background = "#FFF3B0"; t2.rows[0][2].paras = [Para(runs: [Run("new cell")])]
+        want.columns[1][0] = Para(kind: .table(t2))
+        XCTAssertEqual(sideNow(), want.tidied)
+        // Return under the table that ends... the column keeps its own paragraph after the table
+        tv.setSelectedRange(NSRange(location: NSMaxRange(tv.tableInfo(at: at("patched"))!.range), length: 0))
+        tv.insertText("under the table", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(sideNow()?.columns[1].map(\.text).last, "under the table")
+        XCTAssertEqual(tv.tableInfo(at: at("patched"))?.table, t2.tidied, "the table did not take the text in")
+        // Backspace at the start of a column joins nothing
+        let before = c.currentDoc()
+        tv.setSelectedRange(NSRange(location: at("In the hall") - 2, length: 0))   // just after the checkbox = start of the column's text
+        tv.setSelectedRange(NSRange(location: tv.paragraph(at: at("In the hall")).location, length: 0)); tv.deleteBackward(nil)
+        XCTAssertEqual(c.currentDoc().paras.count, before.paras.count); XCTAssertEqual(sideNow()?.columns.count, 3)
+
+        // columns: add, delete, widths; one Undo each
+        tv.changeLayout(at: at("hall")) { s, i in s.insertColumn(at: i.column) }
+        XCTAssertEqual(sideNow()?.columns.count, 4); XCTAssertEqual(sideNow()?.columns[2].map(\.text), [""])
+        tv.changeLayout(at: at("hall")) { s, i in s.removeColumn(at: i.column - 1) }
+        XCTAssertEqual(sideNow()?.columns.count, 3)
+        _ = undo
+        tv.changeLayout(at: at("hall")) { s, i in s.widths[i.column] = 300 }
+        XCTAssertEqual(sideNow()?.widths, [170, 200.5, 300])
+        tv.changeLayout(at: at("rack.png")) { s, i in s.removeColumn(at: i.column) }
+        XCTAssertEqual(sideNow()?.columns.count, 2); XCTAssertEqual(c.currentDoc().attachmentNames, [])
+
+        // a table is added into the column the insertion point is in; things side by side never go inside one another
+        tv.setSelectedRange(NSRange(location: at("swap the disk"), length: 0))
+        c.insertTable(rows: 1, columns: 2)
+        XCTAssertEqual(sideNow()?.columns[1].filter { if case .table = $0.kind { return true }; return false }.count, 1)
+        XCTAssertEqual(tv.layoutInfo(at: tv.selectedRange().location)?.column, 1)
+        c.insertColumns(2)
+        XCTAssertEqual(c.currentDoc().paras.filter { if case .columns = $0.kind { return true }; return false }.count, 2, "a second set, after the first — not inside it")
+        tv.pasteDoc(Doc(paras: [Para(kind: .columns(SideBySide(columns: 2))), Para(kind: .table(NoteTable(rows: 1, columns: 1))), Para(runs: [Run("pasted text")])]))
+        let pastedInto = tv.layoutInfo(at: at("pasted text"))
+        XCTAssertNotNil(pastedInto, "pasted into the new column")
+        XCTAssertFalse(pastedInto!.side.columns.flatMap { $0 }.contains { if case .columns = $0.kind { return true }; return false })
+        XCTAssertTrue(pastedInto!.side.columns.flatMap { $0 }.contains { if case .table = $0.kind { return true }; return false }, "a pasted table is kept")
+
+        // Remove Side by Side keeps what was in it
+        tv.unwrapLayout(at: at("pasted text"))
+        tv.unwrapLayout(at: at("swap the disk"))
+        let flat = c.currentDoc()
+        XCTAssertEqual(flat.paras.filter { if case .columns = $0.kind { return true }; return false }.count, 0)
+        XCTAssertTrue(flat.plainText.contains("swap the disk") && flat.plainText.contains("pasted text") && flat.plainText.contains("new cell"))
+        XCTAssertEqual(Doc.parse(flat.markup), flat)
+        // and from nothing: + › Side by Side in an ordinary note
+        c.load(Doc(paras: [Para(runs: [Run("intro")])]))
+        tv.setSelectedRange(NSRange(location: 2, length: 0))
+        c.insertColumns(3)
+        tv.insertText("left", replacementRange: NSRange(location: NSNotFound, length: 0))
+        let made = c.currentDoc()
+        XCTAssertEqual(made.paras.map(\.text), ["intro", "left\n\n", ""])
+        XCTAssertEqual(Doc.parse(made.markup), made)
+        tv.setSelectedRange(NSRange(location: tv.string.utf16.count, length: 0))
+        tv.insertNewline(nil); tv.insertText("under the columns", replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertEqual(c.currentDoc().paras.last?.text, "under the columns")
+        if case .columns(let s) = c.currentDoc().paras[1].kind { XCTAssertEqual(s.columns.map { $0.map(\.text) }, [["left"], [""], [""]]) } else { XCTFail() }
+    }
+
     /// 6 — starting a search, or the editor's pane going away, never loses what was just typed.
     func testTypingIsKeptWhenASearchStartsOrTheEditorGoesAway() throws {
         let m = try makeModel()

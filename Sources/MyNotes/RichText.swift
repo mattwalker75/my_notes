@@ -54,6 +54,10 @@ final class CheckboxCell: NSTextAttachmentCell {
     }
 }
 
+/// The invisible table behind "things side by side": one row, a column for each part, no lines. Told apart from a
+/// real table by its class.
+final class LayoutTable: NSTextTable {}
+
 /// A line across the page: an attachment as wide as the line it is on.
 final class RuleCell: NSTextAttachmentCell {
     let thickness: CGFloat
@@ -137,7 +141,7 @@ enum RichText {
 
     static func markerName(_ kind: ParaKind) -> String? {
         switch kind {
-        case .plain, .table: return nil
+        case .plain, .table, .columns: return nil
         case .bullet: return "bullet"
         case .check(let d): return d ? "checked" : "check"
         case .rule: return "rule"
@@ -223,6 +227,10 @@ enum RichText {
                 out.append(table(t.tidied, standard: standard, pictureWidth: pictureWidth, pictures: pictures))
                 continue
             }
+            if case .columns(let c) = p.kind {
+                out.append(columns(c.tidied, standard: standard, pictureWidth: pictureWidth, pictures: pictures))
+                continue
+            }
             let para = NSMutableAttributedString()
             para.append(marker(kind: p.kind, indent: p.indent, standard: standard))
             for r in p.runs { para.append(run(r, standard: standard, pictureWidth: Int((Double(pictureWidth) * standard.scale).rounded()), pictures: pictures)) }
@@ -267,7 +275,8 @@ enum RichText {
     }
 
     /// A table as the editor shows it: every paragraph of every cell carries its cell's block in its paragraph style.
-    static func table(_ t: NoteTable, standard: TextStandard, pictureWidth: Int, pictures: ((String) -> NSImage?)?) -> NSAttributedString {
+    /// - outer: the blocks the table itself sits in (its column, when it is one of several things side by side).
+    static func table(_ t: NoteTable, standard: TextStandard, pictureWidth: Int, pictures: ((String) -> NSImage?)?, outer: [NSTextBlock] = []) -> NSAttributedString {
         let out = NSMutableAttributedString()
         let nsTable = NSTextTable()
         nsTable.numberOfColumns = t.columns
@@ -284,7 +293,7 @@ enum RichText {
                     for run in p.runs { para.append(self.run(run, standard: standard, pictureWidth: scaledPicture, pictures: pictures)) }
                     para.append(NSAttributedString(string: "\n", attributes: attributes(Run(""), standard: standard)))
                     let style = paragraphStyle(kind: p.kind, indent: p.indent, align: p.align, scale: standard.scale).mutableCopy() as! NSMutableParagraphStyle
-                    style.textBlocks = [block]
+                    style.textBlocks = outer + [block]
                     para.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: para.length))
                     cellText.append(para)
                 }
@@ -301,8 +310,61 @@ enum RichText {
         return out
     }
 
-    /// The table cell a paragraph style puts its paragraph in.
-    static func block(of style: NSParagraphStyle?) -> NSTextTableBlock? { style?.textBlocks.first { $0 is NSTextTableBlock } as? NSTextTableBlock }
+    // MARK: things side by side
+
+    static let columnPadding: CGFloat = 6
+    /// The faint outline of the columns while the insertion point is in them.
+    static let guideColor = NSColor.tertiaryLabelColor.withAlphaComponent(0.55)
+
+    static func layoutBlock(in table: LayoutTable, column: Int, width: Double, scale: Double) -> NSTextTableBlock {
+        let b = NSTextTableBlock(table: table, startingRow: 0, rowSpan: 1, startingColumn: column, columnSpan: 1)
+        let k = CGFloat(scale)
+        b.setContentWidth(CGFloat(width) * k, type: .absoluteValueType)
+        // a border that is always there but clear, so showing the guide never moves anything
+        b.setWidth(1, type: .absoluteValueType, for: .border)
+        b.setBorderColor(.clear)
+        b.setWidth(columnPadding * k, type: .absoluteValueType, for: .padding)
+        b.verticalAlignment = .topAlignment
+        return b
+    }
+
+    /// Things side by side as the editor shows them: each column's paragraphs carry the column's block; a table in
+    /// a column carries the column's block and then its own cell's.
+    static func columns(_ c: SideBySide, standard: TextStandard, pictureWidth: Int, pictures: ((String) -> NSImage?)?) -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        let layout = LayoutTable()
+        layout.numberOfColumns = c.columns.count
+        layout.collapsesBorders = false
+        layout.hidesEmptyCells = false
+        let scaledPicture = Int((Double(pictureWidth) * standard.scale).rounded())
+        for (i, column) in c.columns.enumerated() {
+            let block = layoutBlock(in: layout, column: i, width: i < c.widths.count ? c.widths[i] : SideBySide.defaultWidth, scale: standard.scale)
+            for p in column {
+                if case .table(let t) = p.kind {
+                    out.append(table(t.tidied, standard: standard, pictureWidth: pictureWidth, pictures: pictures, outer: [block]))
+                    continue
+                }
+                let para = NSMutableAttributedString()
+                para.append(marker(kind: p.kind, indent: p.indent, standard: standard))
+                for run in p.runs { para.append(self.run(run, standard: standard, pictureWidth: scaledPicture, pictures: pictures)) }
+                para.append(NSAttributedString(string: "\n", attributes: attributes(Run(""), standard: standard)))
+                let style = paragraphStyle(kind: p.kind, indent: p.indent, align: p.align, scale: standard.scale).mutableCopy() as! NSMutableParagraphStyle
+                style.textBlocks = [block]
+                para.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: para.length))
+                out.append(para)
+            }
+        }
+        return out
+    }
+
+    /// Every table block a paragraph style has, outermost first.
+    static func tableBlocks(of style: NSParagraphStyle?) -> [NSTextTableBlock] { (style?.textBlocks ?? []).compactMap { $0 as? NSTextTableBlock } }
+    /// The cell of a real table a paragraph style puts its paragraph in (not a side-by-side column).
+    static func block(of style: NSParagraphStyle?) -> NSTextTableBlock? { tableBlocks(of: style).last { !($0.table is LayoutTable) } }
+    /// The side-by-side column a paragraph style puts its paragraph in.
+    static func layoutBlock(of style: NSParagraphStyle?) -> NSTextTableBlock? { tableBlocks(of: style).first { $0.table is LayoutTable } }
+    /// The innermost thing a paragraph is in: a table cell, else a column, else nothing.
+    static func innermost(of style: NSParagraphStyle?) -> NSTextTableBlock? { tableBlocks(of: style).last }
 
     static func run(_ r: Run, standard: TextStandard, pictureWidth: Int, pictures: ((String) -> NSImage?)?) -> NSAttributedString {
         var a = attributes(r, standard: standard)
@@ -326,7 +388,7 @@ enum RichText {
     static func doc(from text: NSAttributedString, standard: TextStandard) -> Doc {
         let ns = text.string as NSString
         // every paragraph of the text, with the table cell it is in (if any)
-        var read: [(para: Para, block: NSTextTableBlock?)] = []
+        var read: [(para: Para, blocks: [NSTextTableBlock])] = []
         var loc = 0
         while loc <= ns.length {
             var start = 0, end = 0, contentsEnd = 0
@@ -363,7 +425,7 @@ enum RichText {
                     if !r.text.isEmpty { runs.append(r) }
                 }
             }
-            let cell = end > start ? block(of: style) : nil
+            let cell = end > start ? tableBlocks(of: style) : []
             if kind == .rule {
                 // a line across the page has no words of its own: anything typed beside it is the next paragraph
                 read.append((Para(kind: .rule), cell))
@@ -373,23 +435,47 @@ enum RichText {
             }
             if end >= ns.length {
                 // text that ends with a line break has one more, empty, paragraph after it
-                if end > contentsEnd && end == ns.length { read.append((Para(), nil)) }
+                if end > contentsEnd && end == ns.length { read.append((Para(), [])) }
                 break
             }
             loc = end
         }
-        // paragraphs in cells of one table, one after another, become that table
+        return Doc(paras: fold(read[...], depth: 0, standard: standard)).tidied
+    }
+
+    /// Paragraphs that sit in one table (or one set of columns), one after another, become that table (or those
+    /// columns). `depth` = how many enclosing blocks have been dealt with already.
+    private static func fold(_ read: ArraySlice<(para: Para, blocks: [NSTextTableBlock])>, depth: Int, standard: TextStandard) -> [Para] {
         var paras: [Para] = []
-        var i = 0
-        while i < read.count {
-            guard let first = read[i].block else { paras.append(read[i].para); i += 1; continue }
+        var i = read.startIndex
+        while i < read.endIndex {
+            guard read[i].blocks.count > depth else { paras.append(read[i].para); i += 1; continue }
+            let first = read[i].blocks[depth]
+            var j = i
+            while j < read.endIndex, read[j].blocks.count > depth, read[j].blocks[depth].table === first.table { j += 1 }
+            let group = read[i..<j]
+            i = j
+            if first.table is LayoutTable {
+                var count = max(1, first.table.numberOfColumns)
+                for e in group { count = max(count, e.blocks[depth].startingColumn + 1) }
+                count = min(count, SideBySide.maxColumns)
+                var side = SideBySide(columns: count)
+                for c in 0..<count {
+                    let entries = Array(group.filter { $0.blocks[depth].startingColumn == c })
+                    side.columns[c] = fold(entries[...], depth: depth + 1, standard: standard)
+                    if let b = entries.first?.blocks[depth], b.contentWidthValueType == .absoluteValueType, b.contentWidth > 0 {
+                        side.widths[c] = (Double(b.contentWidth) / standard.scale * 2).rounded() / 2
+                    }
+                }
+                paras.append(Para(kind: .columns(side)))
+                continue
+            }
             var cells: [[Int]: (paras: [Para], block: NSTextTableBlock)] = [:]
             var rows = 0, columns = max(1, first.table.numberOfColumns)
-            while i < read.count, let b = read[i].block, b.table === first.table {
-                let key = [b.startingRow, b.startingColumn]
-                cells[key, default: ([], b)].paras.append(read[i].para)
+            for e in group {
+                let b = e.blocks[depth]
+                cells[[b.startingRow, b.startingColumn], default: ([], b)].paras.append(e.para)
                 rows = max(rows, b.startingRow + 1); columns = max(columns, b.startingColumn + 1)
-                i += 1
             }
             var table = NoteTable(rows: max(1, rows), columns: columns)
             for (key, cell) in cells where key[0] < table.rows.count && key[1] < table.columns {
@@ -401,6 +487,6 @@ enum RichText {
             }
             paras.append(Para(kind: .table(table)))
         }
-        return Doc(paras: paras).tidied
+        return paras
     }
 }

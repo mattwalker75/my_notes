@@ -70,6 +70,10 @@ Added the same day, after Matt's first try:
   - **Table…**: a table of the rows and columns you ask for. Text wraps in its cells; Tab moves between them;
     right-click for adding and deleting rows and columns, a cell's colour, the table's size and deleting it; drag
     the table's lines to resize a column or a row. In the note file a table is plain rows of `| cell | cell |`.
+  - **Side by Side** (2, 3 or 4 columns): one row of invisible columns that hold text, pictures or a table, so a
+    picture can sit next to a small table next to some text. A faint outline shows the columns while you are in
+    them; drag the line between two to resize; right-click to add or delete a column or to remove the layout and
+    keep its contents. In the note file it is `{side-by-side}` with a `{column}` line before each column.
 - **Fixed: the menu bar panel came loose from the menu bar** and drifted down the screen while searching. It now
   keeps one size.
 - **An "End of note" mark** under the last line of a note (below any blank lines at the end), with everything below

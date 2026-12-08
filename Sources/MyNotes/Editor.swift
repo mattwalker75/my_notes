@@ -135,10 +135,11 @@ final class NoteTextView: NSTextView {
         guard let ts = textStorage else { return }
         let indent = max(0, min(Doc.maxIndent, rawIndent))
         var style = RichText.paragraphStyle(kind: kind, indent: indent, align: align ?? self.align(of: para), scale: standard.scale)
-        if let cell = block(at: para.location) {
-            // a paragraph in a table cell stays in its cell
+        if let ts = textStorage, para.location < ts.length,
+           let old = ts.attribute(.paragraphStyle, at: para.location, effectiveRange: nil) as? NSParagraphStyle, !old.textBlocks.isEmpty {
+            // a paragraph in a table cell or a side-by-side column stays where it is
             let m = style.mutableCopy() as! NSMutableParagraphStyle
-            m.textBlocks = [cell]
+            m.textBlocks = old.textBlocks
             style = m
         }
         let oldLength = marker(in: para)?.length ?? 0
@@ -280,7 +281,7 @@ final class NoteTextView: NSTextView {
         let sel = selectedRange()
         // at the end of a table cell, or just before a table: nothing to pull in (it would break the table)
         if sel.length == 0, let ts = textStorage, sel.location < ts.length, ns.character(at: sel.location) == 10 {
-            let here = block(at: sel.location), next = sel.location + 1 < ts.length ? block(at: sel.location + 1) : nil
+            let here = innermost(at: sel.location), next = sel.location + 1 < ts.length ? innermost(at: sel.location + 1) : nil
             if here !== next, here != nil || next != nil { return }
         }
         super.deleteForward(sender)
@@ -291,7 +292,7 @@ final class NoteTextView: NSTextView {
         if sel.length == 0, sel.location > 0, marker(in: paragraph(at: sel.location)) == nil || sel.location == paragraph(at: sel.location).location {
             // at the start of a table cell, or of the paragraph just after a table: nothing to join with (joining
             // would merge two cells, or leave nowhere to click after the table)
-            let here = block(at: sel.location), before = block(at: sel.location - 1)
+            let here = innermost(at: sel.location), before = innermost(at: sel.location - 1)
             if here !== before, here != nil || before != nil, sel.location == paragraph(at: sel.location).location { return }
         }
         if sel.length == 0 {
@@ -319,7 +320,7 @@ final class NoteTextView: NSTextView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 1, dragTableEdge(from: event) { return }
+        if event.clickCount == 1, dragTableEdge(from: event) || dragLayoutEdge(from: event) { return }
         if let i = characterIndex(at: event), let ts = textStorage {
             // a click on a checkbox ticks or unticks it
             if let name = ts.attribute(.noteMarker, at: i, effectiveRange: nil) as? String, name == "check" || name == "checked", ts.attribute(.attachment, at: i, effectiveRange: nil) != nil {
@@ -405,19 +406,48 @@ final class NoteTextView: NSTextView {
         guard let ts = textStorage, ts.length > 0 else { return }
         let sel = selectedRange()
         guard sel.length == 0, sel.location > 0, sel.location <= ts.length else { return }
-        let inCellHere = sel.location < ts.length && block(at: sel.location) != nil
-        guard !inCellHere, ns.character(at: sel.location - 1) == 10, block(at: sel.location - 1) != nil,
-              RichText.block(of: typingAttributes[.paragraphStyle] as? NSParagraphStyle) != nil || typingAttributes[.paragraphStyle] == nil else { return }
+        let inCellHere = sel.location < ts.length && innermost(at: sel.location) != nil
+        guard !inCellHere, ns.character(at: sel.location - 1) == 10, innermost(at: sel.location - 1) != nil,
+              RichText.innermost(of: typingAttributes[.paragraphStyle] as? NSParagraphStyle) != nil || typingAttributes[.paragraphStyle] == nil else { return }
         var typing = typingAttributes
         typing[.paragraphStyle] = RichText.paragraphStyle(kind: .plain, indent: 0, scale: standard.scale)
         typing[.foregroundColor] = NSColor.labelColor
         typingAttributes = typing
     }
 
-    /// The table cell the character at `index` is in.
-    func block(at index: Int) -> NSTextTableBlock? {
+    private func style(at index: Int) -> NSParagraphStyle? {
         guard let ts = textStorage, index >= 0, index < ts.length else { return nil }
-        return RichText.block(of: ts.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle)
+        return ts.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle
+    }
+    /// The cell of a real table the character at `index` is in.
+    func block(at index: Int) -> NSTextTableBlock? { RichText.block(of: style(at: index)) }
+    /// The side-by-side column the character at `index` is in.
+    func layoutBlock(at index: Int) -> NSTextTableBlock? { RichText.layoutBlock(of: style(at: index)) }
+    /// The innermost thing the character at `index` is in: a table cell, else a column.
+    func innermost(at index: Int) -> NSTextTableBlock? { RichText.innermost(of: style(at: index)) }
+
+    /// A copy of part of the text with the side-by-side columns taken off, so a table in a column reads as a table.
+    private func withoutColumns(_ range: NSRange) -> NSAttributedString {
+        guard let ts = textStorage else { return NSAttributedString() }
+        let copy = NSMutableAttributedString(attributedString: ts.attributedSubstring(from: range))
+        copy.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: copy.length)) { style, r, _ in
+            guard let m = (style as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle, m.textBlocks.contains(where: { ($0 as? NSTextTableBlock)?.table is LayoutTable }) else { return }
+            m.textBlocks = m.textBlocks.filter { !(($0 as? NSTextTableBlock)?.table is LayoutTable) }
+            copy.addAttribute(.paragraphStyle, value: m, range: r)
+        }
+        return copy
+    }
+
+    /// Puts a piece of text into a column: every paragraph of it gets the column's block in front of its own.
+    private func inColumn(_ piece: NSAttributedString, _ column: NSTextTableBlock?) -> NSAttributedString {
+        guard let column else { return piece }
+        let out = NSMutableAttributedString(attributedString: piece)
+        out.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: out.length)) { style, r, _ in
+            let m = ((style as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+            m.textBlocks = [column] + m.textBlocks.filter { !(($0 as? NSTextTableBlock)?.table is LayoutTable) }
+            out.addAttribute(.paragraphStyle, value: m, range: r)
+        }
+        return out
     }
 
     /// The character nearest a click (also in the empty part of a table cell, where there is no character under it).
@@ -443,7 +473,7 @@ final class NoteTextView: NSTextView {
         while start > 0, block(at: start - 1)?.table === cell.table { start = paragraph(at: start - 1).location }
         while end < ts.length, block(at: end)?.table === cell.table { end = NSMaxRange(paragraph(at: end)) }
         let range = NSRange(location: start, length: end - start)
-        guard case .table(let table)? = RichText.doc(from: ts.attributedSubstring(from: range), standard: standard).paras.first?.kind else { return nil }
+        guard case .table(let table)? = RichText.doc(from: withoutColumns(range), standard: standard).paras.first?.kind else { return nil }
         return TableInfo(range: range, table: table, row: min(cell.startingRow, table.rows.count - 1), column: min(cell.startingColumn, table.columns - 1))
     }
 
@@ -460,7 +490,8 @@ final class NoteTextView: NSTextView {
     func replaceTable(_ info: TableInfo, with table: NoteTable, cell: (row: Int, column: Int)? = nil) {
         guard let ts = textStorage, let c = controller else { return }
         let t = table.tidied
-        let piece = c.render(Doc(paras: [Para(kind: .table(t))]))
+        // a table in a side-by-side column stays in its column
+        let piece = inColumn(c.render(Doc(paras: [Para(kind: .table(t))])), layoutBlock(at: info.range.location))
         undoManager?.beginUndoGrouping()
         defer { undoManager?.endUndoGrouping() }
         guard shouldChangeText(in: info.range, replacementString: piece.string) else { return }
@@ -535,6 +566,8 @@ final class NoteTextView: NSTextView {
         undoManager?.beginUndoGrouping()
         defer { undoManager?.endUndoGrouping() }
         var at = selectedRange().location
+        // the side-by-side column the table goes into, if the insertion point is in one
+        let column = at < ts.length ? layoutBlock(at: at) : nil
         if let info = tableInfo(at: min(at, max(0, ts.length - 1))), block(at: at) != nil { at = NSMaxRange(info.range) }
         else {
             let para = paragraph(at: at)
@@ -548,39 +581,222 @@ final class NoteTextView: NSTextView {
                 at = paragraph(at: selectedRange().location).location
             } else { at = para.location }
         }
-        let piece = c.render(Doc(paras: [Para(kind: .table(NoteTable(rows: rows, columns: columns)))]))
+        let piece = inColumn(c.render(Doc(paras: [Para(kind: .table(NoteTable(rows: rows, columns: columns)))])), column)
         guard shouldChangeText(in: NSRange(location: at, length: 0), replacementString: piece.string) else { return }
         ts.replaceCharacters(in: NSRange(location: at, length: 0), with: piece)
         didChangeText()
-        // always a paragraph after a table to click into
-        let after = at + piece.length
-        if after >= ts.length || block(at: after) != nil {
-            let plain = NSAttributedString(string: "\n", attributes: c.plainAttributes())
-            if after >= ts.length, shouldChangeText(in: NSRange(location: ts.length, length: 0), replacementString: "") {
-                // the text now ends with the table's last line break: that already is an empty paragraph after it
-                didChangeText()
-            } else if shouldChangeText(in: NSRange(location: after, length: 0), replacementString: "\n") {
-                ts.replaceCharacters(in: NSRange(location: after, length: 0), with: plain); didChangeText()
-            }
-        }
+        ensureParagraph(after: at + piece.length, in: column)
         setSelectedRange(NSRange(location: at, length: 0))
         scrollRangeToVisible(NSRange(location: at, length: piece.length))
     }
 
+    /// After a table (or things side by side) there is always an ordinary paragraph to click into: at the end of
+    /// the note the last line break already makes one; before another table, or at the end of a column, one is put in.
+    private func ensureParagraph(after: Int, in column: NSTextTableBlock?) {
+        guard let ts = textStorage, let c = controller, after < ts.length else { return }
+        let nextIsStructure = column == nil ? innermost(at: after) != nil : (block(at: after) != nil || layoutBlock(at: after) !== column)
+        guard nextIsStructure else { return }
+        let plain = inColumn(NSAttributedString(string: "\n", attributes: c.plainAttributes()), column)
+        guard shouldChangeText(in: NSRange(location: after, length: 0), replacementString: "\n") else { return }
+        ts.replaceCharacters(in: NSRange(location: after, length: 0), with: plain)
+        didChangeText()
+    }
+
+    // MARK: things side by side
+
+    /// Things side by side in the text: all their characters, what they hold, and the column `index` is in.
+    struct LayoutInfo {
+        var range: NSRange
+        var side: SideBySide
+        var column: Int
+    }
+
+    func layoutInfo(at index: Int) -> LayoutInfo? {
+        guard let ts = textStorage, let col = layoutBlock(at: index) else { return nil }
+        var start = paragraph(at: index).location, end = NSMaxRange(paragraph(at: index))
+        while start > 0, layoutBlock(at: start - 1)?.table === col.table { start = paragraph(at: start - 1).location }
+        while end < ts.length, layoutBlock(at: end)?.table === col.table { end = NSMaxRange(paragraph(at: end)) }
+        let range = NSRange(location: start, length: end - start)
+        guard case .columns(let side)? = RichText.doc(from: ts.attributedSubstring(from: range), standard: standard).paras.first?.kind else { return nil }
+        return LayoutInfo(range: range, side: side, column: min(col.startingColumn, side.columns.count - 1))
+    }
+
+    /// Puts changed columns in place of the ones in the text, as one step for Undo; the insertion point goes to `column`.
+    func replaceLayout(_ info: LayoutInfo, with side: SideBySide, column: Int? = nil) {
+        guard let ts = textStorage, let c = controller else { return }
+        let tidy = side.tidied
+        let piece = c.render(Doc(paras: [Para(kind: .columns(tidy))]))
+        undoManager?.beginUndoGrouping()
+        defer { undoManager?.endUndoGrouping() }
+        guard shouldChangeText(in: info.range, replacementString: piece.string) else { return }
+        ts.replaceCharacters(in: info.range, with: piece)
+        didChangeText()
+        let want = min(column ?? info.column, tidy.columns.count - 1)
+        var at = 0
+        piece.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: piece.length)) { style, r, stop in
+            if RichText.layoutBlock(of: style as? NSParagraphStyle)?.startingColumn == want { at = r.location; stop.pointee = true }
+        }
+        setSelectedRange(NSRange(location: info.range.location + at, length: 0))
+    }
+
+    func changeLayout(at index: Int, column: Int? = nil, _ change: (inout SideBySide, LayoutInfo) -> Void) {
+        guard let info = layoutInfo(at: index) else { return }
+        var side = info.side
+        change(&side, info)
+        replaceLayout(info, with: side, column: column)
+    }
+
+    /// Takes the columns away and leaves what was in them, one thing after another.
+    func unwrapLayout(at index: Int) {
+        guard let ts = textStorage, let c = controller, let info = layoutInfo(at: index) else { return }
+        // (the empty paragraph at the end gives the last one its line break)
+        let piece = c.render(Doc(paras: info.side.columns.flatMap { $0 } + [Para()]))
+        undoManager?.beginUndoGrouping()
+        defer { undoManager?.endUndoGrouping() }
+        guard shouldChangeText(in: info.range, replacementString: piece.string) else { return }
+        ts.replaceCharacters(in: info.range, with: piece)
+        didChangeText()
+        setSelectedRange(NSRange(location: info.range.location, length: 0))
+    }
+
+    /// Puts new, empty columns after the paragraph the insertion point is in (after the whole table or the whole
+    /// set of columns, when it is in one: there are no columns inside a table or inside columns).
+    func insertColumns(_ count: Int) {
+        guard isEditable, let ts = textStorage, let c = controller else { return }
+        undoManager?.beginUndoGrouping()
+        defer { undoManager?.endUndoGrouping() }
+        var at = selectedRange().location
+        let probe = min(at, max(0, ts.length - 1))
+        if at < ts.length, let info = layoutInfo(at: probe) { at = NSMaxRange(info.range) }
+        else if at < ts.length, let info = tableInfo(at: probe) { at = NSMaxRange(info.range) }
+        else {
+            let para = paragraph(at: at)
+            let hasBreak = para.length > 0 && ns.character(at: NSMaxRange(para) - 1) == 10
+            if para.length - (hasBreak ? 1 : 0) > 0 || marker(in: para) != nil {
+                setSelectedRange(NSRange(location: NSMaxRange(para) - (hasBreak ? 1 : 0), length: 0))
+                super.insertNewline(nil)
+                let fresh = paragraph(at: selectedRange().location)
+                if marker(in: fresh) != nil || indent(of: fresh) > 0 { setParagraph(fresh, kind: .plain, indent: 0, align: .left) }
+                at = paragraph(at: selectedRange().location).location
+            } else { at = para.location }
+        }
+        let piece = c.render(Doc(paras: [Para(kind: .columns(SideBySide(columns: count)))]))
+        guard shouldChangeText(in: NSRange(location: at, length: 0), replacementString: piece.string) else { return }
+        ts.replaceCharacters(in: NSRange(location: at, length: 0), with: piece)
+        didChangeText()
+        ensureParagraph(after: at + piece.length, in: nil)
+        setSelectedRange(NSRange(location: at, length: 0))
+        scrollRangeToVisible(NSRange(location: at, length: piece.length))
+        showColumnGuides(force: true)
+    }
+
+    private weak var guideTable: LayoutTable?
+
+    /// The columns the insertion point is in show a faint outline (they have no lines of their own); the others don't.
+    func showColumnGuides(force: Bool = false) {
+        guard let ts = textStorage else { return }
+        let sel = selectedRange()
+        let current = isEditable && sel.location < ts.length ? layoutBlock(at: sel.location)?.table as? LayoutTable : nil
+        guard force || current !== guideTable else { return }
+        guideTable = current
+        var any = false
+        ts.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: ts.length)) { style, _, _ in
+            guard let b = RichText.layoutBlock(of: style as? NSParagraphStyle) else { return }
+            b.setBorderColor(b.table === current ? RichText.guideColor : .clear); any = true
+        }
+        if any { needsDisplay = true }
+    }
+
+    private func layoutMenu(at index: Int) -> NSMenu {
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector) { let item = menu.addItem(withTitle: title, action: action, keyEquivalent: ""); item.target = self; item.tag = index }
+        add("Add Column to the Left", #selector(layoutColumnLeft(_:))); add("Add Column to the Right", #selector(layoutColumnRight(_:)))
+        add("Delete This Column", #selector(layoutDeleteColumn(_:)))
+        menu.addItem(.separator())
+        add("Remove Side by Side (Keep What Is in It)", #selector(layoutUnwrap(_:)))
+        if let extra = super.menu(for: NSApp.currentEvent ?? NSEvent()) {
+            let wanted: Set<Selector> = [#selector(cut(_:)), #selector(copy(_:)), #selector(paste(_:))]
+            let keep = extra.items.filter { $0.action.map(wanted.contains) ?? false }
+            if !keep.isEmpty { menu.addItem(.separator()); for item in keep { extra.removeItem(item); menu.addItem(item) } }
+        }
+        return menu
+    }
+
+    @objc private func layoutColumnLeft(_ s: NSMenuItem) { changeLayout(at: s.tag, column: layoutInfo(at: s.tag)?.column) { side, i in side.insertColumn(at: i.column) } }
+    @objc private func layoutColumnRight(_ s: NSMenuItem) { changeLayout(at: s.tag, column: layoutInfo(at: s.tag).map { $0.column + 1 }) { side, i in side.insertColumn(at: i.column + 1) } }
+    @objc private func layoutDeleteColumn(_ s: NSMenuItem) {
+        guard let info = layoutInfo(at: s.tag) else { return }
+        if info.side.columns.count <= 1 { unwrapLayout(at: s.tag) } else { changeLayout(at: s.tag, column: max(0, info.column - 1)) { side, i in side.removeColumn(at: i.column) } }
+    }
+    @objc private func layoutUnwrap(_ s: NSMenuItem) { unwrapLayout(at: s.tag) }
+
+    /// The line between two columns that is under `point`: the column to its left, and a character in it.
+    private func layoutEdge(at point: NSPoint) -> (column: Int, index: Int)? {
+        guard let lm = layoutManager, let ts = textStorage, let at = nearestCharacter(toPoint: point), let col = layoutBlock(at: at) else { return nil }
+        var start = paragraph(at: at).location, end = NSMaxRange(paragraph(at: at))
+        while start > 0, layoutBlock(at: start - 1) === col { start = paragraph(at: start - 1).location }
+        while end < ts.length, layoutBlock(at: end) === col { end = NSMaxRange(paragraph(at: end)) }
+        let glyphs = lm.glyphRange(forCharacterRange: NSRange(location: start, length: max(1, end - start)), actualCharacterRange: nil)
+        var rect = lm.boundsRect(for: col, glyphRange: glyphs)
+        rect.origin.x += textContainerOrigin.x; rect.origin.y += textContainerOrigin.y
+        guard rect.insetBy(dx: -5, dy: 0).contains(point) else { return nil }
+        if abs(point.x - rect.maxX) <= 4 { return (col.startingColumn, at) }
+        if abs(point.x - rect.minX) <= 4, col.startingColumn > 0 { return (col.startingColumn - 1, at) }
+        return nil
+    }
+
+    /// Follows a drag on the line between two columns; on letting go the column has its new width (one step for Undo).
+    private func dragLayoutEdge(from down: NSEvent) -> Bool {
+        let startPoint = convert(down.locationInWindow, from: nil)
+        guard isEditable, let window, let lm = layoutManager, let ts = textStorage,
+              let hit = layoutEdge(at: startPoint), let info = layoutInfo(at: hit.index), hit.column < info.side.widths.count else { return false }
+        var blocks: [NSTextTableBlock] = []
+        ts.enumerateAttribute(.paragraphStyle, in: info.range) { style, _, _ in
+            if let b = RichText.layoutBlock(of: style as? NSParagraphStyle), b.startingColumn == hit.column, !blocks.contains(where: { $0 === b }) { blocks.append(b) }
+        }
+        let scale = CGFloat(standard.scale), original = info.side.widths[hit.column]
+        func show(_ points: Double) {
+            for b in blocks { b.setContentWidth(CGFloat(points) * scale, type: .absoluteValueType) }
+            lm.invalidateLayout(forCharacterRange: info.range, actualCharacterRange: nil)
+            needsDisplay = true
+        }
+        var newSize: Double?
+        NSCursor.resizeLeftRight.set()
+        while let e = window.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            if e.type == .leftMouseUp { break }
+            let moved = Double((convert(e.locationInWindow, from: nil).x - startPoint.x) / scale)
+            newSize = min(max(((original + moved) * 2).rounded() / 2, NoteTable.widthRange.lowerBound), NoteTable.widthRange.upperBound)
+            show(newSize!)
+        }
+        NSCursor.arrow.set()
+        guard let size = newSize else { return true }
+        show(original)   // back as it was, so Undo has the true "before"; then the real change
+        guard abs(size - original) >= 0.5 else { return true }
+        var side = info.side
+        side.widths[hit.column] = size
+        replaceLayout(info, with: side)
+        showColumnGuides(force: true)
+        return true
+    }
+
     /// Pasted text: inside a table cell, tables and lines across the page become ordinary paragraphs (no table in a table).
     func pasteDoc(_ doc: Doc) {
-        guard let c = controller else { return }
-        let inCell = block(at: min(selectedRange().location, max(0, (textStorage?.length ?? 1) - 1))) != nil && (textStorage?.length ?? 0) > 0
-        guard inCell else { insertStyled(c.render(doc)); return }
-        let cell = block(at: min(selectedRange().location, (textStorage?.length ?? 1) - 1))
-        let piece = NSMutableAttributedString(attributedString: c.render(doc.flattened))
-        // what is pasted takes on the cell
-        piece.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: piece.length)) { style, range, _ in
-            let m = ((style as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
-            m.textBlocks = cell.map { [$0] } ?? []
-            piece.addAttribute(.paragraphStyle, value: m, range: range)
+        guard let c = controller, let ts = textStorage else { return }
+        let at = selectedRange().location
+        guard at < ts.length, let existing = style(at: at), !existing.textBlocks.isEmpty else { insertStyled(c.render(doc)); return }
+        if block(at: at) != nil {
+            // in a table cell: only ordinary paragraphs, and they take on the cell (and the column it may be in)
+            let piece = NSMutableAttributedString(attributedString: c.render(doc.flattened))
+            piece.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: piece.length)) { style, range, _ in
+                let m = ((style as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+                m.textBlocks = existing.textBlocks
+                piece.addAttribute(.paragraphStyle, value: m, range: range)
+            }
+            insertStyled(piece)
+        } else {
+            // in a side-by-side column: tables are welcome, other columns are opened out
+            insertStyled(inColumn(c.render(doc.withoutColumns), layoutBlock(at: at)))
         }
-        insertStyled(piece)
     }
 
     private func tableMenu(at index: Int) -> NSMenu {
@@ -749,6 +965,7 @@ final class NoteTextView: NSTextView {
             if case .column = hit.edge { NSCursor.resizeLeftRight.set() } else { NSCursor.resizeUpDown.set() }
             return
         }
+        if isEditable, layoutEdge(at: convert(event.locationInWindow, from: nil)) != nil { NSCursor.resizeLeftRight.set(); return }
         super.mouseMoved(with: event)
     }
 
@@ -807,7 +1024,10 @@ final class NoteTextView: NSTextView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let i = characterIndex(at: event), let info = linkInfo(at: i) else {
-            if isEditable, let at = nearestCharacter(to: event), block(at: at) != nil { return tableMenu(at: at) }
+            if isEditable, let at = nearestCharacter(to: event) {
+                if block(at: at) != nil { return tableMenu(at: at) }
+                if layoutBlock(at: at) != nil { return layoutMenu(at: at) }
+            }
             return super.menu(for: event)
         }
         // our own menu for a link or picture: the system's "Edit Link…" can only change the address
@@ -1191,6 +1411,8 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
 
     func insertRule() { textView?.insertRule() }
     func insertTable(rows: Int, columns: Int) { textView?.insertTable(rows: rows, columns: columns) }
+    /// Things side by side: that many empty columns.
+    func insertColumns(_ count: Int) { textView?.insertColumns(count) }
     /// The size of the table at this place in the text.
     func tableSize(at index: Int) -> (rows: Int, columns: Int)? { textView?.tableInfo(at: index).map { ($0.table.rows.count, $0.table.columns) } }
     func resizeTable(at index: Int, rows: Int, columns: Int) { textView?.changeTable(at: index) { t, _ in t.resize(rows: rows, columns: columns) } }
@@ -1307,6 +1529,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     func textViewDidChangeSelection(_ notification: Notification) {
         guard !loading else { return }
         textView?.keepTypingOutOfTheTable()
+        textView?.showColumnGuides()
         refreshState()
     }
 

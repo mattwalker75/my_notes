@@ -79,6 +79,19 @@ Working with a table:
 - A column has one width for the whole table. For rows with different column widths, use two tables, one right
   under the other.
 
+**Side by Side** (in the same + menu, with 2, 3 or 4 columns) puts things next to one another: a picture beside a
+small table beside some text, for example. It makes one row of columns with no lines around them. Click in a column
+and put anything in it: type, paste a picture, or add a table with + › Table… (the table goes into the column you
+are in).
+
+- While the insertion point is in the columns, a faint outline shows where each column is. It is only a guide and
+  disappears when you click elsewhere.
+- **Drag the line between two columns** to make the left one wider or narrower.
+- **Right-click in a column** (outside a table) for Add Column to the Left / Right, Delete This Column, and
+  **Remove Side by Side (Keep What Is in It)**, which takes the columns away and leaves their contents one after
+  another.
+- For a second row of things side by side, add another Side by Side right under the first.
+
 **Changing a link**: right-click a link or picture › **Edit Link…** to change its friendly name and, for a web
 link, the address it goes to. An attached file or picture always goes to its own file, so there you change only its
 name (**Edit Name…**). The same menu has Open, Remove Link (the words stay) and Copy Address.

@@ -517,10 +517,13 @@ struct FormatBar: View {
                 Menu {
                     Button { editor.focus(); editor.insertRule() } label: { Label("Line Across the Page", systemImage: "minus") }
                     Button { model.sheet = .newTable } label: { Label("Table…", systemImage: "tablecells") }
+                    Menu {
+                        ForEach(2...4, id: \.self) { n in Button("\(n) Columns") { editor.focus(); editor.insertColumns(n) } }
+                    } label: { Label("Side by Side", systemImage: "rectangle.split.3x1") }
                 } label: {
                     Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).frame(width: 22)
                 }
-                .menuStyle(.borderlessButton).fixedSize().help("Add a line across the page or a table")
+                .menuStyle(.borderlessButton).fixedSize().help("Add a line across the page, a table, or things side by side")
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             .frame(minWidth: 0)
@@ -530,11 +533,11 @@ struct FormatBar: View {
     }
 
     static func listName(_ k: ParaKind) -> String {
-        switch k { case .plain, .rule, .table: return "No List"; case .bullet: return "Bullets"; case .check: return "Checklist" }
+        switch k { case .plain, .rule, .table, .columns: return "No List"; case .bullet: return "Bullets"; case .check: return "Checklist" }
     }
     static func listSymbol(_ k: ParaKind) -> String {
         // "No List" keeps the list symbol (lines alone looked like the alignment menu beside it)
-        switch k { case .plain, .bullet, .rule, .table: return "list.bullet"; case .check: return "checklist" }
+        switch k { case .plain, .bullet, .rule, .table, .columns: return "list.bullet"; case .check: return "checklist" }
     }
 
     static func alignName(_ a: ParaAlign) -> String {

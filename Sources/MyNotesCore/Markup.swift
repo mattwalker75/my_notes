@@ -11,6 +11,12 @@
 //   | first cell | second cell |       in points; {bg=#FFEEAA} at the start of a cell colours it; <br> starts a new
 //   | {bg=#FFEEAA} tinted | two<br>paragraphs |     paragraph inside a cell
 //   {/table}
+//   {side-by-side widths="220,220"}    things side by side: columns with no lines around them. After each {column}
+//   {column}                           come that column's own lines — text, pictures, a table — and the last line
+//   text, or a picture, or a table     is {/side-by-side}
+//   {column}
+//   more text
+//   {/side-by-side}
 //   **bold**  *italic*  <u>underline</u>
 //   <font face="Georgia" size="18">…</font>      another typeface and / or size
 //   [friendly name](https://example.com)         a link
@@ -46,6 +52,54 @@ public indirect enum ParaKind: Equatable, Sendable {
     case rule
     /// A table (the paragraph's own runs are not used).
     case table(NoteTable)
+    /// Things side by side: columns with no lines around them, each holding its own paragraphs and tables.
+    case columns(SideBySide)
+}
+
+/// Things side by side: one row of columns without borders. A column holds ordinary paragraphs, pictures, lines
+/// across and tables — but not another side-by-side. Widths are in points.
+public struct SideBySide: Equatable, Sendable {
+    public static let defaultWidth = 220.0
+    public static let maxColumns = 6
+
+    public var widths: [Double]
+    public var columns: [[Para]]
+
+    public init(widths: [Double], columns: [[Para]]) { self.widths = widths; self.columns = columns }
+
+    /// That many empty columns.
+    public init(columns count: Int) {
+        let c = max(1, min(SideBySide.maxColumns, count))
+        widths = Array(repeating: SideBySide.defaultWidth, count: c)
+        columns = Array(repeating: [Para()], count: c)
+    }
+
+    /// In good order: one width per column, sizes in range, every column with at least one paragraph, a paragraph
+    /// after a table that ends a column, and no side-by-side inside a side-by-side.
+    public var tidied: SideBySide {
+        var cols = columns.isEmpty ? [[Para()]] : Array(columns.prefix(SideBySide.maxColumns))
+        for i in cols.indices {
+            let flat = cols[i].flatMap { p -> [Para] in
+                if case .columns(let inner) = p.kind { return inner.columns.flatMap { $0 } }
+                return [p]
+            }
+            let tidy = Doc(paras: flat).tidied.paras
+            cols[i] = tidy.isEmpty ? [Para()] : tidy
+        }
+        var w = Array(widths.prefix(cols.count)) + Array(repeating: SideBySide.defaultWidth, count: max(0, cols.count - widths.count))
+        w = w.map { min(max($0, NoteTable.widthRange.lowerBound), NoteTable.widthRange.upperBound) }
+        return SideBySide(widths: w, columns: cols)
+    }
+
+    public mutating func insertColumn(at index: Int) {
+        guard columns.count < SideBySide.maxColumns else { return }
+        let i = max(0, min(columns.count, index))
+        columns.insert([Para()], at: i); widths.insert(SideBySide.defaultWidth, at: min(i, widths.count))
+    }
+    public mutating func removeColumn(at index: Int) {
+        guard columns.count > 1, columns.indices.contains(index) else { return }
+        columns.remove(at: index); if widths.indices.contains(index) { widths.remove(at: index) }
+    }
 }
 
 /// One cell of a table: one or more paragraphs, and an optional background colour ("#RRGGBB").
@@ -93,6 +147,7 @@ public struct NoteTable: Equatable, Sendable {
                 var paras = Doc(paras: r[i][j].paras.map { p -> Para in
                     switch p.kind {
                     case .table(let t): return Para(runs: [Run(t.rows.flatMap { $0 }.map(\.text).joined(separator: " "))])
+                    case .columns(let c): return Para(runs: [Run(c.columns.flatMap { $0 }.map(\.text).joined(separator: " "))])
                     case .rule: return Para()
                     default: return p
                     }
@@ -160,12 +215,14 @@ public struct Para: Equatable, Sendable {
     /// The paragraph's words (a table's: its cells, row by row).
     public var text: String {
         if case .table(let t) = kind { return t.rows.map { $0.map(\.text).joined(separator: "\t") }.joined(separator: "\n") }
+        if case .columns(let c) = kind { return c.columns.map { $0.map(\.text).joined(separator: "\n") }.joined(separator: "\n") }
         return runs.map(\.text).joined()
     }
 
     /// Every run in this paragraph, a table's cells included.
     var allRuns: [Run] {
         if case .table(let t) = kind { return t.rows.flatMap { $0.flatMap { $0.paras.flatMap(\.allRuns) } } }
+        if case .columns(let c) = kind { return c.columns.flatMap { $0.flatMap(\.allRuns) } }
         return runs
     }
 }
@@ -185,24 +242,31 @@ public struct Doc: Equatable, Sendable {
     /// a table cell counts as one, row by row — when that paragraph is a checkbox with those words. True when it was.
     public mutating func setCheck(textParagraph number: Int, done: Bool, words: String) -> Bool {
         var n = 0
+        return Doc.setCheck(in: &paras, counting: &n, number: number, done: done, words: words) ?? false
+    }
+
+    /// Walks paragraphs in the order the text shows them: a table's cells row by row, columns one after another.
+    /// nil = not reached yet.
+    private static func setCheck(in paras: inout [Para], counting n: inout Int, number: Int, done: Bool, words: String) -> Bool? {
         for i in paras.indices {
-            if case .table(var t) = paras[i].kind {
-                for r in t.rows.indices { for c in t.rows[r].indices { for p in t.rows[r][c].paras.indices {
-                    if n == number {
-                        guard case .check = t.rows[r][c].paras[p].kind, t.rows[r][c].paras[p].text == words else { return false }
-                        t.rows[r][c].paras[p].kind = .check(done); paras[i].kind = .table(t); return true
-                    }
-                    n += 1
-                } } }
-                continue
+            switch paras[i].kind {
+            case .table(var t):
+                for r in t.rows.indices { for c in t.rows[r].indices {
+                    if let hit = setCheck(in: &t.rows[r][c].paras, counting: &n, number: number, done: done, words: words) { paras[i].kind = .table(t); return hit }
+                } }
+            case .columns(var cols):
+                for c in cols.columns.indices {
+                    if let hit = setCheck(in: &cols.columns[c], counting: &n, number: number, done: done, words: words) { paras[i].kind = .columns(cols); return hit }
+                }
+            default:
+                if n == number {
+                    guard case .check = paras[i].kind, paras[i].text == words else { return false }
+                    paras[i].kind = .check(done); return true
+                }
+                n += 1
             }
-            if n == number {
-                guard case .check = paras[i].kind, paras[i].text == words else { return false }
-                paras[i].kind = .check(done); return true
-            }
-            n += 1
         }
-        return false
+        return nil
     }
 
     /// The same text with tables and lines across the page turned into ordinary paragraphs (what can go inside a table cell).
@@ -210,9 +274,19 @@ public struct Doc: Equatable, Sendable {
         Doc(paras: paras.flatMap { p -> [Para] in
             switch p.kind {
             case .table(let t): return t.rows.flatMap { $0.flatMap(\.paras) }
+            case .columns(let c): return Doc(paras: c.columns.flatMap { $0 }).flattened.paras
             case .rule: return []
             default: return [p]
             }
+        })
+    }
+
+    /// The same text with things side by side turned into what their columns hold, one after another (tables kept):
+    /// what can go inside a column.
+    public var withoutColumns: Doc {
+        Doc(paras: paras.flatMap { p -> [Para] in
+            if case .columns(let c) = p.kind { return c.columns.flatMap { $0 } }
+            return [p]
         })
     }
 
@@ -240,6 +314,7 @@ public struct Doc: Equatable, Sendable {
     public var tidied: Doc {
         var out = Doc(paras: paras.map { p in
             if case .table(let t) = p.kind { return Para(kind: .table(t.tidied)) }
+            if case .columns(let c) = p.kind { return Para(kind: .columns(c.tidied)) }
             if p.kind == .rule { return Para(kind: .rule) }
             var runs: [Run] = []
             for r in p.runs where !r.text.isEmpty {
@@ -247,8 +322,11 @@ public struct Doc: Equatable, Sendable {
             }
             return Para(kind: p.kind, indent: max(0, min(Doc.maxIndent, p.indent)), align: p.align, runs: runs)
         })
-        // a table is never the last thing in a note: there is always a paragraph after it to click into
-        if case .table? = out.paras.last?.kind { out.paras.append(Para()) }
+        // a table (or things side by side) is never the last thing: there is always a paragraph after it to click into
+        switch out.paras.last?.kind {
+        case .table?, .columns?: out.paras.append(Para())
+        default: break
+        }
         return out
     }
 
@@ -260,6 +338,11 @@ public struct Doc: Equatable, Sendable {
 
     /// The lines a paragraph is written as: one, except for a table (a first line, one per row, a last line).
     static func lines(_ p: Para) -> [String] {
+        if case .columns(let c) = p.kind {
+            var out = ["{side-by-side widths=\"" + c.widths.map(number).joined(separator: ",") + "\"}"]
+            for column in c.columns { out.append("{column}"); out += column.flatMap(lines) }
+            return out + ["{/side-by-side}"]
+        }
         guard case .table(let t) = p.kind else { return [line(p)] }
         var head = "{table widths=\"" + t.widths.map(number).joined(separator: ",") + "\""
         if t.heights.contains(where: { $0 > 0 }) { head += " heights=\"" + t.heights.map(number).joined(separator: ",") + "\"" }
@@ -279,7 +362,7 @@ public struct Doc: Equatable, Sendable {
         var out = String(repeating: "    ", count: p.indent)
         if p.align != .left { out += "{\(p.align.rawValue)} " }
         switch p.kind {
-        case .plain, .rule, .table: break
+        case .plain, .rule, .table, .columns: break
         case .bullet: out += "- "
         case .check(let done): out += done ? "- [x] " : "- [ ] "
         }
@@ -343,11 +426,32 @@ public struct Doc: Equatable, Sendable {
 
     public static func parse(_ markup: String) -> Doc {
         let lines = markup.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        return Doc(paras: parseLines(lines)).tidied
+    }
+
+    /// The paragraphs some lines stand for (a whole note, or one column of things side by side).
+    static func parseLines(_ lines: [String]) -> [Para] {
         var paras: [Para] = []
         var i = 0
         while i < lines.count {
             let t = lines[i].trimmingCharacters(in: .whitespaces)
             let low = t.lowercased()
+            if low.hasPrefix("{side-by-side") && low.hasSuffix("}") && (low == "{side-by-side}" || low.hasPrefix("{side-by-side ")) {
+                // things side by side: after each {column} line come that column's own lines, up to {/side-by-side}
+                var columns: [[String]] = []
+                i += 1
+                while i < lines.count {
+                    let l = lines[i].trimmingCharacters(in: .whitespaces).lowercased()
+                    if l == "{/side-by-side}" { break }
+                    if l == "{column}" { columns.append([]) }
+                    else { if columns.isEmpty { columns.append([]) }; columns[columns.count - 1].append(lines[i]) }
+                    i += 1
+                }
+                i += 1
+                let widths = (attribute("widths", in: t) ?? "").split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+                paras.append(Para(kind: .columns(SideBySide(widths: widths, columns: columns.map(parseLines)))))
+                continue
+            }
             if low.hasPrefix("{table") && low.hasSuffix("}") && (low == "{table}" || low.hasPrefix("{table ")) {
                 // a table: its rows are the lines up to {/table} (or the end, when that line is missing)
                 var rowLines: [String] = []
@@ -361,7 +465,7 @@ public struct Doc: Equatable, Sendable {
                 paras.append(parseLine(lines[i])); i += 1
             }
         }
-        return Doc(paras: paras).tidied
+        return paras
     }
 
     static func parseTable(head: String, rows: [String]) -> NoteTable {
