@@ -133,23 +133,26 @@ private struct LinkSheet: View {
 private struct VersionsSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    /// Read from the disk when the sheet opens and after each restore or delete.
+    @State private var versions: [NoteVersion] = []
     @State private var picked: NoteVersion?
-    private static let time: DateFormatter = { let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short; f.doesRelativeDateFormatting = true; return f }()
+    /// Said after a restore, so it is clear what happened and which version is the one just replaced.
+    @State private var said: String?
+    private static let time: DateFormatter = { let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .medium; f.doesRelativeDateFormatting = true; return f }()
 
     var body: some View {
-        let versions = model.versions
         SheetFrame(title: "Earlier Versions", width: 720) {
             if versions.isEmpty {
                 Text(model.settings.versionsToKeep == 0
                      ? "Earlier versions are turned off (Settings › General keeps 0)."
-                     : "No earlier versions yet. One is kept each time you come back to a note and change it.")
+                     : "No earlier versions. One is kept each time you come back to a note and change it.")
                     .font(DS.secondary).foregroundStyle(.secondary).padding(.vertical, 20)
             } else {
                 HStack(alignment: .top, spacing: DS.gap) {
                     List(versions, selection: Binding(get: { picked?.id }, set: { id in picked = versions.first { $0.id == id } })) { v in
                         Text(VersionsSheet.time.string(from: v.date)).tag(v.id)
                     }
-                    .frame(width: 210, height: 340)
+                    .frame(width: 230, height: 340)
                     ScrollView {
                         Text(picked.map { model.versionText($0).plainText } ?? "Choose a version to read it.")
                             .font(DS.secondary).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(10)
@@ -158,18 +161,50 @@ private struct VersionsSheet: View {
                     .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: DS.radiusSmall))
                     .overlay(RoundedRectangle(cornerRadius: DS.radiusSmall).strokeBorder(Color.primary.opacity(0.1)))
                 }
-                Text("Restoring keeps what the note says now as a version first, so you can go back. Up to \(model.settings.versionsToKeep) are kept (Settings › General).")
-                    .font(DS.small).foregroundStyle(.secondary)
+                if let said { Text(said).font(DS.small.weight(.semibold)) }
+                Text("Restoring keeps what the note says now as a version first, so you can go back; delete that version afterwards if you don't want it. Up to \(model.settings.versionsToKeep) are kept (Settings › General).")
+                    .font(DS.small).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
+                if !versions.isEmpty {
+                    Button("Delete This Version…", role: .destructive) { deletePicked() }.disabled(picked == nil)
+                        .help("Deletes only the version selected in the list; the note itself is not changed")
+                }
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
                 if !versions.isEmpty {
-                    Button("Restore This Version") { if let picked { dismiss(); model.restore(picked) } }.disabled(picked == nil)
+                    Button("Restore This Version") { restorePicked() }.disabled(picked == nil)
                 }
             }
         }
-        .onAppear { picked = versions.first }
+        .onAppear { reload(select: nil) }
+    }
+
+    private func reload(select id: String?) {
+        versions = model.versions
+        picked = versions.first { $0.id == id } ?? versions.first
+    }
+
+    /// The sheet stays open after a restore: the version at the top is now what the note said a moment ago, ready to
+    /// be deleted if it was the mistake.
+    private func restorePicked() {
+        guard let v = picked else { return }
+        let when = VersionsSheet.time.string(from: v.date)
+        let before = Set(versions.map(\.id))
+        model.restore(v)
+        versions = model.versions
+        let added = versions.first { !before.contains($0.id) }
+        picked = added ?? versions.first
+        said = added == nil ? "The note already said what the version from \(when) says."
+            : "The note is back to the version from \(when). What it said just before is selected in the list: delete it if you don't want to keep it."
+    }
+
+    private func deletePicked() {
+        guard let v = picked, let i = versions.firstIndex(of: v) else { return }
+        guard model.deleteVersion(v, when: VersionsSheet.time.string(from: v.date)) else { return }
+        said = nil
+        versions = model.versions
+        picked = versions.isEmpty ? nil : versions[min(i, versions.count - 1)]
     }
 }
 

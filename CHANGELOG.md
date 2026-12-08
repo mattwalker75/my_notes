@@ -50,5 +50,8 @@ Added the same day, after Matt's first try:
   - After Tab, a list button or an alignment on several selected lines, the lines stay selected.
   - Smaller ones: backing up a tab whose name starts with "-", a line starting with `{Center}` in capitals, dragging
     a tab to the end (drop it on the +), the preview window reading its file once.
+- **Earlier versions can be deleted.** In the versions window, Delete This Version… removes the selected version
+  (asked first; to the Trash). After a restore the window stays open with the version you came from selected, so it
+  can be deleted straight away.
 - **An optional item by the clock in the menu bar** (Settings › General; off to begin with), like Data Syncer's: a
   search box, the six most recently changed notes, New Note, Open My Notes and Quit.

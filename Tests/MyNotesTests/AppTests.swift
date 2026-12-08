@@ -320,6 +320,20 @@ final class AppModelTests: XCTestCase {
         m.restore(m.versions[0])
         XCTAssertEqual(m.editor.currentDoc().plainText, "first")
         XCTAssertEqual(m.versions.map { m.versionText($0).plainText }, ["first second", "first"])
+        // delete the version reverted from (asked first; to the Trash), then one no longer wanted
+        var asked: [String] = []
+        m.confirm = { title, _, _ in asked.append(title); return asked.count != 1 }
+        XCTAssertFalse(m.deleteVersion(m.versions[0], when: "then"), "Cancel keeps it")
+        XCTAssertEqual(m.versions.count, 2)
+        XCTAssertTrue(m.deleteVersion(m.versions[0], when: "then"))
+        XCTAssertEqual(asked, ["Delete the version from then?", "Delete the version from then?"])
+        XCTAssertEqual(m.versions.map { m.versionText($0).plainText }, ["first"])
+        XCTAssertEqual(m.editor.currentDoc().plainText, "first", "the note itself is not changed")
+        XCTAssertTrue(m.deleteVersion(m.versions[0], when: "then"))
+        XCTAssertEqual(m.versions.count, 0)
+        XCTAssertThrowsError(try m.store.deleteVersion(NoteVersion(url: m.store.root.appendingPathComponent("Notes_tab/n_note/note.yaml"), date: Date())), "only a file in a versions folder")
+        XCTAssertNil(m.problem)
+        m.confirm = { _, _, _ in true }
         m.closeNote(); m.selected = nil
         m.reveal(id)
         XCTAssertEqual(m.openNoteID, id)

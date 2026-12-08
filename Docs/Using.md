@@ -88,8 +88,10 @@ there. Press Esc or the ✕ to leave the search.
 ## Earlier versions
 
 Each time you come back to a note and change it, the way it was is kept. The clock button lists these versions; pick
-one to read it, and **Restore This Version** to make it the note's text again (what the note says now is kept as a
-version first). Settings › General sets how many are kept per note, from 0 to 1000.
+one to read it, and **Restore This Version** to make it the note's text again. What the note said just before is
+kept as a version first, and the window stays open with that version selected, so if it was the mistake you can
+remove it straight away. **Delete This Version…** deletes whichever version is selected (to the Trash); the note
+itself is not changed. Settings › General sets how many are kept per note, from 0 to 1000.
 
 ## Deleting
 

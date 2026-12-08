@@ -445,6 +445,13 @@ public final class NotesStore: @unchecked Sendable {
         for old in existing.dropFirst(max(0, keep)) { try? fm.removeItem(at: old.url) }
     }
 
+    /// Removes one earlier copy the person chose to delete (to the Trash, like everything a person deletes).
+    public func deleteVersion(_ v: NoteVersion) throws {
+        guard v.url.deletingLastPathComponent().lastPathComponent == Naming.versions, inside(v.url, root) else { throw StoreError.missing(v.url.lastPathComponent) }
+        guard fm.fileExists(atPath: v.url.path) else { return }
+        try trash(v.url)
+    }
+
     /// Removes earlier copies beyond `keep` (after the number in Settings was lowered).
     public func pruneVersions(of folder: URL, keep: Int) {
         for old in versions(of: folder).dropFirst(max(0, keep)) { try? fm.removeItem(at: old.url) }

@@ -480,6 +480,13 @@ final class AppModel: ObservableObject {
     var versions: [NoteVersion] { openNoteNode.map { store.versions(of: $0.url) } ?? [] }
     func versionText(_ v: NoteVersion) -> Doc { store.readVersion(v).doc }
 
+    /// Deletes an earlier version of the open note (asked first; it goes to the Trash). True when it was deleted.
+    @discardableResult
+    func deleteVersion(_ v: NoteVersion, when: String) -> Bool {
+        guard confirm("Delete the version from \(when)?", "Only this earlier version is deleted; the note itself is not changed. It goes to the Trash.", "Delete") else { return false }
+        do { try store.deleteVersion(v); return true } catch { fail(error); return false }
+    }
+
     func restore(_ v: NoteVersion) {
         guard let node = openNoteNode else { return }
         saveNow()
