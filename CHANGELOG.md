@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 — Dec 7 2026 (the first release)
+## 1.1.0 — Dec 8 2026
 
 - **Hide the folders so the note has the whole window** (Dec 8 2026). The line between the folders and the note
   drags just as before (200 to 420 points) and now has a small grip on it, like the drawer handle in My Business
@@ -11,6 +11,8 @@
   — wider, narrower, past the narrowest to close the folders, out from the window's edge to open them. A press that
   doesn't move is still a click.
 - **The window can be much shorter** (Dec 8 2026): 280 points at the least, half of the 560 it was.
+
+## 1.0.0 — Dec 7 2026 (the first release)
 
 - **Fixed: a table inside a Side by Side column could not be clicked into properly.** A click in the top or
   bottom part of a cell, or in an empty cell beside a taller one, put the insertion point somewhere else. Any click

@@ -87,7 +87,7 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
 
 ## Matt's decisions (Dec 7 2026)
 
-- The version is **1.0.0** (Matt, Dec 7 2026; it was 0.5.0 while the first version was being built). He says when it moves again; don't bump it yourself.
+- The version is **1.1.0** (Matt, Dec 8 2026: the folders grip and the shorter window; 1.0.0 was Dec 7, 0.5.0 while the first version was being built). He says when it moves again; don't bump it yourself.
 - Names are unique within one place, capitals ignored: tabs (`NotesStore.tabNamed`), and directories among
   directories / notes among notes in one tab or directory (`NotesStore.sibling`), checked in create, rename and —
   before anything is moved — in `move`. A note may share a directory's name; the same name in another place is
