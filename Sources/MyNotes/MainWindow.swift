@@ -638,6 +638,7 @@ struct TreeRow: View {
                 Divider()
             }
             Button("Rename…") { model.sheet = .rename(node.id) }
+            Button("Duplicate") { model.duplicate(node.id) }
             Button("Tags…") { model.sheet = .tags(node.id) }
             if !node.isContainer {
                 Menu("Colour Code") { ColorCodeItems(model: model, noteID: node.id) { model.settingsPane = "colours"; openSettings() } }

@@ -375,6 +375,19 @@ final class AppModel: ObservableObject {
         } catch { fail(error) }
     }
 
+    /// Makes a copy of a note or directory right after it ("… copy"). A copied note is opened, ready to be worked
+    /// on (and renamed by typing over its title); a copied directory is selected.
+    func duplicate(_ id: String) {
+        guard let node = library.node(id), node.kind != .tab else { return }
+        if openNoteID != nil { saveNow() }
+        do {
+            let url = try store.duplicate(node.url)
+            reload()
+            guard let copy = library.all.first(where: { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }) else { return }
+            if copy.kind == .note { open(copy.id) } else { selected = copy.id }
+        } catch { fail(error); reload() }
+    }
+
     func setTags(_ id: String, _ tags: [String]) {
         guard let node = library.node(id) else { return }
         if id == openNoteID { saveNow() }

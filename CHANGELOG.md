@@ -23,6 +23,9 @@
 - **A pasted web address is a link straight away** (Dec 12 2026). It used to arrive as plain words that could not
   be clicked. An address among other pasted words becomes a link too (one that starts with http://, https:// or
   www.). Select some words and paste an address over them, and the words become the link. One Undo takes it back.
+- **Duplicate** (Dec 12 2026). Right-click a note or directory › Duplicate (or File › Duplicate This Note, ⌘D)
+  makes a copy right after it, called "… copy", with the same text, tags, colour code and attached files and no
+  earlier versions. A copied note opens straight away. Made for things written again and again, such as a checklist.
 
 ## 1.1.0 — Dec 8 2026
 

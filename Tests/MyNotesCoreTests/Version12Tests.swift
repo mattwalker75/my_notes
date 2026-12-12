@@ -126,4 +126,56 @@ final class Version12Tests: XCTestCase {
         XCTAssertEqual(Links.loneWebAddress("www.example.com"), "https://www.example.com")
         XCTAssertNil(Links.loneWebAddress("see https://example.com/x")); XCTAssertNil(Links.loneWebAddress("https://a.example https://b.example")); XCTAssertNil(Links.loneWebAddress("words"))
     }
+
+    // MARK: - Duplicate
+
+    func testADuplicateIsACopyOfItsOwnRightAfterTheOriginal() throws {
+        let s = try Scratch()
+        let tab = try s.store.createTab(title: "My work")
+        let dir = try s.store.createDirectory(title: "project 1", in: tab)
+        let plan = try s.store.createNote(title: "Plan", in: dir)
+        try s.store.createNote(title: "Other", in: dir)
+        try s.store.saveNote(plan, body: "- [x] first\n- [ ] second", showPictures: true, pictureWidth: 200, keepVersions: 5)
+        s.clock = s.clock.addingTimeInterval(3600)
+        try s.store.saveNote(plan, body: "- [x] first\n- [ ] second, changed", showPictures: true, pictureWidth: 200, keepVersions: 5)
+        XCTAssertEqual(s.store.versions(of: plan).count, 1)
+        _ = try s.store.attach(Data([1, 2, 3]), named: "pic.png", to: plan)
+        try s.store.setTags(["deploy"], of: plan)
+        try s.store.addColorCode(ColorCode(name: "Current work", color: "blue"))
+        try s.store.setColorCode("Current work", of: plan)
+        let original = try s.store.readNote(plan)
+
+        s.clock = s.clock.addingTimeInterval(3600)
+        let copy = try s.store.duplicate(plan)
+        XCTAssertEqual(copy.lastPathComponent, "Plan_copy_note")
+        var c = try s.store.readNote(copy)
+        XCTAssertEqual(c.title, "Plan copy"); XCTAssertNotEqual(c.id, original.id)
+        XCTAssertEqual(c.created, s.clock, "the copy was made now"); XCTAssertEqual(c.modified, original.modified, "its words were last changed when the original's were")
+        c.id = original.id; c.title = original.title; c.created = original.created
+        XCTAssertEqual(c, original, "everything else is the same: text, tags, colour code, pictures")
+        XCTAssertEqual(s.store.attachments(of: copy), ["pic.png"], "its attached files came along")
+        XCTAssertTrue(s.store.versions(of: copy).isEmpty, "its earlier versions did not: the copy has no past")
+        XCTAssertEqual(try s.store.readNote(plan), original, "the original is as it was")
+        XCTAssertEqual(s.store.versions(of: plan).count, 1)
+        func inside(_ title: String) -> [String] { s.store.load().all.first { $0.title == title }?.children.map(\.title) ?? [] }
+        XCTAssertEqual(inside("project 1"), ["Plan", "Plan copy", "Other"], "right after the original")
+
+        // again: another name; and a copy of the copy
+        XCTAssertEqual(try s.store.readNote(try s.store.duplicate(plan)).title, "Plan copy 2")
+        XCTAssertEqual(try s.store.readNote(try s.store.duplicate(copy)).title, "Plan copy copy")
+        XCTAssertEqual(inside("project 1"), ["Plan", "Plan copy 2", "Plan copy", "Plan copy copy", "Other"])
+
+        // a directory: everything in it comes along, each thing with an id of its own
+        let dirCopy = try s.store.duplicate(dir)
+        XCTAssertEqual(dirCopy.lastPathComponent, "project_1_copy")
+        let lib = s.store.load()
+        let a = try XCTUnwrap(lib.all.first { $0.title == "project 1" }), b = try XCTUnwrap(lib.all.first { $0.title == "project 1 copy" })
+        XCTAssertEqual(lib.tabs[0].children.map(\.title), ["project 1", "project 1 copy"])
+        XCTAssertEqual(b.children.map(\.title), a.children.map(\.title), "the same things in the same order, under their own names")
+        XCTAssertTrue(Set(a.all.map(\.id)).isDisjoint(with: b.all.map(\.id)))
+        XCTAssertEqual(Set(lib.all.map(\.id)).count, lib.all.count, "no id twice anywhere")
+        XCTAssertEqual(b.children.first { $0.title == "Plan" }?.colorCode, "Current work")
+        XCTAssertTrue(s.store.versions(of: b.children[0].url).isEmpty)
+        XCTAssertThrowsError(try s.store.duplicate(tab), "a tab is not duplicated")
+    }
 }

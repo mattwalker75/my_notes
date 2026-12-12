@@ -427,6 +427,48 @@ public final class NotesStore: @unchecked Sendable {
         try change(folder) { $0["color"] = .string(color) }
     }
 
+    /// Makes a copy of a note or directory right after it, called "<its name> copy" (then "copy 2", "copy 3"…).
+    /// Everything in it comes along — text, tags, colour code, attached files, and for a directory all it holds —
+    /// except earlier versions: the copy is a new thing with no past. Every item of the copy gets an id of its own,
+    /// and a copied note says it was made now. Returns the copy's folder.
+    @discardableResult
+    public func duplicate(_ folder: URL) throws -> URL {
+        try check(folder)
+        guard !isRoot(folder), !isTab(folder) else { throw StoreError.wrongPlace("A tab can't be duplicated. Duplicate the notes and directories in it instead.") }
+        let parent = folder.deletingLastPathComponent()
+        let kind: NodeKind = isNote(folder) ? .note : .directory
+        let suffix = kind == .note ? Naming.noteSuffix : ""
+        let old = folder.lastPathComponent
+        let title = readYaml(metaFile(folder)).string("title").flatMap { $0.isEmpty ? nil : $0 } ?? Naming.title(fromFolder: old, suffix: suffix)
+        var newTitle = title + " copy", n = 2
+        while sibling(named: newTitle, kind: kind, in: parent) != nil { newTitle = "\(title) copy \(n)"; n += 1 }
+        let name = Naming.unique(newTitle, suffix: suffix, in: parent)
+        let dest = parent.appendingPathComponent(name, isDirectory: true)
+        var names = order(of: parent)
+        try fm.copyItem(at: folder, to: dest)
+        makeItsOwn(dest)
+        try change(dest) { $0["title"] = .string(newTitle) }
+        if let i = names.firstIndex(of: old) { names.insert(name, at: i + 1) } else { names.append(name) }
+        try setOrder(names, of: parent)
+        return dest
+    }
+
+    /// A copied folder becomes a thing of its own: a new id for it and for everything in it, no earlier versions,
+    /// and each note made "now".
+    private func makeItsOwn(_ folder: URL) {
+        let file = metaFile(folder)
+        var y = readYaml(file)
+        y["id"] = .string(UUID().uuidString)
+        if isNote(folder) {
+            y["created"] = .string(NoteFile.stamp.string(from: now()))
+            try? write(y, to: file)
+            try? fm.removeItem(at: folder.appendingPathComponent(Naming.versions))
+            return
+        }
+        try? write(y, to: file)
+        for child in folders(in: folder, order: []) { makeItsOwn(child) }
+    }
+
     /// Removes the item (to the Trash). A tab or directory that still holds something is refused unless
     /// `allowNonEmpty` (the switch in Settings for removing a lot at once).
     public func delete(_ folder: URL, allowNonEmpty: Bool) throws {

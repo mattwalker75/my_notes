@@ -27,8 +27,13 @@
 - **The note** you click opens on the right, under the formatting bar.
 - **The search box** is at the top of the window, and the gear beside it opens Settings.
 
-Right-click anything in the tree for: New Note, New Directory, Open in a New Window, Rename, Tags, Colour Code (a
-note), Move to Tab, Sort by Name, Back Up, Show in Finder, Delete.
+Right-click anything in the tree for: New Note, New Directory, Open in a New Window, Rename, Duplicate, Tags, Colour
+Code (a note), Move to Tab, Sort by Name, Back Up, Show in Finder, Delete.
+
+**Duplicate** (also File › Duplicate This Note, ⌘D) makes a copy right after the original, called "… copy": the
+same text, tags, colour code and attached files, but none of the earlier versions — the copy starts fresh. A copied
+note opens at once, ready to be renamed by typing over its title. Use it for anything you write again and again,
+such as a checklist. A directory can be duplicated too, with everything in it.
 
 ## Colour codes
 
@@ -229,5 +234,6 @@ keys other apps use for it: Make the Note Larger (⌘+), Make the Note Smaller (
 | ⌘K | Add a link |
 | ⇧⌘A | Attach files |
 | ⇧⌘O | Open the note in a new window |
+| ⌘D | Duplicate the open note |
 | ⌘S | Save now (it saves by itself anyway) |
 | ⌘, | Settings |

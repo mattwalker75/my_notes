@@ -145,4 +145,30 @@ final class Version12AppTests: XCTestCase {
         withClipboard("https://new.example/y") { tv.paste(nil) }
         XCTAssertEqual(c.currentDoc().paras, [Para(runs: [Run("https://new.example/y", link: "https://new.example/y")])])
     }
+
+    // MARK: - Duplicate
+
+    func testDuplicatingANoteOpensTheCopyRightAfterIt() throws {
+        let m = try makeModel()
+        let tab = try XCTUnwrap(m.currentTab)
+        m.createDirectory("project 1", in: tab.id)
+        m.createNote("Checklist", in: try id(m, "project 1"))
+        let (tv, _, _) = try editor(m.editor)
+        m.createNote("Other", in: try id(m, "project 1"))
+        m.open(try id(m, "Checklist"))
+        tv.insertText("typed and not yet saved", replacementRange: NSRange(location: 0, length: 0))
+        m.duplicate(try id(m, "Checklist"))
+        XCTAssertNil(m.problem)
+        XCTAssertEqual(m.openNote?.title, "Checklist copy", "the copy is the open note")
+        XCTAssertEqual(m.openNote?.body, "typed and not yet saved", "with what had just been typed in the original")
+        XCTAssertEqual(m.selected, try id(m, "Checklist copy"))
+        XCTAssertEqual(try node(m, "project 1").children.map(\.title), ["Checklist", "Checklist copy", "Other"])
+        XCTAssertEqual(try m.store.readNote(try node(m, "Checklist").url).body, "typed and not yet saved")
+        // a directory: its copy is selected
+        m.duplicate(try id(m, "project 1"))
+        XCTAssertEqual(m.selected, try id(m, "project 1 copy"))
+        XCTAssertEqual(m.library.all.filter { $0.title == "Checklist copy" }.count, 2)
+        m.duplicate(tab.id)
+        XCTAssertEqual(m.library.tabs.count, 1, "a tab is left alone")
+    }
 }

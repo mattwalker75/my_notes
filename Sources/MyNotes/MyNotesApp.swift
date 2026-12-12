@@ -85,6 +85,7 @@ private struct FileItems: View {
                 Button("New Tab…") { model.sheet = .newTab }.keyboardShortcut("t")
                 Divider()
                 Button("Open Note in a New Window") { if let id = model.openNoteID { model.saveNow(); Windows.showNote(id, model: model) } }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(model.openNoteID == nil)
+                Button("Duplicate This Note") { if let id = model.openNoteID { model.duplicate(id) } }.keyboardShortcut("d").disabled(model.openNoteID == nil)
                 Divider()
                 Button("Back Up Everything…") { model.backUp(nil) }
                 Button("Restore From a Backup…") { model.chooseBackupToRestore() }
