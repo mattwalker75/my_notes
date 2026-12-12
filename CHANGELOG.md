@@ -26,6 +26,9 @@
 - **Duplicate** (Dec 12 2026). Right-click a note or directory › Duplicate (or File › Duplicate This Note, ⌘D)
   makes a copy right after it, called "… copy", with the same text, tags, colour code and attached files and no
   earlier versions. A copied note opens straight away. Made for things written again and again, such as a checklist.
+- **Untick Every Box** (Dec 12 2026), in the formatting bar's list menu and the Format menu: every ticked box in
+  the open note is emptied, in tables and side-by-side columns too, so a checklist is ready for next time. One
+  Undo puts every tick back.
 
 ## 1.1.0 — Dec 8 2026
 

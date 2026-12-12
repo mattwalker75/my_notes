@@ -171,4 +171,52 @@ final class Version12AppTests: XCTestCase {
         m.duplicate(tab.id)
         XCTAssertEqual(m.library.tabs.count, 1, "a tab is left alone")
     }
+
+    // MARK: - Untick Every Box
+
+    func testUntickEveryBoxMakesAChecklistReadyAgainInOneUndoStep() throws {
+        let m = try makeModel()
+        let (tv, _, _) = try editor(m.editor)
+        m.createNote("Deployment checklist", in: try XCTUnwrap(m.currentTab).id)
+        let table = NoteTable(widths: [120, 120], heights: [], rows: [[TableCell(paras: [Para(kind: .check(true), runs: [Run("in a table")])]), TableCell(paras: [Para(runs: [Run("words")])])]])
+        let side = SideBySide(widths: [150, 150], columns: [[Para(kind: .check(true), indent: 1, runs: [Run("in a column")])], [Para(kind: .check(false), runs: [Run("not yet")])]])
+        let before = Doc(paras: [
+            Para(runs: [Run("Before you start", bold: true)]),
+            Para(kind: .check(true), runs: [Run("Tell the team")]), Para(kind: .check(true), indent: 1, runs: [Run("and their "), Run("manager", italic: true)]),
+            Para(kind: .check(false), runs: [Run("Back up")]), Para(kind: .bullet, runs: [Run("a bullet")]),
+            Para(kind: .table(table)), Para(kind: .columns(side)), Para(kind: .check(true), align: .right, runs: [Run("last")]),
+        ]).tidied
+        m.editor.load(before)
+        tv.setSelectedRange(NSRange(location: 5, length: 3))
+        m.untickEveryBox()
+        // the same note with every box empty, wherever it is
+        func unticked(_ paras: [Para]) -> [Para] {
+            paras.map { p in
+                var p = p
+                switch p.kind {
+                case .check: p.kind = .check(false)
+                case .table(var t):
+                    for r in t.rows.indices { for c in t.rows[r].indices { t.rows[r][c].paras = unticked(t.rows[r][c].paras) } }
+                    p.kind = .table(t)
+                case .columns(var s): s.columns = s.columns.map(unticked); p.kind = .columns(s)
+                default: break
+                }
+                return p
+            }
+        }
+        let want = Doc(paras: unticked(before.paras))
+        XCTAssertNotEqual(want, before)
+        XCTAssertEqual(m.editor.currentDoc(), want, "every box is unticked, in the table and the columns too, and nothing else has changed")
+        XCTAssertEqual(m.notice, "5 boxes were unticked. Undo (⌘Z) puts the ticks back.")
+        XCTAssertEqual(tv.selectedRange(), NSRange(location: 5, length: 3), "the selection is where it was")
+        XCTAssertTrue(m.saveNow())
+        XCTAssertEqual(try m.store.readNote(try node(m, "Deployment checklist").url).doc, want, "and that is what is saved")
+        tv.undoManager?.undo()
+        XCTAssertEqual(m.editor.currentDoc(), before, "one Undo puts every tick back")
+        tv.undoManager?.redo()
+        XCTAssertEqual(m.editor.currentDoc(), want)
+        m.untickEveryBox()
+        XCTAssertEqual(m.notice, "No boxes are ticked in this note.")
+        XCTAssertEqual(m.editor.currentDoc(), want)
+    }
 }

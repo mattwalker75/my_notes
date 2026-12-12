@@ -285,6 +285,14 @@ final class AppModel: ObservableObject {
         if walk(&tabs) { library.tabs = tabs }
     }
 
+    /// Format › Untick Every Box: the open note's checklist is ready to be used again. Says what happened, and
+    /// that Undo puts the ticks back.
+    func untickEveryBox() {
+        guard openNoteID != nil else { return }
+        let n = editor.untickEveryBox()
+        notice = n == 0 ? "No boxes are ticked in this note." : (n == 1 ? "1 box was unticked. Undo (⌘Z) puts the tick back." : "\(n) boxes were unticked. Undo (⌘Z) puts the ticks back.")
+    }
+
     func setShowPictures(_ on: Bool) {
         guard openNoteID != nil else { return }
         editor.showPictures = on

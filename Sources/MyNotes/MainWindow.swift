@@ -874,10 +874,12 @@ struct FormatBar: View {
                     Button { editor.setList(.plain) } label: { Label("No List", systemImage: "xmark") }
                     Button { editor.setList(.bullet) } label: { Label("Bulleted List", systemImage: "list.bullet") }
                     Button { editor.setList(.check(false)) } label: { Label("Checklist", systemImage: "checklist") }
+                    Divider()
+                    Button { model.untickEveryBox() } label: { Label("Untick Every Box", systemImage: "square") }
                 } label: {
                     Label(FormatBar.listName(s.kind), systemImage: FormatBar.listSymbol(s.kind)).labelStyle(.titleAndIcon).frame(width: 92, alignment: .leading)
                 }
-                .menuStyle(.borderlessButton).fixedSize().help("Make the paragraph a bulleted list, a checklist, or plain text")
+                .menuStyle(.borderlessButton).fixedSize().help("Make the paragraph a bulleted list, a checklist, or plain text. Untick Every Box makes a checklist ready to use again.")
                 BarButton(symbol: "decrease.indent", help: "Move out (Shift-Tab)") { editor.outdent() }
                 BarButton(symbol: "increase.indent", help: "Move in (Tab)") { editor.indent() }
                 BarDivider()

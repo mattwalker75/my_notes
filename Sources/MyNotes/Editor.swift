@@ -218,6 +218,36 @@ final class NoteTextView: NSTextView {
         changeParagraphs { p in setParagraph(p, kind: kind(of: p), indent: indent(of: p) + by) }
     }
 
+    /// Every paragraph of the note, last first (so changing one leaves the others' ranges right).
+    func allParagraphs() -> [NSRange] {
+        var out: [NSRange] = []
+        var loc = 0
+        while loc < ns.length {
+            let p = paragraph(at: loc)
+            out.append(p)
+            if NSMaxRange(p) <= loc { break }
+            loc = NSMaxRange(p)
+        }
+        return out.reversed()
+    }
+
+    /// Unticks every ticked checkbox in the note — in tables and side-by-side columns too — as one step for Undo,
+    /// so a checklist can be used again. Returns how many were ticked.
+    @discardableResult
+    func untickEveryBox() -> Int {
+        guard isEditable else { return 0 }
+        let ticked = allParagraphs().filter { marker(in: $0)?.name == "checked" }
+        guard !ticked.isEmpty else { return 0 }
+        let sel = selectedRange()
+        undoManager?.beginUndoGrouping()
+        for p in ticked { setParagraph(p, kind: .check(false), indent: indent(of: p)) }
+        undoManager?.endUndoGrouping()
+        // (a box and its tick take the same room, so the insertion point is where it was)
+        setSelectedRange(NSRange(location: min(sel.location, ns.length), length: min(sel.length, max(0, ns.length - sel.location))))
+        controller?.refreshState()
+        return ticked.count
+    }
+
     // MARK: keys
 
     override func insertNewline(_ sender: Any?) {
@@ -1541,6 +1571,9 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     func setAlign(_ a: ParaAlign) { textView?.setAlign(a) }
     func indent() { textView?.shiftIndent(1) }
     func outdent() { textView?.shiftIndent(-1) }
+    /// Unticks every ticked box in the note (one Undo step). Returns how many there were.
+    @discardableResult
+    func untickEveryBox() -> Int { textView?.untickEveryBox() ?? 0 }
 
     /// Ticks or unticks the checkbox of paragraph `number` in the editor, when that paragraph is a checkbox with
     /// those words (so a box is never ticked in a note that has changed since). True when it was.
