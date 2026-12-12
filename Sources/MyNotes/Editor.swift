@@ -76,6 +76,27 @@ final class NoteTextView: NSTextView {
         words.draw(at: NSPoint(x: textX, y: midY - size.height / 2))
     }
 
+    // MARK: a note just shown starts at its top
+
+    /// While a window is still laying itself out — at launch, with the note that was open last time — the text view
+    /// changes size several times, and at each change AppKit moves the text a little to keep "the same part" in
+    /// view. A long note reopened at launch so began some 22 points down, its first line tight under its title
+    /// (there since 1.0; found Dec 12 2026). Until the person does something in the note, a change of size leaves
+    /// the text where it was.
+    override func setFrameSize(_ newSize: NSSize) {
+        guard controller?.settling == true, let clip = enclosingScrollView?.contentView else { super.setFrameSize(newSize); return }
+        let before = clip.bounds.origin
+        super.setFrameSize(newSize)
+        if clip.bounds.origin.y != before.y {
+            clip.scroll(to: before)
+            enclosingScrollView?.reflectScrolledClipView(clip)
+        }
+    }
+
+    override func viewWillStartLiveResize() { controller?.settling = false; super.viewWillStartLiveResize() }
+    override func scrollWheel(with event: NSEvent) { controller?.settling = false; super.scrollWheel(with: event) }
+    override func keyDown(with event: NSEvent) { controller?.settling = false; super.keyDown(with: event) }
+
     override func didChangeText() {
         renumber()
         super.didChangeText()
@@ -380,6 +401,7 @@ final class NoteTextView: NSTextView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        controller?.settling = false
         if event.clickCount == 1, dragTableEdge(from: event) || dragLayoutEdge(from: event) { return }
         if let i = characterIndex(at: event), let ts = textStorage {
             // a click on a checkbox ticks or unticks it
@@ -1513,6 +1535,9 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     /// True while a text view is showing the note.
     var hasView: Bool { textView != nil }
 
+    /// A note has just been put in the view and nothing has been done in it yet: its text stays where it is
+    /// (at the top) while the view's size is still changing (`NoteTextView.setFrameSize`).
+    var settling = false
     /// The text last loaded or saved: what a newly made text view starts with when the old one is already gone.
     private var shadow: Doc?
     private var loading = false
@@ -1546,6 +1571,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         tv.typingAttributes = baseTyping()
         tv.setSelectedRange(NSRange(location: 0, length: 0))
         tv.scroll(.zero)
+        settling = true
         loading = false
         dirty = false
         refreshState()

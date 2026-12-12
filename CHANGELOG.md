@@ -56,6 +56,8 @@
   the directory around, Return opens or closes a directory and on a note puts the insertion point in the note,
   and Delete (⌫, or File › Delete… ⌘⌫) deletes the selected row after asking. The row the keys move to is kept
   in sight. Clicking in the note gives the keys back to the note.
+- **Fixed: a long note reopened when the app starts began a little way down** (Dec 12 2026): its first line sat
+  tight under its title, the space above it scrolled out of sight. There since 1.0. It now starts at its top.
 
 ## 1.1.0 — Dec 8 2026
 

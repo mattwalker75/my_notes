@@ -64,6 +64,43 @@ final class Version12AppTests: XCTestCase {
         XCTAssertNil(FindInNote.textView(in: nil))
     }
 
+    // MARK: - A note reopened at launch starts at its top
+
+    func testANoteShownBeforeItsWindowHasSettledStaysAtItsTop() throws {
+        let long = Doc(paras: (1...120).map { Para(runs: [Run("Line \($0) of a note long enough to scroll, with words enough to wrap when the window is narrow.")]) })
+        /// As at launch: the note is loaded before there is a view, the view is made, and then the window sizes it in steps.
+        func scrolledTo(settling: Bool) throws -> CGFloat {
+            let c = EditorController()
+            c.load(long)
+            let scroll = NoteEditorView.makeScrollView(controller: c)
+            let tv = try XCTUnwrap(scroll.documentView as? NoteTextView)
+            XCTAssertTrue(c.settling, "a note just shown is settling")
+            c.settling = settling
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 500), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+            w.isReleasedWhenClosed = false
+            windows.append(w)
+            w.contentView = scroll
+            for size in [NSSize(width: 900, height: 500), NSSize(width: 840, height: 500), NSSize(width: 900, height: 520), NSSize(width: 700, height: 460)] {
+                w.setContentSize(size)
+                scroll.layoutSubtreeIfNeeded()
+                tv.layoutManager?.ensureLayout(for: tv.textContainer!)
+                tv.sizeToFit()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            }
+            return scroll.contentView.bounds.origin.y
+        }
+        // (with `settling` off, these same steps leave the text 18 points down: that is the fault this guards against)
+        XCTAssertEqual(try scrolledTo(settling: true), 0, "the note's first line is where it belongs, under its title")
+        // once something has been done in the note the Mac's own way is back (the text keeps its place as it re-wraps)
+        let c = EditorController()
+        let (tv, _, w) = try editor(c)
+        c.load(long)
+        XCTAssertTrue(c.settling)
+        tv.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil,
+                                                        characters: "\u{F703}", charactersIgnoringModifiers: "\u{F703}", isARepeat: false, keyCode: 124)))
+        XCTAssertFalse(c.settling, "a key pressed in the note ends it")
+    }
+
     // MARK: - Speed: a typed name is checked against what the window holds, not the disk
 
     func testANameIsCheckedWithoutReadingTheNotesFolder() throws {
