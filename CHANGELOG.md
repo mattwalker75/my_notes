@@ -58,6 +58,8 @@
   in sight. Clicking in the note gives the keys back to the note.
 - **Fixed: a long note reopened when the app starts began a little way down** (Dec 12 2026): its first line sat
   tight under its title, the space above it scrolled out of sight. There since 1.0. It now starts at its top.
+- **Fixed: Settings › Colour Codes opened with the first colour code's name selected** (Dec 12 2026), so a stray
+  key would have renamed it. No box has the keys until you click in one.
 
 ## 1.1.0 — Dec 8 2026
 

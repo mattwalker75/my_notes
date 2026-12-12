@@ -207,7 +207,28 @@ private struct ColourCodesPane: View {
         }
         // the Mac's colour window (Other…) goes when this pane does
         .onDisappear { ColorWindow.shared.close() }
+        .background(NoStartingFocus())
     }
+}
+
+/// When this pane opens, the Mac gives the keys to its first box — the first colour code's name, with the name
+/// selected — so that a stray key would have renamed that colour code (and rewritten its notes). The keys are
+/// taken off again: a name is only changed by someone who clicks in its box.
+private struct NoStartingFocus: NSViewRepresentable {
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // (now, and once more when the window has finished opening: the Mac chooses its first box in between)
+            for delay in [0.0, 0.2] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let window = self?.window, window.firstResponder is NSText else { return }
+                    window.makeFirstResponder(nil)
+                }
+            }
+        }
+    }
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {}
 }
 
 /// One colour code in the list: its colour (click to change), its name (type to change), how many notes have it.
