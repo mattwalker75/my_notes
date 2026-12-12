@@ -145,6 +145,7 @@ private struct FormatParagraphItems: View {
     let model: AppModel
     var body: some View {
         Button("Bulleted List") { model.editor.toggleBullets() }.keyboardShortcut("l", modifiers: [.command, .shift])
+        Button("Numbered List") { model.editor.toggleNumbers() }.keyboardShortcut("7", modifiers: [.command, .shift])
         Button("Checklist") { model.editor.toggleChecklist() }.keyboardShortcut("c", modifiers: [.command, .shift])
         Button("Untick Every Box") { model.untickEveryBox() }
         Button("Move In") { model.editor.indent() }.keyboardShortcut("]")

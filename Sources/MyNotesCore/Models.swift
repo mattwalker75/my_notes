@@ -165,20 +165,23 @@ public struct NoteFile: Equatable, Sendable {
     public var showPictures: Bool
     /// How wide those pictures are drawn, in points.
     public var pictureWidth: Int
+    /// How `body` is written (`Doc.currentFormat`; a file that doesn't say is 1). Kept as the file has it until the
+    /// text itself is written again: what a line means depends on it.
+    public var format: Int
     /// The text, in the note file's own plain form (Markup.swift).
     public var body: String
 
     public init(id: String = UUID().uuidString, title: String, tags: [String] = [], created: Date? = nil, modified: Date? = nil,
-                showPictures: Bool = false, pictureWidth: Int = NoteFile.defaultPictureWidth, colorCode: String? = nil, body: String = "") {
+                showPictures: Bool = false, pictureWidth: Int = NoteFile.defaultPictureWidth, colorCode: String? = nil, format: Int = Doc.currentFormat, body: String = "") {
         self.id = id; self.title = title; self.tags = tags; self.created = created; self.modified = modified
-        self.colorCode = colorCode
+        self.colorCode = colorCode; self.format = max(1, format)
         self.showPictures = showPictures; self.pictureWidth = pictureWidth; self.body = body
     }
 
     public static let defaultPictureWidth = 320
     public static let pictureWidths = 80...1200
 
-    public var doc: Doc { Doc.parse(body) }
+    public var doc: Doc { Doc.parse(body, format: format) }
 
     static let stamp: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f }()
 
@@ -215,6 +218,8 @@ public struct NoteFile: Equatable, Sendable {
         if let modified { y["modified"] = .string(NoteFile.stamp.string(from: modified)) }
         y["pictures"] = .string(showPictures ? "shown" : "links")
         y["picture_width"] = .string(String(pictureWidth))
+        // (a note still written the first way says nothing, exactly as it always did)
+        if format > 1 { y["format"] = .string(String(format)) }
         y["body"] = .block(body)
         return y
     }
@@ -229,6 +234,7 @@ public struct NoteFile: Equatable, Sendable {
         showPictures = y.string("pictures") == "shown"
         let w = y.string("picture_width").flatMap(Int.init) ?? NoteFile.defaultPictureWidth
         pictureWidth = min(max(w, NoteFile.pictureWidths.lowerBound), NoteFile.pictureWidths.upperBound)
+        format = max(1, y.string("format").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? 1)
         body = y.string("body") ?? ""
     }
 }

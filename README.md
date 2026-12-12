@@ -23,7 +23,8 @@ My Notes/                                   the notes folder you choose in Setti
 - **Tabs across the top, a folder tree on the left, the note on the right.** Make, rename, reorder and colour tabs;
   make directories inside directories; drag notes and directories to another directory or another tab.
 - **A real editor.** Typefaces and sizes, bold, italic and underline, tabbed-over paragraphs, bullets and
-  sub-bullets, checklists you tick with a click, and links with a friendly name.
+  sub-bullets, numbered lists that number themselves (sub-items too), checklists you tick with a click, and links
+  with a friendly name.
 - **Attached files.** Paste or drop a file or picture into a note and it is copied into the note's own folder. Click
   it to see it in its own window (pictures, PDFs, Word, Excel and PowerPoint files, text, Markdown, JSON, YAML…),
   download a copy, or delete it. Pictures can be shown inside the note, at the size you choose, or kept as links.

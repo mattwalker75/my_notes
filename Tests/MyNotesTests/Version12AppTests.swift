@@ -219,4 +219,170 @@ final class Version12AppTests: XCTestCase {
         XCTAssertEqual(m.notice, "No boxes are ticked in this note.")
         XCTAssertEqual(m.editor.currentDoc(), want)
     }
+
+    // MARK: - Numbered lists
+
+    /// What each numbered item of some text shows, in order.
+    private func numbers(_ text: NSAttributedString?) -> [String] {
+        var out: [String] = []
+        guard let text else { return out }
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, _, _ in
+            if let cell = (value as? NSTextAttachment)?.attachmentCell as? NumberCell { out.append(cell.label) }
+        }
+        return out
+    }
+
+    func testNumberedItemsShowTheirPlaceAndReadBackTheSame() {
+        let doc = Doc(paras: [
+            Para(kind: .number, runs: [Run("one")]),
+            Para(kind: .number, indent: 1, runs: [Run("sub a")]), Para(kind: .number, indent: 1, runs: [Run("sub "), Run("b", bold: true)]),
+            Para(kind: .number, indent: 2, runs: [Run("sub sub i")]), Para(kind: .number, indent: 2), Para(kind: .number, indent: 3, runs: [Run("three in")]),
+            Para(kind: .bullet, indent: 1, runs: [Run("a bullet among them")]),
+            Para(kind: .number, indent: 1, runs: [Run("starts at a again")]),
+            Para(kind: .number, align: .right, runs: [Run("two")]),
+            Para(runs: [Run("words")]),
+            Para(kind: .number, runs: [Run("one again")]),
+            Para(kind: .table(NoteTable(widths: [120, 120], rows: [[
+                TableCell(paras: [Para(kind: .number, runs: [Run("cell one")]), Para(kind: .number, runs: [Run("cell two")])], background: "#FFF3B0"),
+                TableCell(paras: [Para(kind: .number, runs: [Run("its own one")])])]]))),
+            Para(kind: .columns(SideBySide(widths: [150, 150], columns: [[Para(kind: .number, runs: [Run("left")])], [Para(kind: .number, runs: [Run("right")]), Para(kind: .number, runs: [Run("right two")])]]))),
+            Para(kind: .number, runs: [Run("after them: one")]),
+        ]).tidied
+        for standard in [TextStandard(face: "", size: 15), TextStandard(face: "Georgia", size: 13, scale: 1.5)] {
+            let shown = RichText.attributed(doc, standard: standard)
+            XCTAssertEqual(RichText.doc(from: shown, standard: standard), doc, "what the editor shows reads back as the same text")
+            XCTAssertEqual(numbers(shown), ["1.", "a.", "b.", "i.", "ii.", "1.", "a.", "2.", "1.", "1.", "2.", "1.", "1.", "1.", "2.", "1."])
+            XCTAssertFalse(shown.string.contains("1."), "a number is drawn, never part of the note's words")
+        }
+        XCTAssertEqual((1...5).map { RichText.numberLabel($0, indent: 0) }, ["1.", "2.", "3.", "4.", "5."])
+        XCTAssertEqual([1, 2, 26, 27, 28, 52, 53, 703].map { RichText.numberLabel($0, indent: 1) }, ["a.", "b.", "z.", "aa.", "ab.", "az.", "ba.", "aaa."])
+        XCTAssertEqual([1, 4, 9, 14, 40, 90, 400, 1994, 4000].map { RichText.numberLabel($0, indent: 2) }, ["i.", "iv.", "ix.", "xiv.", "xl.", "xc.", "cd.", "mcmxciv.", "4000."])
+        XCTAssertEqual([3, 4, 5, 6].map { RichText.numberLabel(2, indent: $0) }, ["2.", "b.", "ii.", "2."], "further in, the three ways come round again")
+    }
+
+    func testTypingANumberedListKeepsItsNumbersRight() throws {
+        let c = EditorController()
+        let (tv, _, _) = try editor(c)
+        c.load(Doc(paras: [Para(runs: [Run("one")]), Para(runs: [Run("two")]), Para(runs: [Run("three")])]))
+        func end() -> Int { (tv.string as NSString).length }
+        func paragraph(_ words: String) -> NSRange { tv.paragraph(at: (tv.string as NSString).range(of: words).location) }
+        tv.setSelectedRange(NSRange(location: 0, length: end()))
+        c.toggleNumbers()
+        XCTAssertEqual(c.currentDoc().paras.map(\.kind), [.number, .number, .number])
+        XCTAssertEqual(numbers(tv.textStorage), ["1.", "2.", "3."])
+        XCTAssertEqual(c.state.kind, .number, "the formatting bar's list menu says Numbers")
+        XCTAssertEqual(FormatBar.listName(.number), "Numbers")
+
+        // Return at the end goes on with the list; Tab makes the new item a sub-item, numbered a. b.
+        tv.setSelectedRange(NSRange(location: end(), length: 0))
+        tv.insertNewline(nil); tv.insertText("four", replacementRange: tv.selectedRange())
+        XCTAssertEqual(numbers(tv.textStorage), ["1.", "2.", "3.", "4."])
+        tv.insertTab(nil)
+        XCTAssertEqual(numbers(tv.textStorage), ["1.", "2.", "3.", "a."])
+        tv.insertNewline(nil); tv.insertText("five", replacementRange: tv.selectedRange())
+        XCTAssertEqual(numbers(tv.textStorage), ["1.", "2.", "3.", "a.", "b."])
+        // Shift-Tab brings it back out: it is the fourth of the outer list
+        tv.insertBacktab(nil)
+        XCTAssertEqual(numbers(tv.textStorage), ["1.", "2.", "3.", "a.", "4."])
+        // an item in the middle made a sub-item: the ones after it close up
+        tv.setSelectedRange(NSRange(location: paragraph("two").location + 3, length: 0))
+        tv.insertTab(nil)
+        XCTAssertEqual(numbers(tv.textStorage), ["1.", "a.", "2.", "a.", "3."])
+        XCTAssertEqual(c.currentDoc().markup, "1. one\n    1. two\n2. three\n    1. four\n3. five")
+
+        // an item deleted: the rest are counted again; Undo and Redo leave the right numbers too
+        let before = c.currentDoc()
+        tv.undoManager?.removeAllActions()   // (in a test everything so far counts as one event, so as one step for Undo)
+        tv.insertText("", replacementRange: paragraph("three"))
+        XCTAssertEqual(numbers(tv.textStorage), ["1.", "a.", "b.", "2."])
+        XCTAssertEqual(c.currentDoc().markup, "1. one\n    1. two\n    2. four\n2. five")
+        tv.undoManager?.undo()
+        XCTAssertEqual(c.currentDoc(), before); XCTAssertEqual(numbers(tv.textStorage), ["1.", "a.", "2.", "a.", "3."])
+        tv.undoManager?.redo()
+        XCTAssertEqual(numbers(tv.textStorage), ["1.", "a.", "b.", "2."])
+
+        // Return on an empty item steps out and then ends the list; Backspace at an item's start makes it plain words
+        tv.setSelectedRange(NSRange(location: NSMaxRange(paragraph("four")) - 1, length: 0))
+        tv.insertNewline(nil)
+        XCTAssertEqual(numbers(tv.textStorage), ["1.", "a.", "b.", "c.", "2."])
+        tv.insertNewline(nil)
+        XCTAssertEqual(numbers(tv.textStorage), ["1.", "a.", "b.", "2.", "3."], "the empty sub-item stepped out to the outer list")
+        tv.insertNewline(nil)
+        XCTAssertEqual(c.currentDoc().markup, "1. one\n    1. two\n    2. four\n\n1. five", "then it ended the list: what follows starts at one again")
+        tv.setSelectedRange(NSRange(location: paragraph("five").location + 2, length: 0))
+        tv.deleteBackward(nil)
+        XCTAssertEqual(c.currentDoc().paras.last, Para(runs: [Run("five")]))
+
+        // the same button again turns the whole list back into words
+        tv.setSelectedRange(NSRange(location: 0, length: end()))
+        c.toggleNumbers(); c.toggleNumbers()
+        XCTAssertFalse(c.currentDoc().paras.contains { $0.kind == .number })
+        XCTAssertEqual(numbers(tv.textStorage), [])
+    }
+
+    func testALineNumberedByHandLosesItsTypedNumberWhenItBecomesANumberedItem() throws {
+        let c = EditorController()
+        let (tv, _, _) = try editor(c)
+        // as lists were typed before there were numbered lists
+        let typed = Doc(paras: [Para(runs: [Run("1. Tell the team")]), Para(runs: [Run("2. "), Run("Back up", bold: true)]), Para(runs: [Run("10. Tag it")]),
+                                Para(runs: [Run("2024. was a good year")]), Para(runs: [Run("3.5 litres")]), Para(kind: .bullet, runs: [Run("4. was a bullet")]), Para(runs: [Run("no number")])])
+        c.load(typed)
+        tv.undoManager?.removeAllActions()
+        tv.setSelectedRange(NSRange(location: 0, length: (tv.string as NSString).length))
+        c.setList(.number)
+        XCTAssertEqual(c.currentDoc().markup, "1. Tell the team\n2. **Back up**\n3. Tag it\n4. 2024. was a good year\n5. 3.5 litres\n6. was a bullet\n7. no number",
+                       "the typed numbers are gone and the list has its own; a year and a decimal are left alone")
+        XCTAssertEqual(numbers(tv.textStorage), ["1.", "2.", "3.", "4.", "5.", "6.", "7."])
+        tv.undoManager?.undo()
+        XCTAssertEqual(c.currentDoc(), typed, "one Undo puts the typed list back")
+        // an item that is already numbered keeps words that start with a number
+        c.load(Doc(paras: [Para(kind: .number, runs: [Run("3. is the answer")])]))
+        tv.setSelectedRange(NSRange(location: 3, length: 0))
+        c.setList(.number)
+        XCTAssertEqual(c.currentDoc().paras, [Para(kind: .number, runs: [Run("3. is the answer")])])
+        c.setList(.bullet)
+        XCTAssertEqual(c.currentDoc().paras, [Para(kind: .bullet, runs: [Run("3. is the answer")])], "and other kinds of list never take anything away")
+    }
+
+    func testANumberedListCopiedToAnotherAppKeepsItsNumbers() throws {
+        let c = EditorController()
+        let (tv, _, w) = try editor(c)
+        c.load(Doc(paras: [Para(runs: [Run("Steps:")]), Para(kind: .number, runs: [Run("one")]), Para(kind: .number, indent: 1, runs: [Run("sub")]), Para(kind: .number, runs: [Run("two")]),
+                           Para(kind: .check(true), runs: [Run("done")]), Para(kind: .check(false), runs: [Run("to do")]), Para(kind: .bullet, runs: [Run("bullet")])]))
+        let pb = NSPasteboard.general
+        let before = pb.string(forType: .string)
+        defer { pb.clearContents(); if let before { pb.setString(before, forType: .string) } }
+        tv.setSelectedRange(NSRange(location: 0, length: (tv.string as NSString).length))
+        tv.copy(nil)
+        XCTAssertEqual(pb.string(forType: .string), "Steps:\n1.\tone\na.\tsub\n2.\ttwo\n☑\tdone\n☐\tto do\n•\tbullet", "what another app gets: the numbers and boxes as characters")
+        XCTAssertEqual(NoteTextView.clipboard()?.markup, "Steps:\n1. one\n    1. sub\n2. two\n- [x] done\n- [ ] to do\n- bullet", "what a paste inside the app uses: the note's own form")
+        // a selection from an item's first word takes the item's number with it
+        let two = (tv.string as NSString).range(of: "two")
+        tv.setSelectedRange(two)
+        tv.copy(nil)
+        XCTAssertEqual(pb.string(forType: .string), "2.\ttwo")
+        // plain words are copied as they always were
+        tv.setSelectedRange(NSRange(location: 0, length: 5))
+        tv.copy(nil)
+        XCTAssertEqual(pb.string(forType: .string), "Steps")
+        // and pasted back into the note the list is a list, numbered where it lands
+        c.load(Doc(paras: [Para(kind: .number, runs: [Run("first")]), Para()]))
+        pb.clearContents()
+        pb.declareTypes([NoteTextView.markupType], owner: nil); pb.setString("1. pasted\n2. also", forType: NoteTextView.markupType)
+        tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
+        tv.paste(nil)
+        XCTAssertEqual(c.currentDoc().markup, "1. first\n2. pasted\n3. also")
+        XCTAssertEqual(numbers(tv.textStorage), ["1.", "2.", "3."])
+
+        // a click on an item's number puts the insertion point at the start of its words
+        tv.layoutManager?.ensureLayout(for: tv.textContainer!)
+        let para = tv.paragraph(at: (tv.string as NSString).range(of: "pasted").location)
+        let glyph = tv.layoutManager!.glyphIndexForCharacter(at: para.location)
+        var rect = tv.layoutManager!.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: tv.textContainer!)
+        rect.origin.x += tv.textContainerOrigin.x; rect.origin.y += tv.textContainerOrigin.y
+        let at = tv.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        tv.setSelectedRange(NSRange(location: 0, length: 0))
+        tv.mouseDown(with: try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: at, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        XCTAssertEqual(tv.selectedRange(), NSRange(location: (tv.string as NSString).range(of: "pasted").location, length: 0))
+    }
 }

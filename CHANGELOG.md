@@ -29,6 +29,14 @@
 - **Untick Every Box** (Dec 12 2026), in the formatting bar's list menu and the Format menu: every ticked box in
   the open note is emptied, in tables and side-by-side columns too, so a checklist is ready for next time. One
   Undo puts every tick back.
+- **Numbered lists** (Dec 12 2026), in the formatting bar's list menu (Numbers) and Format › Numbered List
+  (⇧⌘7). The list numbers itself — 1. 2. 3. — and is counted again whenever an item is added, removed or moved.
+  **Sub-items are numbered too** (Tab): a. b. c. under their item, i. ii. iii. one step further in. Bullets and
+  checkboxes can sit under an item without interrupting the count. In the note file an item is a plain line,
+  `1. Copy the build` (sub-items four spaces in), and the file says `format: "2"`; a note from before, where a
+  line like "2. Call the bank" was just words, keeps exactly those words. Copied into another app, a list keeps
+  its numbers, and a checkbox goes as ☐ or ☑. Lines numbered by hand become a real list when you select them and
+  choose Numbers: the typed "1. ", "2. " go and the list's own numbers take their place.
 
 ## 1.1.0 — Dec 8 2026
 

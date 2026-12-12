@@ -86,6 +86,16 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   through to ⇧⌘F Search (found Dec 12 2026). To check a key from code, make the press with `CGEvent` →
   `NSEvent(cgEvent:)` and hand it to `NSApp.mainMenu.performKeyEquivalent`; a hand-made `NSEvent.keyEvent` gets
   Shift wrong.
+- Numbered lists (Dec 12 2026): `ParaKind.number` keeps NO number. The number is the item's place
+  (`Doc.listNumbers`, used by the writer and by `RichText.renumber` alike) and in the editor it is DRAWN by a
+  `NumberCell` attachment (marker `"number"`, one character + tab, like a checkbox) — never text — so typing,
+  paste and Undo can't leave a wrong number behind. `NoteTextView.didChangeText` and the controller's
+  `textDidChange` both call `renumber()`, which changes only what the cells show. Shown 1. / a. / i. by indent,
+  written `1.` at every level. Reading "1. " as an item is **format 2**: `NoteFile.format` (the `format:` line;
+  none = 1) is kept as the file has it and only becomes `Doc.currentFormat` when the text itself is written
+  (`saveNote`); `restoreVersion` copies a version's format with its body. Never parse a body without its
+  format (`NoteFile.doc`), or words like "2. Call the bank" in an old note turn into a list and get renumbered.
+  What other apps get on copy is `NoteTextView.writeSelection` (numbers and boxes as characters).
 - Speed (measured Dec 12 2026, fixed the same day): `NotesStore.load()` keeps what it read of each note
   (`Remembered`, by the note file's `FileStamp`: time to the nanosecond, size, and which file it is) and reads a
   note again only when that changed; `noteFilesRead` counts the reads and the tests hold it still. Reading a

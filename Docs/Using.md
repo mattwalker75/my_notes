@@ -75,7 +75,7 @@ Click in the note and type. It saves itself a moment after you stop, and wheneve
 |---|---|
 | Typeface and size menus | Change the selected text, or what you type next |
 | **B**, *I*, U | Bold, italic, underline |
-| List menu (No List / Bullets / Checklist) | Turns the lines into bullets or checkboxes, or back into plain text; the menu shows what the line is now. Click a checkbox to tick it. **Untick Every Box** (also in the Format menu) empties every box in the note, so a checklist can be used again; one Undo puts the ticks back |
+| List menu (No List / Bullets / Numbers / Checklist) | Turns the lines into bullets, numbered items or checkboxes, or back into plain text; the menu shows what the line is now. Click a checkbox to tick it. **Untick Every Box** (also in the Format menu) empties every box in the note, so a checklist can be used again; one Undo puts the ticks back |
 | Move out / Move in | One level of indent less / more |
 | Left / Centre / Right menu | Lines the paragraph up on the left, in the middle or on the right; the menu shows how it is lined up now |
 | Link | A web address with a friendly name |
@@ -85,6 +85,12 @@ Click in the note and type. It saves itself a moment after you stop, and wheneve
 
 In a list, **Return** starts the next item, **Tab** makes it a sub-item, **Shift-Tab** moves it back out, and Return
 on an empty item ends the list. At the start of an ordinary line, Tab moves the whole paragraph in.
+
+**Numbered lists** number themselves: 1. 2. 3. down the list, and when you add, remove or move an item the rest
+are counted again. A sub-item (Tab) is numbered too, a. b. c. under its item, and one further in i. ii. iii.
+Bullets and checkboxes can sit under a numbered item without interrupting the count. Copied into a mail or another
+app, the list keeps its numbers. **Lines you numbered by hand** ("1. Tell the team", "2. Back up") can be made a
+real list: select them and choose Numbers; the numbers you typed are replaced by the list's own.
 
 The title at the top of the note can be typed over to rename it. "Add tags" under it gives the note tags.
 
@@ -228,7 +234,7 @@ keys other apps use for it: Make the Note Larger (⌘+), Make the Note Smaller (
 | ⌘B / ⌘I / ⌘U | Bold / italic / underline |
 | ⌘+ / ⌘− / ⌘0 | Draw the note larger / smaller / at actual size (changes only the view) |
 | ⌥⌘+ / ⌥⌘− | Bigger / smaller text for the selection (changes the note) |
-| ⇧⌘L / ⇧⌘C | Bulleted list / checklist |
+| ⇧⌘L / ⇧⌘7 / ⇧⌘C | Bulleted list / numbered list / checklist |
 | ⌘] / ⌘[ | Move in / out |
 | ⇧⌘[ / ⇧⌘\ / ⇧⌘] | Align left / centre / right |
 | ⌘K | Add a link |

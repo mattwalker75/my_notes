@@ -873,13 +873,14 @@ struct FormatBar: View {
                 Menu {
                     Button { editor.setList(.plain) } label: { Label("No List", systemImage: "xmark") }
                     Button { editor.setList(.bullet) } label: { Label("Bulleted List", systemImage: "list.bullet") }
+                    Button { editor.setList(.number) } label: { Label("Numbered List", systemImage: "list.number") }
                     Button { editor.setList(.check(false)) } label: { Label("Checklist", systemImage: "checklist") }
                     Divider()
                     Button { model.untickEveryBox() } label: { Label("Untick Every Box", systemImage: "square") }
                 } label: {
                     Label(FormatBar.listName(s.kind), systemImage: FormatBar.listSymbol(s.kind)).labelStyle(.titleAndIcon).frame(width: 92, alignment: .leading)
                 }
-                .menuStyle(.borderlessButton).fixedSize().help("Make the paragraph a bulleted list, a checklist, or plain text. Untick Every Box makes a checklist ready to use again.")
+                .menuStyle(.borderlessButton).fixedSize().help("Make the paragraph a bulleted list, a numbered list, a checklist, or plain text. Untick Every Box makes a checklist ready to use again.")
                 BarButton(symbol: "decrease.indent", help: "Move out (Shift-Tab)") { editor.outdent() }
                 BarButton(symbol: "increase.indent", help: "Move in (Tab)") { editor.indent() }
                 BarDivider()
@@ -924,11 +925,11 @@ struct FormatBar: View {
     }
 
     static func listName(_ k: ParaKind) -> String {
-        switch k { case .plain, .rule, .table, .columns: return "No List"; case .bullet: return "Bullets"; case .check: return "Checklist" }
+        switch k { case .plain, .rule, .table, .columns: return "No List"; case .bullet: return "Bullets"; case .number: return "Numbers"; case .check: return "Checklist" }
     }
     static func listSymbol(_ k: ParaKind) -> String {
         // "No List" keeps the list symbol (lines alone looked like the alignment menu beside it)
-        switch k { case .plain, .bullet, .rule, .table, .columns: return "list.bullet"; case .check: return "checklist" }
+        switch k { case .plain, .bullet, .rule, .table, .columns: return "list.bullet"; case .number: return "list.number"; case .check: return "checklist" }
     }
 
     static func alignName(_ a: ParaAlign) -> String {

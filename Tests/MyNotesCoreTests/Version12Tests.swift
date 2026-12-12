@@ -178,4 +178,127 @@ final class Version12Tests: XCTestCase {
         XCTAssertTrue(s.store.versions(of: b.children[0].url).isEmpty)
         XCTAssertThrowsError(try s.store.duplicate(tab), "a tab is not duplicated")
     }
+
+    // MARK: - Numbered lists
+
+    func testNumbersAreCountedDownEachListAndStartAgainUnderEachParent() {
+        func n(_ items: [(Bool, Int)]) -> [Int] { Doc.listNumbers(items.map { (numbered: $0.0, indent: $0.1) }) }
+        XCTAssertEqual(n([(true, 0), (true, 0), (true, 0)]), [1, 2, 3])
+        XCTAssertEqual(n([(true, 0), (true, 1), (true, 1), (true, 0), (true, 1), (true, 0)]), [1, 1, 2, 2, 1, 3], "sub-items are numbered under each parent")
+        XCTAssertEqual(n([(true, 0), (false, 1), (false, 2), (true, 0)]), [1, 0, 0, 2], "what is further in does not interrupt a list")
+        XCTAssertEqual(n([(true, 0), (false, 0), (true, 0)]), [1, 0, 1], "anything else at the same level ends it")
+        XCTAssertEqual(n([(true, 1), (true, 1), (false, 0), (true, 1)]), [1, 2, 0, 1])
+        XCTAssertEqual(n([(true, 0), (true, 2), (true, 1), (true, 2), (true, 2), (true, 0)]), [1, 1, 1, 1, 2, 2])
+        XCTAssertEqual(n([]), [])
+    }
+
+    func testANumberedListIsWrittenAsPlainNumbersAndReadsBack() {
+        let doc = Doc(paras: [
+            Para(runs: [Run("Steps")]),
+            Para(kind: .number, runs: [Run("Copy the "), Run("build", bold: true)]),
+            Para(kind: .number, indent: 1, runs: [Run("Check disk")]),
+            Para(kind: .number, indent: 1, runs: [Run("Check backup")]),
+            Para(kind: .bullet, indent: 2, runs: [Run("a bullet further in")]),
+            Para(kind: .number, indent: 1),
+            Para(kind: .number, runs: [Run("Restart")]),
+            Para(kind: .number, align: .center, runs: [Run("centred third")]),
+            Para(runs: [Run("1. words that only look like an item")]),
+            Para(runs: [Run("12.")]), Para(runs: [Run("3.5 is a number, not an item")]), Para(runs: [Run("2.x")]),
+            Para(indent: 1, align: .right, runs: [Run("7. indented and on the right")]),
+            Para(kind: .bullet, runs: [Run("1. inside a bullet")]),
+            Para(kind: .number, runs: [Run("starts again at one")]),
+            Para(kind: .number, runs: [Run(" a space first")]),
+            Para(kind: .table(NoteTable(widths: [100, 100], rows: [[
+                TableCell(paras: [Para(kind: .number, runs: [Run("in a cell")]), Para(kind: .number, runs: [Run("second | with a bar")])]),
+                TableCell(paras: [Para(runs: [Run("1. words")])])]]))),
+            Para(kind: .columns(SideBySide(widths: [100, 100], columns: [
+                [Para(kind: .number, runs: [Run("left one")]), Para(kind: .number, runs: [Run("left two")])], [Para(kind: .number, runs: [Run("right one")])]]))),
+            Para(kind: .number, runs: [Run("after the columns: one again")]),
+        ]).tidied
+        let markup = doc.markup
+        XCTAssertEqual(markup.components(separatedBy: "\n"), [
+            "Steps",
+            "1. Copy the **build**",
+            "    1. Check disk",
+            "    2. Check backup",
+            "        - a bullet further in",
+            "    3. ",
+            "2. Restart",
+            "{center} 3. centred third",
+            "1\\. words that only look like an item",
+            "12\\.",
+            "3.5 is a number, not an item",
+            "2.x",
+            "    {right} 7\\. indented and on the right",
+            "- 1. inside a bullet",
+            "1. starts again at one",
+            "2.  a space first",
+            "{table widths=\"100,100\"}",
+            "| 1. in a cell<br>2. second \\| with a bar | 1\\. words |",
+            "{/table}",
+            "{side-by-side widths=\"100,100\"}", "{column}", "1. left one", "2. left two", "{column}", "1. right one", "{/side-by-side}",
+            "1. after the columns: one again",
+        ])
+        XCTAssertEqual(Doc.parse(markup), doc, "what is written reads back the same")
+        // the numbers themselves are not kept: whatever they say, the items are counted again
+        XCTAssertEqual(Doc.parse("7. a\n7. b\n    1. c\n003. d\n3.").markup, "1. a\n2. b\n    1. c\n3. d\n4. ")
+        // not items: another mark after the number, digits that are not 0-9, too long a number
+        for words in ["1) one", "１. one", "1234567890. one", "1.one", ".1 one", "a. one", "1 . one"] {
+            XCTAssertEqual(Doc.parse(words).paras, [Para(runs: [Run(words)])], words)
+        }
+        // read the first way (a note from before): every such line is ordinary words, and "\\." is a full stop
+        let first = Doc.parse(markup, format: 1)
+        XCTAssertEqual(first.paras[1], Para(runs: [Run("1. Copy the "), Run("build", bold: true)]))
+        XCTAssertEqual(first.paras[2], Para(indent: 1, runs: [Run("1. Check disk")]))
+        XCTAssertEqual(first.paras[8], Para(runs: [Run("1. words that only look like an item")]))
+        XCTAssertFalse(first.paras.contains { $0.kind == .number })
+        XCTAssertEqual(doc.plainText.components(separatedBy: "\n").prefix(3), ["Steps", "Copy the build", "Check disk"], "search looks at an item's words, not its number")
+    }
+
+    func testANoteFromBeforeNumberedListsKeepsItsWords() throws {
+        let s = try Scratch()
+        let tab = try s.store.createTab(title: "T")
+        let note = try s.store.createNote(title: "Old", in: tab)
+        // as version 1.1.0 wrote it: no "format" line, and lines of words that start with a number and a full stop
+        let path = "T_tab/Old_note/note.yaml"
+        let body = "body: |2-\n  2. Call the bank\n  5. was the answer\n  - a bullet\n"
+        try ("id: \"A1\"\ntitle: \"Old\"\ntags: []\ncreated: \"2026-12-07T15:42:10Z\"\nmodified: \"2026-12-07T15:42:10Z\"\npictures: \"links\"\npicture_width: \"320\"\n" + body)
+            .write(to: s.root.appendingPathComponent(path), atomically: true, encoding: .utf8)
+        let old = try s.store.readNote(note)
+        XCTAssertEqual(old.format, 1)
+        let words = [Para(runs: [Run("2. Call the bank")]), Para(runs: [Run("5. was the answer")]), Para(kind: .bullet, runs: [Run("a bullet")])]
+        XCTAssertEqual(old.doc.paras, words, "the words are the words they were, numbers and all")
+        XCTAssertEqual(s.store.load().all.first { $0.title == "Old" }?.text, "2. Call the bank\n5. was the answer\na bullet")
+
+        // given a colour code and a tag: its text is still written the first way, exactly
+        try s.store.addColorCode(ColorCode(name: "Current work", color: "blue"))
+        try s.store.setColorCode("Current work", of: note)
+        try s.store.setTags(["x"], of: note)
+        XCTAssertTrue(s.read(path).hasSuffix(body), s.read(path))
+        XCTAssertFalse(s.read(path).contains("format"))
+        XCTAssertEqual(try s.store.readNote(note).doc.paras, words)
+
+        // changed in the app (one real numbered item added): now written the new way, the old words still words
+        s.clock = s.clock.addingTimeInterval(3600)
+        let changed = Doc(paras: words + [Para(kind: .number, runs: [Run("a real item")])])
+        try s.store.saveNote(note, body: changed.markup, showPictures: false, pictureWidth: 320, keepVersions: 5)
+        XCTAssertTrue(s.read(path).hasSuffix("format: \"2\"\nbody: |2-\n  2\\. Call the bank\n  5\\. was the answer\n  - a bullet\n  1. a real item\n"), s.read(path))
+        XCTAssertEqual(try s.store.readNote(note).doc, changed)
+
+        // the version kept from before is still in the first way of writing; restoring it brings the words back as words
+        let version = try XCTUnwrap(s.store.versions(of: note).first)
+        XCTAssertEqual(s.store.readVersion(version).format, 1)
+        XCTAssertEqual(s.store.readVersion(version).doc.paras, words)
+        s.clock = s.clock.addingTimeInterval(3600)
+        try s.store.restoreVersion(version, of: note, keepVersions: 5)
+        XCTAssertEqual(try s.store.readNote(note).doc.paras, words)
+        XCTAssertEqual(try s.store.readNote(note).format, 1)
+        XCTAssertEqual(s.store.versions(of: note).count, 2)
+
+        // a note made now is in the new way from the start
+        XCTAssertEqual(try s.store.readNote(try s.store.createNote(title: "New", in: tab)).format, Doc.currentFormat)
+        XCTAssertTrue(s.read("T_tab/New_note/note.yaml").contains("picture_width: \"320\"\nformat: \"2\"\nbody: \"\"\n"), s.read("T_tab/New_note/note.yaml"))
+        // a file from a later version of the app still reads (as well as this one can)
+        XCTAssertEqual(NoteFile(yaml: YamlDoc.parse("title: \"x\"\nformat: \"3\"\nbody: |2-\n  1. one\n"), fallbackTitle: "").doc.paras, [Para(kind: .number, runs: [Run("one")])])
+    }
 }

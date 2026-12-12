@@ -571,7 +571,9 @@ public final class NotesStore: @unchecked Sendable {
             y = YamlDoc()
         }
         if note.body != clean { try keepVersion(of: folder, current: note, keep: keepVersions, force: false) }
-        note.body = clean; note.showPictures = showPictures; note.pictureWidth = pictureWidth; note.modified = now()
+        // (the text handed in is always written the current way: the file says so from now on)
+        note.body = clean; note.format = Doc.currentFormat
+        note.showPictures = showPictures; note.pictureWidth = pictureWidth; note.modified = now()
         if note.created == nil { note.created = note.modified }
         try write(note.yaml, to: file)
         return true
@@ -730,7 +732,7 @@ public final class NotesStore: @unchecked Sendable {
         var note = try readNote(folder)
         guard note.body != old.body else { return }
         try keepVersion(of: folder, current: note, keep: max(keepVersions, 1), force: true)
-        note.body = old.body; note.modified = now()
+        note.body = old.body; note.format = old.format; note.modified = now()   // the text comes back as it was written
         try write(note.yaml, to: folder.appendingPathComponent(Naming.noteFile))
     }
 

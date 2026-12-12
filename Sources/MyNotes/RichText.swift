@@ -6,7 +6,7 @@ import AppKit
 import MyNotesCore
 
 extension NSAttributedString.Key {
-    /// On a list paragraph's marker characters: "bullet", "check" or "checked".
+    /// On a list paragraph's marker characters: "bullet", "check", "checked" or "number".
     static let noteMarker = NSAttributedString.Key("MyNotesMarker")
     /// The typeface family the person chose for this text (absent = the standard one).
     static let noteFace = NSAttributedString.Key("MyNotesFace")
@@ -54,6 +54,52 @@ final class CheckboxCell: NSTextAttachmentCell {
     }
 }
 
+/// The number at the start of a numbered item ("2.", "b.", "ii."). Like a checkbox it is one attachment character,
+/// so the number itself is never part of the note's words: it is worked out from the item's place in its list
+/// (`RichText.renumber`) and only drawn — typing, pasting and Undo can never leave a wrong number behind in the
+/// text. Drawn against the right-hand edge of its room, so the full stops of a list line up.
+final class NumberCell: NSTextAttachmentCell {
+    var label: String
+    let labelFont: NSFont
+    /// The room the number has (as wide as this at least; a very long number takes what it needs).
+    let room: CGFloat
+
+    init(label: String, font: NSFont, room: CGFloat) { self.label = label; self.labelFont = font; self.room = room; super.init() }
+    required init(coder: NSCoder) { label = "1."; labelFont = NSFont.systemFont(ofSize: 15); room = 22; super.init(coder: coder) }
+
+    private func words(_ color: NSColor) -> NSAttributedString { NSAttributedString(string: label, attributes: [.font: labelFont, .foregroundColor: color]) }
+    override func cellSize() -> NSSize { NSSize(width: max(room, ceil(words(.labelColor).size().width)), height: ceil(labelFont.ascender - labelFont.descender)) }
+    // the number sits on the line the words sit on
+    override func cellBaselineOffset() -> NSPoint { NSPoint(x: 0, y: labelFont.descender) }
+
+    /// Drawn by its baseline, against the right-hand edge of the cell.
+    private func drawLabel(in frame: NSRect, baseline: CGFloat, color: NSColor) {
+        let s = words(color)
+        s.draw(with: NSRect(x: frame.maxX - s.size().width, y: baseline, width: 0, height: 0), options: [])
+    }
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
+        drawLabel(in: cellFrame, baseline: cellFrame.maxY + labelFont.descender, color: .secondaryLabelColor)
+    }
+    /// In the colour its place in the text has (dark on a coloured table cell, in either look), and on the very
+    /// line the words of its item sit on: the layout says where that is (going by the cell's own frame left the
+    /// number a little low).
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?, characterIndex charIndex: Int, layoutManager: NSLayoutManager) {
+        var color = NSColor.secondaryLabelColor
+        if let ts = layoutManager.textStorage, charIndex < ts.length, let c = ts.attribute(.foregroundColor, at: charIndex, effectiveRange: nil) as? NSColor { color = c }
+        var baseline = cellFrame.maxY + labelFont.descender
+        // the tab that follows the number is an ordinary character of the same line: where it sits is the line
+        if let tv = controlView as? NSTextView, charIndex + 1 < layoutManager.textStorage?.length ?? 0 {
+            let tab = layoutManager.glyphIndexForCharacter(at: charIndex + 1)
+            var line = NSRange()
+            let fragment = layoutManager.lineFragmentRect(forGlyphAt: tab, effectiveRange: &line)
+            if NSLocationInRange(layoutManager.glyphIndexForCharacter(at: charIndex), line) {
+                baseline = fragment.minY + layoutManager.location(forGlyphAt: tab).y + tv.textContainerOrigin.y
+            }
+        }
+        drawLabel(in: cellFrame, baseline: baseline, color: color)
+    }
+}
+
 /// The invisible table behind "things side by side": one row, a column for each part, no lines. Told apart from a
 /// real table by its class.
 final class LayoutTable: NSTextTable {}
@@ -77,6 +123,9 @@ final class RuleCell: NSTextAttachmentCell {
 enum RichText {
     static let indentStep: CGFloat = 28
     static let markerWidth: CGFloat = 24
+    /// The room in front of a numbered item's words: a little more than a bullet's, for two digits and a full stop.
+    static let numberWidth: CGFloat = 28
+    static let numberGap: CGFloat = 6
     static let fileScheme = "mynotes-file"
     static let faces = ["Helvetica Neue", "Avenir Next", "Georgia", "Palatino", "Times New Roman", "Menlo", "Courier New", "Marker Felt"]
     static let sizes: [Double] = [11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32, 40]
@@ -123,8 +172,9 @@ enum RichText {
         p.lineSpacing = 3 * k
         p.paragraphSpacing = 3 * k
         if kind == .plain { p.headIndent = left } else {
-            p.headIndent = left + markerWidth * k
-            p.tabStops = [NSTextTab(textAlignment: .left, location: left + markerWidth * k)]
+            let room = (kind == .number ? numberWidth : markerWidth) * k
+            p.headIndent = left + room
+            p.tabStops = [NSTextTab(textAlignment: .left, location: left + room)]
         }
         p.defaultTabInterval = indentStep * k
         return p
@@ -144,8 +194,75 @@ enum RichText {
         case .plain, .table, .columns: return nil
         case .bullet: return "bullet"
         case .check(let d): return d ? "checked" : "check"
+        case .number: return "number"
         case .rule: return "rule"
         }
+    }
+
+    // MARK: numbered lists
+
+    /// What a numbered item shows: 1. 2. 3. at the margin, a. b. c. one step in, i. ii. iii. two steps in, then
+    /// the same three again further in (as OneNote and Word do). In the note file every level is written 1. 2. 3.
+    static func numberLabel(_ n: Int, indent: Int) -> String {
+        switch ((indent % 3) + 3) % 3 {
+        case 1: return letters(n) + "."
+        case 2: return roman(n) + "."
+        default: return "\(max(1, n))."
+        }
+    }
+
+    /// 1 → a … 26 → z, 27 → aa, 28 → ab …
+    static func letters(_ number: Int) -> String {
+        var n = max(1, number), s = ""
+        while n > 0 { n -= 1; s = String(UnicodeScalar(UInt8(97 + n % 26))) + s; n /= 26 }
+        return s
+    }
+
+    /// 1 → i, 4 → iv, 9 → ix, 14 → xiv … (past 3999 the plain number)
+    static func roman(_ number: Int) -> String {
+        guard (1...3999).contains(number) else { return "\(max(1, number))" }
+        var n = number, s = ""
+        for (value, mark) in [(1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")] {
+            while n >= value { s += mark; n -= value }
+        }
+        return s
+    }
+
+    /// Gives every numbered item in some text the number its place has: counted down each list, starting again
+    /// under each new parent and after anything that is not a numbered item (`Doc.listNumbers`), and separately in
+    /// each table cell and side-by-side column. Only what the number cells show changes — never the text — so
+    /// this can run after every change. Returns where a number changed (those places need drawing again).
+    @discardableResult
+    static func renumber(_ text: NSAttributedString, scale: Double) -> [Int] {
+        let ns = text.string as NSString
+        var changed: [Int] = []
+        var run: [(at: Int, numbered: Bool, cell: NumberCell?, indent: Int)] = []
+        var place: ObjectIdentifier?
+        func finish() {
+            defer { run.removeAll(keepingCapacity: true) }
+            guard run.contains(where: { $0.numbered }) else { return }
+            let numbers = Doc.listNumbers(run.map { ($0.numbered, $0.indent) })
+            for (i, item) in run.enumerated() {
+                guard let cell = item.cell else { continue }
+                let label = numberLabel(numbers[i], indent: item.indent)
+                if cell.label != label { cell.label = label; changed.append(item.at) }
+            }
+        }
+        var loc = 0
+        while loc < ns.length {
+            let p = ns.paragraphRange(for: NSRange(location: loc, length: 0))
+            let style = text.attribute(.paragraphStyle, at: p.location, effectiveRange: nil) as? NSParagraphStyle
+            // a table cell, a column, or the note itself: each has lists of its own
+            let here = innermost(of: style).map { ObjectIdentifier($0) }
+            if here != place { finish(); place = here }
+            let numbered = (text.attribute(.noteMarker, at: p.location, effectiveRange: nil) as? String) == "number"
+            let cell = numbered ? (text.attribute(.attachment, at: p.location, effectiveRange: nil) as? NSTextAttachment)?.attachmentCell as? NumberCell : nil
+            run.append((p.location, numbered, cell, indent(of: style, scale: scale)))
+            if NSMaxRange(p) <= loc { break }
+            loc = NSMaxRange(p)
+        }
+        finish()
+        return changed
     }
 
     static func kind(marker: String?) -> ParaKind {
@@ -153,6 +270,7 @@ enum RichText {
         case "bullet": return .bullet
         case "check": return .check(false)
         case "checked": return .check(true)
+        case "number": return .number
         case "rule": return .rule
         default: return .plain
         }
@@ -177,6 +295,14 @@ enum RichText {
         if case .check(let done) = kind {
             let att = NSTextAttachment()
             att.attachmentCell = CheckboxCell(checked: done, side: CGFloat(standard.shown) + 1)
+            let s = NSMutableAttributedString(attachment: att)
+            s.addAttributes(base, range: NSRange(location: 0, length: s.length))
+            out.append(s)
+        } else if kind == .number {
+            // (the number it shows is put right by `renumber`, which knows where in its list the item is)
+            let att = NSTextAttachment()
+            att.attachmentCell = NumberCell(label: numberLabel(1, indent: indent), font: font(face: standard.face, size: standard.shown, bold: false, italic: false),
+                                            room: (numberWidth - numberGap) * CGFloat(standard.scale))
             let s = NSMutableAttributedString(attachment: att)
             s.addAttributes(base, range: NSRange(location: 0, length: s.length))
             out.append(s)
@@ -238,6 +364,7 @@ enum RichText {
             para.addAttribute(.paragraphStyle, value: paragraphStyle(kind: p.kind, indent: p.indent, align: p.align, scale: standard.scale), range: NSRange(location: 0, length: para.length))
             out.append(para)
         }
+        renumber(out, scale: standard.scale)
         return out
     }
 

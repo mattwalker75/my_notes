@@ -5,6 +5,9 @@
 //       indented text                  four spaces in = one level of indent
 //   - a bullet                         "- " starts a bullet; indent it for a sub-bullet
 //   - [ ] to do   /   - [x] done       a checkbox
+//   1. first   /   2. second           a numbered item (indent it for a numbered sub-item); the numbers are worked
+//                                      out again from the order when the note is read. Only in a note file that
+//                                      says `format: "2"`: before that, a line like this was ordinary words.
 //   {center} text   /   {right} text   a centred / right-aligned paragraph (left needs nothing)
 //   ---                                a line across the page
 //   {table widths="200,120"}           a table: one line per row, cells between | marks; widths (and row heights)
@@ -48,6 +51,8 @@ public indirect enum ParaKind: Equatable, Sendable {
     case plain
     case bullet
     case check(Bool)
+    /// An item of a numbered list. Its number is not kept: it is its place in the list (`Doc.listNumbers`).
+    case number
     /// A line across the page (no text of its own).
     case rule
     /// A table (the paragraph's own runs are not used).
@@ -231,6 +236,25 @@ public struct Para: Equatable, Sendable {
 public struct Doc: Equatable, Sendable {
     public static let attachmentsPrefix = "attachments/"
     public static let maxIndent = 8
+    /// How a note's text is written. 1 = as first released; 2 (Dec 12 2026) = a line that starts "1. " is a numbered
+    /// item. A note file says which it is in (`format:`; none = 1), so words typed like "2. Call the bank" in a note
+    /// from before stay exactly those words.
+    public static let currentFormat = 2
+
+    /// The number each item of some paragraphs has, 0 for one that is not numbered. Counting starts at 1 and
+    /// goes on down the list at one level; it starts again after anything at that level that is not a numbered
+    /// item, and under each new parent. What is further in (sub-items, of any kind) does not interrupt it.
+    public static func listNumbers(_ items: [(numbered: Bool, indent: Int)]) -> [Int] {
+        var last: [Int: Int] = [:]   // level → the number last given there, in the list now running
+        return items.map { item in
+            for level in last.keys where level > item.indent { last[level] = nil }
+            guard item.numbered else { last[item.indent] = nil; return 0 }
+            last[item.indent, default: 0] += 1
+            return last[item.indent] ?? 1
+        }
+    }
+
+    static func numbers(of paras: [Para]) -> [Int] { listNumbers(paras.map { ($0.kind == .number, $0.indent) }) }
 
     public var paras: [Para]
     public init(paras: [Para] = []) { self.paras = paras }
@@ -333,23 +357,31 @@ public struct Doc: Equatable, Sendable {
     // MARK: writing
 
     public var markup: String {
-        tidied.paras.flatMap(Doc.lines).joined(separator: "\n")
+        Doc.lines(tidied.paras).joined(separator: "\n")
+    }
+
+    /// The lines some paragraphs are written as (a whole note, one column, or — joined another way — one cell):
+    /// numbered items get their numbers here, from their order.
+    static func lines(_ paras: [Para]) -> [String] {
+        let numbers = numbers(of: paras)
+        return paras.enumerated().flatMap { lines($0.element, number: numbers[$0.offset]) }
     }
 
     /// The lines a paragraph is written as: one, except for a table (a first line, one per row, a last line).
-    static func lines(_ p: Para) -> [String] {
+    static func lines(_ p: Para, number n: Int = 0) -> [String] {
         if case .columns(let c) = p.kind {
             var out = ["{side-by-side widths=\"" + c.widths.map(number).joined(separator: ",") + "\"}"]
-            for column in c.columns { out.append("{column}"); out += column.flatMap(lines) }
+            for column in c.columns { out.append("{column}"); out += lines(column) }
             return out + ["{/side-by-side}"]
         }
-        guard case .table(let t) = p.kind else { return [line(p)] }
+        guard case .table(let t) = p.kind else { return [line(p, number: n)] }
         var head = "{table widths=\"" + t.widths.map(number).joined(separator: ",") + "\""
         if t.heights.contains(where: { $0 > 0 }) { head += " heights=\"" + t.heights.map(number).joined(separator: ",") + "\"" }
         var out = [head + "}"]
         for row in t.rows {
             let cells = row.map { cell -> String in
-                let text = cell.paras.map { line($0, inCell: true) }.joined(separator: "<br>")
+                let numbers = numbers(of: cell.paras)
+                let text = cell.paras.enumerated().map { line($0.element, inCell: true, number: numbers[$0.offset]) }.joined(separator: "<br>")
                 return (cell.background.map { "{bg=\($0)} " } ?? "") + text
             }
             out.append("| " + cells.joined(separator: " | ") + " |")
@@ -357,7 +389,7 @@ public struct Doc: Equatable, Sendable {
         return out + ["{/table}"]
     }
 
-    static func line(_ p: Para, inCell: Bool = false) -> String {
+    static func line(_ p: Para, inCell: Bool = false, number n: Int = 0) -> String {
         if p.kind == .rule { return "---" }
         var out = String(repeating: "    ", count: p.indent)
         if p.align != .left { out += "{\(p.align.rawValue)} " }
@@ -365,6 +397,7 @@ public struct Doc: Equatable, Sendable {
         case .plain, .rule, .table, .columns: break
         case .bullet: out += "- "
         case .check(let done): out += done ? "- [x] " : "- [ ] "
+        case .number: out += "\(max(1, n)). "
         }
         // inside a table cell the cell separator is escaped too
         let bar = inCell ? "|" : ""
@@ -405,11 +438,26 @@ public struct Doc: Equatable, Sendable {
             if (u.count >= 2 && u[0] == "-" && u[1] == " ") || body == "-" || body == "---" { body = "\\" + body }
             if u.first == "{" { body = "\\" + body }
             if let first = body.unicodeScalars.first, first == " " || first == "\t" { body = "\\" + body }
+            // …nor as a numbered item: "1. " at the start is written "1\. " (the usual Markdown way)
+            if let mark = numberMark(u) {
+                var v = String.UnicodeScalarView(); v.append(contentsOf: u[..<(mark.digits)]); v.append("\\"); v.append(contentsOf: u[mark.digits...])
+                body = String(v)
+            }
         }
         return out + body
     }
 
     static func number(_ d: Double) -> String { d == d.rounded() ? String(Int(d)) : String(d) }
+
+    /// The mark of a numbered item at the start of a line's words: one to nine digits, a full stop, then a space
+    /// or the end of the line ("12. " / "3."). How many digits, and how many characters the mark takes.
+    static func numberMark(_ u: [Unicode.Scalar]) -> (digits: Int, length: Int)? {
+        var d = 0
+        while d < u.count, d < 10, u[d].value >= 0x30, u[d].value <= 0x39 { d += 1 }
+        guard d >= 1, d <= 9, d < u.count, u[d] == "." else { return nil }
+        if d + 1 == u.count { return (d, d + 1) }
+        return u[d + 1] == " " ? (d, d + 2) : nil
+    }
 
     /// Scalar by scalar, like the reader: "*" followed by an accent is one Character to Swift, but still a "*" in the file.
     static func escape(_ s: String, extra: String) -> String {
@@ -424,15 +472,16 @@ public struct Doc: Equatable, Sendable {
 
     // MARK: reading
 
-    public static func parse(_ markup: String) -> Doc {
+    /// - format: how the text was written (`NoteFile.format`). From 2 on, "1. " starts a numbered item.
+    public static func parse(_ markup: String, format: Int = Doc.currentFormat) -> Doc {
         let lines = markup.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-        return Doc(paras: parseLines(lines)).tidied
+        return Doc(paras: parseLines(lines, numbered: format >= 2)).tidied
     }
 
     private static let blanks = CharacterSet.whitespaces
 
     /// The paragraphs some lines stand for (a whole note, or one column of things side by side).
-    static func parseLines(_ lines: [String]) -> [Para] {
+    static func parseLines(_ lines: [String], numbered: Bool = true) -> [Para] {
         var paras: [Para] = []
         var i = 0
         while i < lines.count {
@@ -440,7 +489,7 @@ public struct Doc: Equatable, Sendable {
             // page. Every other line goes straight to being read as a paragraph: that is nearly all of them, and
             // reading the text of every note is most of what loading a big notes folder costs (measured Dec 12 2026).
             let first = lines[i].unicodeScalars.first { !blanks.contains($0) }
-            guard first == "{" || first == "-" else { paras.append(parseLine(lines[i])); i += 1; continue }
+            guard first == "{" || first == "-" else { paras.append(parseLine(lines[i], numbered: numbered)); i += 1; continue }
             let t = lines[i].trimmingCharacters(in: .whitespaces)
             let low = t.lowercased()
             if low.hasPrefix("{side-by-side") && low.hasSuffix("}") && (low == "{side-by-side}" || low.hasPrefix("{side-by-side ")) {
@@ -456,7 +505,7 @@ public struct Doc: Equatable, Sendable {
                 }
                 i += 1
                 let widths = (attribute("widths", in: t) ?? "").split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-                paras.append(Para(kind: .columns(SideBySide(widths: widths, columns: columns.map(parseLines)))))
+                paras.append(Para(kind: .columns(SideBySide(widths: widths, columns: columns.map { parseLines($0, numbered: numbered) }))))
                 continue
             }
             if low.hasPrefix("{table") && low.hasSuffix("}") && (low == "{table}" || low.hasPrefix("{table ")) {
@@ -465,17 +514,17 @@ public struct Doc: Equatable, Sendable {
                 i += 1
                 while i < lines.count, lines[i].trimmingCharacters(in: .whitespaces).lowercased() != "{/table}" { rowLines.append(lines[i]); i += 1 }
                 i += 1
-                paras.append(Para(kind: .table(parseTable(head: t, rows: rowLines))))
+                paras.append(Para(kind: .table(parseTable(head: t, rows: rowLines, numbered: numbered))))
             } else if t == "---" {
                 paras.append(Para(kind: .rule)); i += 1
             } else {
-                paras.append(parseLine(lines[i])); i += 1
+                paras.append(parseLine(lines[i], numbered: numbered)); i += 1
             }
         }
         return paras
     }
 
-    static func parseTable(head: String, rows: [String]) -> NoteTable {
+    static func parseTable(head: String, rows: [String], numbered: Bool = true) -> NoteTable {
         func numbers(_ name: String) -> [Double] {
             (attribute(name, in: head) ?? "").split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
         }
@@ -487,13 +536,13 @@ public struct Doc: Equatable, Sendable {
             // the marks at the two ends of the row are not cells
             if let f = pieces.first, f.allSatisfy({ $0 == " " }) { pieces.removeFirst() }
             if let l = pieces.last, l.allSatisfy({ $0 == " " }), !pieces.isEmpty { pieces.removeLast() }
-            table.rows.append(pieces.map(parseCell))
+            table.rows.append(pieces.map { parseCell($0, numbered: numbered) })
         }
         if table.widths.isEmpty { table.widths = Array(repeating: NoteTable.defaultWidth, count: max(1, table.rows.map(\.count).max() ?? 1)) }
         return table
     }
 
-    static func parseCell(_ raw: [Unicode.Scalar]) -> TableCell {
+    static func parseCell(_ raw: [Unicode.Scalar], numbered: Bool = true) -> TableCell {
         // exactly one space each side belongs to the | marks; any more is the cell's own (an indented paragraph)
         var u = raw
         if u.first == " " { u.removeFirst() }
@@ -505,7 +554,7 @@ public struct Doc: Equatable, Sendable {
             text = String(text[text.index(after: end)...])
             if text.hasPrefix(" ") { text.removeFirst() }
         }
-        cell.paras = split(Array(text.unicodeScalars), at: ["<", "b", "r", ">"]).map { parseLine(String(String.UnicodeScalarView($0))) }
+        cell.paras = split(Array(text.unicodeScalars), at: ["<", "b", "r", ">"]).map { parseLine(String(String.UnicodeScalarView($0)), numbered: numbered) }
         return cell
     }
 
@@ -521,7 +570,7 @@ public struct Doc: Equatable, Sendable {
         return out
     }
 
-    static func parseLine(_ raw: String) -> Para {
+    static func parseLine(_ raw: String, numbered: Bool = true) -> Para {
         // Unicode scalars, never Characters: Swift joins a space, "-" or "*" with a following accent, joiner or
         // variation selector into one Character, which would hide the markup (review, Dec 7 2026)
         var chars = Array(raw.unicodeScalars)
@@ -551,6 +600,8 @@ public struct Doc: Equatable, Sendable {
             else if starts("- [x] ") || isAll("- [x]") { kind = .check(true); chars = Array(chars.dropFirst(6)) }
             else if starts("- ") { kind = .bullet; chars = Array(chars.dropFirst(2)) }
             else if isAll("-") { kind = .bullet; chars = [] }
+        } else if numbered, let mark = numberMark(chars) {
+            kind = .number; chars = Array(chars.dropFirst(mark.length))
         }
 
         var runs: [Run] = []

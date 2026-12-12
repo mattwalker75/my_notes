@@ -77,9 +77,21 @@ final class NoteTextView: NSTextView {
     }
 
     override func didChangeText() {
+        renumber()
         super.didChangeText()
         // the mark moves with the last line: what is under the text is drawn again
         if controller?.showEndOfNote ?? false { needsDisplay = true }
+    }
+
+    /// Puts the number of every numbered item right for where it is now. Only what is drawn changes, never the
+    /// text, so it is safe after any change at all (typing, Tab, paste, Undo): a list can't be left wrongly numbered.
+    func renumber() {
+        guard let ts = textStorage, let lm = layoutManager else { return }
+        for at in RichText.renumber(ts, scale: standard.scale) where at < ts.length {
+            let one = NSRange(location: at, length: 1)
+            lm.invalidateLayout(forCharacterRange: one, actualCharacterRange: nil)
+            lm.invalidateDisplay(forCharacterRange: one)
+        }
     }
 
     // MARK: paragraphs
@@ -197,20 +209,38 @@ final class NoteTextView: NSTextView {
     func toggleList(_ wanted: ParaKind) {
         // all of them already that kind of list: back to plain text
         let same = selectedParagraphs().allSatisfy { p in
-            switch (kind(of: p), wanted) { case (.bullet, .bullet), (.check, .check): return true; default: return false }
+            switch (kind(of: p), wanted) { case (.bullet, .bullet), (.check, .check), (.number, .number): return true; default: return false }
         }
         changeParagraphs { p in
             if same { setParagraph(p, kind: .plain, indent: indent(of: p)) }
             else if case .check(let done) = kind(of: p), case .check = wanted { setParagraph(p, kind: .check(done), indent: indent(of: p)) }
-            else { setParagraph(p, kind: wanted, indent: indent(of: p)) }
+            else { makeListItem(p, wanted) }
         }
+    }
+
+    /// Makes a paragraph an item of that kind of list. A line that becomes a NUMBERED item may already start with
+    /// a number typed by hand ("2. Call the bank", as lists were written before there were numbered lists): the
+    /// typed number goes, the list's own takes its place. (Up to three digits: "2024. was a good year" keeps its.)
+    private func makeListItem(_ p: NSRange, _ wanted: ParaKind) {
+        let was = kind(of: p)
+        setParagraph(p, kind: wanted, indent: indent(of: p))
+        guard wanted == .number, was != .number, let ts = textStorage else { return }
+        let now = paragraph(at: p.location)
+        let start = now.location + (marker(in: now)?.length ?? 0)
+        var digits = 0
+        while start + digits < NSMaxRange(now), digits < 4, (48...57).contains(ns.character(at: start + digits)) { digits += 1 }
+        let typed = NSRange(location: start, length: digits + 2)
+        guard (1...3).contains(digits), NSMaxRange(typed) <= NSMaxRange(now), ns.character(at: start + digits) == 46, ns.character(at: start + digits + 1) == 32,
+              ts.attribute(.link, at: start, effectiveRange: nil) == nil, shouldChangeText(in: typed, replacementString: "") else { return }
+        ts.replaceCharacters(in: typed, with: "")
+        didChangeText()
     }
 
     /// Makes the selected paragraphs plain text, bullets or checkboxes (a checkbox that is already ticked stays ticked).
     func setList(_ wanted: ParaKind) {
         changeParagraphs { p in
             if case .check = wanted, case .check(let done) = kind(of: p) { setParagraph(p, kind: .check(done), indent: indent(of: p)) }
-            else { setParagraph(p, kind: wanted, indent: indent(of: p)) }
+            else { makeListItem(p, wanted) }
         }
     }
 
@@ -365,6 +395,14 @@ final class NoteTextView: NSTextView {
                     showCheck(para, done: done)
                     tick(number, done, words)
                 }
+                return
+            }
+            // a click on an item's number: the insertion point goes to the start of its words (the number is drawn,
+            // it is not something to select or drag)
+            if (ts.attribute(.noteMarker, at: i, effectiveRange: nil) as? String) == "number", event.clickCount == 1, !event.modifierFlags.contains(.shift) {
+                let para = paragraph(at: i)
+                window?.makeFirstResponder(self)
+                setSelectedRange(NSRange(location: min(para.location + (marker(in: para)?.length ?? 0), ts.length), length: 0))
                 return
             }
             // a picture or a link: press and drag moves it to another place in the note; a plain click opens it
@@ -1246,6 +1284,51 @@ final class NoteTextView: NSTextView {
         if let markup { put(markup) }
     }
 
+    /// What goes to other apps when text is copied or dragged out: the same as ever, except that a numbered item's
+    /// number and a checkbox — which are drawn here, not typed — go as characters ("2." / "☐" / "☑"), so a list
+    /// pasted into a mail still has its numbers. A selection that starts at an item's first word takes the item's
+    /// number with it. (A paste inside the app uses the note's own form, which `copy` puts beside this.)
+    override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        // (the text view asks under the old names of these kinds as well as the new)
+        let asWords = type == .string || type.rawValue == "NSStringPboardType"
+        let asRTF = type == .rtf || type.rawValue == "NSRTFPboardType"
+        let asRTFD = type == .rtfd || type.rawValue == "NSRTFDPboardType"
+        guard asWords || asRTF || asRTFD, let ts = textStorage, selectedRanges.count == 1 else { return super.writeSelection(to: pboard, type: type) }
+        var sel = selectedRange()
+        guard sel.length > 0, NSMaxRange(sel) <= ts.length else { return super.writeSelection(to: pboard, type: type) }
+        let first = paragraph(at: sel.location)
+        if let m = marker(in: first), m.name != "rule", sel.location == first.location + m.length { sel = NSRange(location: first.location, length: sel.length + m.length) }
+        var drawn = false
+        ts.enumerateAttribute(.noteMarker, in: sel) { value, _, stop in
+            if let name = value as? String, name == "number" || name == "check" || name == "checked" { drawn = true; stop.pointee = true }
+        }
+        guard drawn else { return super.writeSelection(to: pboard, type: type) }
+        let out = NoteTextView.spelledOut(ts.attributedSubstring(from: sel))
+        let all = NSRange(location: 0, length: out.length)
+        if asWords { return pboard.setString(out.string, forType: type) }
+        let data = asRTF ? out.rtf(from: all, documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
+                         : out.rtfd(from: all, documentAttributes: [.documentType: NSAttributedString.DocumentType.rtfd])
+        guard let data else { return super.writeSelection(to: pboard, type: type) }
+        return pboard.setData(data, forType: type)
+    }
+
+    /// Some of the note's text with what is drawn at the start of list items written out as characters.
+    static func spelledOut(_ text: NSAttributedString) -> NSAttributedString {
+        let out = NSMutableAttributedString(attributedString: text)
+        var marks: [(range: NSRange, words: String)] = []
+        out.enumerateAttribute(.attachment, in: NSRange(location: 0, length: out.length)) { value, range, _ in
+            guard let cell = (value as? NSTextAttachment)?.attachmentCell else { return }
+            if let number = cell as? NumberCell { marks.append((range, number.label)) }
+            else if let box = cell as? CheckboxCell { marks.append((range, box.checked ? "☑" : "☐")) }
+        }
+        for mark in marks.reversed() {
+            var attributes = out.attributes(at: mark.range.location, effectiveRange: nil)
+            attributes[.attachment] = nil; attributes[.noteMarker] = nil
+            out.replaceCharacters(in: mark.range, with: NSAttributedString(string: mark.words, attributes: attributes))
+        }
+        return out
+    }
+
     /// Beside what AppKit copies, the selection in the note file's own form, so a paste inside the app keeps its
     /// styling, lists and links.
     private func addMarkup() {
@@ -1567,6 +1650,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     /// The list menu: no list, bullets or a checklist.
     func setList(_ kind: ParaKind) { textView?.setList(kind) }
     func toggleBullets() { textView?.toggleList(.bullet) }
+    func toggleNumbers() { textView?.toggleList(.number) }
     func toggleChecklist() { textView?.toggleList(.check(false)) }
     func setAlign(_ a: ParaAlign) { textView?.setAlign(a) }
     func indent() { textView?.shiftIndent(1) }
@@ -1669,6 +1753,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) {
         guard !loading else { return }
+        textView?.renumber()   // (also after an Undo or Redo, which may not come by way of the text view's own didChangeText)
         dirty = true
         onChange?()
         refreshState()

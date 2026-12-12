@@ -79,12 +79,16 @@ created: "2026-12-07T15:42:10Z"
 modified: "2026-12-07T16:03:55Z"
 pictures: "shown"           # "shown" = pictures are drawn in the note; "links" = they are links
 picture_width: "320"        # how wide they are drawn, in points
+format: "2"                 # how the text below is written (see "Numbered items"); no such line = 1
 body: |2-
   Every release goes out the same way. **Never skip the backup step**.
 
   - [x] Tell the team
   - [ ] Back up the database
       - a sub-bullet (four spaces in)
+  1. Copy the build to the server
+      1. Check the free disk space first (a numbered sub-item: four spaces in)
+  2. Restart the service
   See the [Deployment dashboard](https://example.com) and [diagram.png](attachments/diagram.png).
 ```
 
@@ -116,6 +120,7 @@ block of text; `|2-` says so).
 | four spaces before a line | one level of indent (tabbed over); eight spaces = two levels |
 | `- text` | a bullet (indent it for a sub-bullet) |
 | `- [ ] text` / `- [x] text` | a checkbox, empty / ticked |
+| `1. text` | a numbered item (indent it for a numbered sub-item); see below |
 | `{center} text` / `{right} text` | a centred / right-aligned paragraph (left-aligned needs nothing) |
 | `---` on a line of its own | a line across the page |
 | `{table widths="200,120"}` … `{/table}` | a table (see below) |
@@ -125,6 +130,25 @@ block of text; `|2-` says so).
 | `[name](https://example.com)` | a link |
 | `[name](attachments/file.png)` | an attached file (in the note's `attachments` folder) |
 | `\*`, `\[`, `\<`, `\\`, and `\-` or `\{` at the start | a backslash keeps the next character as plain text |
+| `1\. text` | ordinary words that start with a number and a full stop (not a numbered item) |
+
+#### Numbered items
+
+A line that starts with a number, a full stop and a space is an item of a numbered list: `1. Copy the build`.
+Four spaces in front make it a sub-item, numbered on its own under the item above it.
+
+- **The numbers are counted again whenever the note is read**, from the order of the lines: the first item of a
+  list is 1, the next 2, and so on; a list starts again at 1 after any line at its level that is not a numbered
+  item, and under each new item above it. So `7.`, `7.`, `7.` typed by hand is shown and saved as 1, 2, 3, and
+  you never have to renumber after moving a line.
+- In the window a sub-item is shown as a. b. c. and a sub-sub-item as i. ii. iii., then the same three ways come
+  round again further in. In the file every level is written with plain numbers, which is what Markdown readers
+  expect.
+- Words that merely start like an item are written with a backslash before the full stop: `2\. Call the bank`.
+- **`format: "2"`** says the text is written this way. A note file without that line is from before numbered
+  lists (version 1.1.0 or earlier): in it, a line such as `2. Call the bank` is exactly those words, and the app
+  shows it as such. The line is added the next time the note's text is saved by the app. If you write a note file
+  by hand and want numbered items in it, put `format: "2"` above `body`.
 
 #### Tables
 
