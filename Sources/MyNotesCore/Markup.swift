@@ -429,11 +429,18 @@ public struct Doc: Equatable, Sendable {
         return Doc(paras: parseLines(lines)).tidied
     }
 
+    private static let blanks = CharacterSet.whitespaces
+
     /// The paragraphs some lines stand for (a whole note, or one column of things side by side).
     static func parseLines(_ lines: [String]) -> [Para] {
         var paras: [Para] = []
         var i = 0
         while i < lines.count {
+            // Only a line whose first mark is "{" or "-" can be a table, things side by side or a line across the
+            // page. Every other line goes straight to being read as a paragraph: that is nearly all of them, and
+            // reading the text of every note is most of what loading a big notes folder costs (measured Dec 12 2026).
+            let first = lines[i].unicodeScalars.first { !blanks.contains($0) }
+            guard first == "{" || first == "-" else { paras.append(parseLine(lines[i])); i += 1; continue }
             let t = lines[i].trimmingCharacters(in: .whitespaces)
             let low = t.lowercased()
             if low.hasPrefix("{side-by-side") && low.hasSuffix("}") && (low == "{side-by-side}" || low.hasPrefix("{side-by-side ")) {
@@ -531,23 +538,32 @@ public struct Doc: Equatable, Sendable {
             return chars.count >= want.count && str(chars[0..<want.count]).lowercased() == s
         }
         func isAll(_ s: String) -> Bool { str(chars[...]).lowercased() == s }
-        for a in [ParaAlign.center, .right] {
-            let mark = "{\(a.rawValue)}"
-            if starts(mark + " ") { align = a; chars = Array(chars.dropFirst(mark.unicodeScalars.count + 1)); break }
-            if isAll(mark) { align = a; chars = []; break }
+        // (the marks are only looked for where one can be: after a "{", after a "-")
+        if chars.first == "{" {
+            for a in [ParaAlign.center, .right] {
+                let mark = "{\(a.rawValue)}"
+                if starts(mark + " ") { align = a; chars = Array(chars.dropFirst(mark.unicodeScalars.count + 1)); break }
+                if isAll(mark) { align = a; chars = []; break }
+            }
         }
-        if starts("- [ ] ") || isAll("- [ ]") { kind = .check(false); chars = Array(chars.dropFirst(6)) }
-        else if starts("- [x] ") || isAll("- [x]") { kind = .check(true); chars = Array(chars.dropFirst(6)) }
-        else if starts("- ") { kind = .bullet; chars = Array(chars.dropFirst(2)) }
-        else if isAll("-") { kind = .bullet; chars = [] }
+        if chars.first == "-" {
+            if starts("- [ ] ") || isAll("- [ ]") { kind = .check(false); chars = Array(chars.dropFirst(6)) }
+            else if starts("- [x] ") || isAll("- [x]") { kind = .check(true); chars = Array(chars.dropFirst(6)) }
+            else if starts("- ") { kind = .bullet; chars = Array(chars.dropFirst(2)) }
+            else if isAll("-") { kind = .bullet; chars = [] }
+        }
 
         var runs: [Run] = []
         var cur = Run("")
-        func flush() { if !cur.text.isEmpty { runs.append(cur) }; cur.text = "" }
+        // the words of the run being read, gathered here and made into its text once it ends
+        var words = String.UnicodeScalarView()
+        func flush() {
+            if !words.isEmpty { cur.text = String(words); runs.append(cur); cur.text = ""; words = String.UnicodeScalarView() }
+        }
         var k = 0
         while k < chars.count {
             let ch = chars[k]
-            if ch == "\\", k + 1 < chars.count { cur.text.unicodeScalars.append(chars[k + 1]); k += 2; continue }
+            if ch == "\\", k + 1 < chars.count { words.append(chars[k + 1]); k += 2; continue }
             if ch == "*" {
                 flush()
                 if k + 1 < chars.count, chars[k + 1] == "*" { cur.bold.toggle(); k += 2 } else { cur.italic.toggle(); k += 1 }
@@ -572,7 +588,7 @@ public struct Doc: Equatable, Sendable {
                 if !r.text.isEmpty { runs.append(r) }
                 k = link.next; continue
             }
-            cur.text.unicodeScalars.append(ch); k += 1
+            words.append(ch); k += 1
         }
         flush()
         return Para(kind: kind, indent: indent, align: align, runs: runs)

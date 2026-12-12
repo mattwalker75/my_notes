@@ -14,6 +14,12 @@
   the search box at the top instead. Edit now has **Find in This Note…** (⌘F), Find and Replace… (⌥⌘F), Find Next
   (⌘G), Find Previous (⇧⌘G) and Use Selection for Find (⌘E): the Mac's own find bar opens over the note's text,
   also in a note's reading window. ⇧⌘F is still the search through every note.
+- **Fixed: the app got slower as notes piled up** (Dec 12 2026). After every new note, rename, move, tag or colour
+  it read every note again from the disk, and it did so twice for every letter typed in a New Note or Rename box.
+  Now a note is read again only when its file has changed, and a name is checked against what the window already
+  shows. Measured on scratch notes: with 1,000 notes each of those went from 0.6 seconds to about 0.02, with 3,000
+  from 1.9 seconds to about 0.07; opening the app with 1,000 notes went from 0.6 seconds to about 0.16. Nothing
+  about the note files changed.
 
 ## 1.1.0 — Dec 8 2026
 

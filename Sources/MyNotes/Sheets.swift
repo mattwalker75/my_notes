@@ -71,6 +71,7 @@ private struct NameSheet: View {
     private var trouble: String? { done || clean.isEmpty ? nil : check?(clean) }
 
     var body: some View {
+        let trouble = trouble   // asked once each time the sheet is drawn
         SheetFrame(title: title) {
             if let note { Text(note).font(DS.secondary).foregroundStyle(.secondary) }
             TextField(label, text: $text).textFieldStyle(.roundedBorder).focused($focused).onSubmit(go)

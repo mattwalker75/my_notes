@@ -309,19 +309,21 @@ final class AppModel: ObservableObject {
     // MARK: - making, renaming, tags
 
     /// Why a tab can't have this name (nil = it can): another tab already has it. `except` = the tab being renamed.
+    /// Asked for every key typed in a name box, so it is answered from what the window already holds, never from
+    /// the disk (the store checks the disk itself when the tab is really made or renamed).
     func tabNameProblem(_ title: String, except id: String? = nil) -> String? {
-        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, let taken = store.tabNamed(t, except: id.flatMap { library.node($0)?.url }) else { return nil }
-        return StoreError.tabNameTaken(taken).localizedDescription
+        let key = NotesStore.nameKey(title)
+        guard !key.isEmpty, let taken = library.tabs.first(where: { $0.id != id && NotesStore.nameKey($0.title) == key }) else { return nil }
+        return StoreError.tabNameTaken(taken.title).localizedDescription
     }
 
     /// Why a directory or note can't have this name in that place (nil = it can): another one of the same kind there
-    /// already has it. `except` = the item being renamed.
+    /// already has it. `except` = the item being renamed. Answered from what the window holds, like the tabs' check.
     func nameProblem(_ title: String, kind: NodeKind, in parentID: String?, except id: String? = nil) -> String? {
-        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, kind != .tab, let parent = library.node(parentID),
-              let taken = store.sibling(named: t, kind: kind, in: parent.url, except: id.flatMap { library.node($0)?.url }) else { return nil }
-        return StoreError.nameTaken(kind: kind, title: taken.title, place: taken.place).localizedDescription
+        let key = NotesStore.nameKey(title)
+        guard !key.isEmpty, kind != .tab, let parent = library.node(parentID),
+              let taken = parent.children.first(where: { $0.kind == kind && $0.id != id && NotesStore.nameKey($0.title) == key }) else { return nil }
+        return StoreError.nameTaken(kind: kind, title: taken.title, place: parent.title).localizedDescription
     }
 
     /// Puts a tab just after another one.

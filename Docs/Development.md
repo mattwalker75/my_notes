@@ -41,6 +41,9 @@ swift test                  # all tests
 ./INSTALL_APP.sh            # check, test, build, install (--check, --to DIR, --yes, --skip-tests)
 ```
 
+One test (the folders' grip, which slides a real window's split) needs the display awake: if it fails while the
+screen is asleep, run `caffeinate -u -t 120 swift test`.
+
 Tests never touch the real notes: under XCTest the app's own folder is a temporary one (`Home.isTesting`), and every
 test makes its own scratch notes folder with a stand-in for the Trash.
 

@@ -32,6 +32,7 @@ struct MenuBarPanel: View {
                     row(title: n.title, detail: place(n.id), trailing: n.modified.map(MenuBarPanel.time.string), symbol: "doc.text") { go(n.id) }
                 }
             } else {
+                let hits = hits   // searched once each time the panel is drawn
                 Text(hits.isEmpty ? "Nothing found" : (hits.count == 1 ? "1 result" : "\(hits.count) results")).font(DS.small.weight(.semibold)).foregroundStyle(.secondary)
                 ForEach(hits.prefix(MenuBarPanel.shown)) { h in
                     row(title: h.title, detail: h.snippet.isEmpty ? h.place : h.snippet, trailing: nil, symbol: h.kind == .note ? "doc.text" : "folder") { go(h.id) }

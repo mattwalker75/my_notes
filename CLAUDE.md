@@ -86,6 +86,14 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   through to ⇧⌘F Search (found Dec 12 2026). To check a key from code, make the press with `CGEvent` →
   `NSEvent(cgEvent:)` and hand it to `NSApp.mainMenu.performKeyEquivalent`; a hand-made `NSEvent.keyEvent` gets
   Shift wrong.
+- Speed (measured Dec 12 2026, fixed the same day): `NotesStore.load()` keeps what it read of each note
+  (`Remembered`, by the note file's `FileStamp`: time to the nanosecond, size, and which file it is) and reads a
+  note again only when that changed; `noteFilesRead` counts the reads and the tests hold it still. Reading a
+  note's text (`Doc.parse`) is the dear part of a load. So: nothing that runs for every key typed or every redraw
+  may read the notes folder — the name boxes ask `AppModel.nameProblem` / `tabNameProblem`, which look only at
+  the `library` in memory (the store checks the disk itself when the thing is really made).
+- `testTheGripClicksAndDragsLikeTheLine` needs the display awake: while the screen sleeps the split's slide never
+  finishes and the test fails at "a second click opened them". Run it as `caffeinate -u -t 120 swift test`.
 - Tests and development runs never touch real notes: `Home.isTesting`, scratch `MYNOTES_HOME`. Never start the app
   for a check without `MYNOTES_HOME`. Pictures of the app come from `MYNOTES_SNAP` (it draws only its own windows).
 - One commit per change with a CHANGELOG entry; never push (Matt pushes). README stays high level and points into Docs/.

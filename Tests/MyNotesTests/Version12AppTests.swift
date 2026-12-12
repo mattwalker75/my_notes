@@ -57,4 +57,30 @@ final class Version12AppTests: XCTestCase {
         XCTAssertFalse(scroll.isFindBarVisible)
         XCTAssertNil(FindInNote.textView(in: nil))
     }
+
+    // MARK: - Speed: a typed name is checked against what the window holds, not the disk
+
+    func testANameIsCheckedWithoutReadingTheNotesFolder() throws {
+        let m = try makeModel()
+        let tab = try XCTUnwrap(m.currentTab)
+        m.createDirectory("project 1", in: tab.id)
+        let p1 = try id(m, "project 1")
+        m.createNote("Plan", in: p1); m.createNote("Plan", in: tab.id); m.createDirectory("Plan", in: p1)
+        XCTAssertNil(m.problem)
+        let read = m.store.noteFilesRead
+        for typed in ["P", "Pl", "Pla", "Plan", " plan ", "Plans"] {
+            _ = m.nameProblem(typed, kind: .note, in: p1); _ = m.nameProblem(typed, kind: .directory, in: tab.id); _ = m.tabNameProblem(typed)
+        }
+        XCTAssertEqual(m.store.noteFilesRead, read, "typing a name reads nothing")
+        XCTAssertEqual(m.nameProblem(" PLAN ", kind: .note, in: p1), "“project 1” already has a note called “Plan”. Two notes in the same place can't have the same name.")
+        XCTAssertEqual(m.nameProblem("plan", kind: .directory, in: p1), "“project 1” already has a directory called “Plan”. Two directories in the same place can't have the same name.")
+        XCTAssertNil(m.nameProblem("Plan", kind: .directory, in: tab.id), "a directory may share a note's name, and the same name elsewhere is fine")
+        let note = try XCTUnwrap(m.library.node(p1)?.children.first { $0.kind == .note })
+        XCTAssertNil(m.nameProblem("PLAN", kind: .note, in: p1, except: note.id), "its own name in other capitals")
+        XCTAssertNil(m.nameProblem("  ", kind: .note, in: p1))
+        XCTAssertEqual(m.tabNameProblem(" \(tab.title.uppercased()) "), "There is already a tab called “\(tab.title)”. Each tab needs a name of its own.")
+        XCTAssertNil(m.tabNameProblem(tab.title, except: tab.id))
+        // the store still refuses for itself what the window let through (the disk has the last word)
+        XCTAssertThrowsError(try m.store.createNote(title: "plan", in: try XCTUnwrap(m.library.node(p1)).url))
+    }
 }

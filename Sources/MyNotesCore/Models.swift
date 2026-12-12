@@ -182,6 +182,28 @@ public struct NoteFile: Equatable, Sendable {
 
     static let stamp: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f }()
 
+    /// A date as the files say it ("2026-12-07T15:42:10Z"). That exact form — the one the app writes — is read
+    /// here directly, which is many times faster than the general reader and adds up over a whole notes folder;
+    /// any other form (another time zone, typed by hand) goes to the general reader as before.
+    static func date(_ s: String) -> Date? {
+        let u = Array(s.utf8)
+        func n(_ from: Int, _ count: Int) -> Int? {
+            var v = 0
+            for i in from..<from + count { guard u[i] >= 0x30, u[i] <= 0x39 else { return nil }; v = v * 10 + Int(u[i] - 0x30) }
+            return v
+        }
+        if u.count == 20, u[4] == 0x2D, u[7] == 0x2D, u[10] == 0x54, u[13] == 0x3A, u[16] == 0x3A, u[19] == 0x5A,
+           let y = n(0, 4), let mo = n(5, 2), let d = n(8, 2), let h = n(11, 2), let mi = n(14, 2), let sec = n(17, 2),
+           (1...12).contains(mo), (1...31).contains(d), h < 24, mi < 60, sec < 60 {
+            var t = tm()
+            t.tm_year = Int32(y - 1900); t.tm_mon = Int32(mo - 1); t.tm_mday = Int32(d); t.tm_hour = Int32(h); t.tm_min = Int32(mi); t.tm_sec = Int32(sec)
+            let seconds = timegm(&t)
+            // a day the month doesn't have (Feb 30) comes back as another day: that is not a date, ask the general reader
+            if Int(t.tm_mday) == d, Int(t.tm_mon) == mo - 1, y >= 1 { return Date(timeIntervalSince1970: TimeInterval(seconds)) }
+        }
+        return stamp.date(from: s)
+    }
+
     public var yaml: YamlDoc {
         var y = YamlDoc()
         y["id"] = .string(id)
@@ -202,8 +224,8 @@ public struct NoteFile: Equatable, Sendable {
         title = y.string("title").flatMap { $0.isEmpty ? nil : $0 } ?? fallbackTitle
         tags = Tags.clean(y.list("tags"))
         colorCode = y.string("color_code").map(ColorCode.cleanName).flatMap { $0.isEmpty ? nil : $0 }
-        created = y.string("created").flatMap(NoteFile.stamp.date)
-        modified = y.string("modified").flatMap(NoteFile.stamp.date)
+        created = y.string("created").flatMap(NoteFile.date)
+        modified = y.string("modified").flatMap(NoteFile.date)
         showPictures = y.string("pictures") == "shown"
         let w = y.string("picture_width").flatMap(Int.init) ?? NoteFile.defaultPictureWidth
         pictureWidth = min(max(w, NoteFile.pictureWidths.lowerBound), NoteFile.pictureWidths.upperBound)

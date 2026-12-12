@@ -70,6 +70,46 @@ public final class NotesStore: @unchecked Sendable {
 
     public init(root: URL) { self.root = root }
 
+    // MARK: - what has been read already
+
+    /// What says a file is still the one read before: when it was last written (to the nanosecond), its size, and
+    /// which file on the disk it is — every save the app makes is a new file.
+    struct FileStamp: Equatable {
+        var seconds = 0, nanoseconds = 0
+        var size: Int64 = 0
+        var file: UInt64 = 0
+    }
+
+    /// A note as the folder tree and search need it. Kept from one load to the next, so a note whose file has not
+    /// changed is not read and read through again: loading used to do that for every note after every create,
+    /// rename, move, tag or colour, and for every key typed in a name box — 0.6 s a time with 1,000 notes
+    /// (measured Dec 12 2026). The file on disk stays the truth: a changed stamp means the note is read again.
+    private struct Remembered {
+        var stamp: FileStamp
+        var id: String
+        var hasID: Bool
+        var sound: Bool
+        var title: String
+        var tags: [String]
+        var modified: Date?
+        var colorCode: String?
+        var text: String
+    }
+
+    private var remembered: [String: Remembered] = [:]
+    /// The notes met during a load of the whole notes folder (nil outside one): the rest are forgotten after it.
+    private var met: Set<String>?
+    private let memoryLock = NSLock()
+    /// How many note files have been read through since this store was made (the tests count on it staying still).
+    private(set) var noteFilesRead = 0
+
+    func stamp(of file: URL) -> FileStamp? {
+        var st = stat()
+        let found = file.withUnsafeFileSystemRepresentation { path in path.map { stat($0, &st) == 0 } ?? false }
+        guard found else { return nil }
+        return FileStamp(seconds: Int(st.st_mtimespec.tv_sec), nanoseconds: Int(st.st_mtimespec.tv_nsec), size: Int64(st.st_size), file: UInt64(st.st_ino))
+    }
+
     /// The notes folder's path in the one spelling used for comparing. Worked out each time, not once: the Mac spells
     /// a path differently before and after the folder exists (/private/tmp and /tmp, for one).
     private var rootPath: String { root.standardizedFileURL.path }
@@ -105,8 +145,14 @@ public final class NotesStore: @unchecked Sendable {
         writesIDs = writing
         defer { writesIDs = was }
         var seen = Set<String>()
+        memoryLock.lock(); met = []; memoryLock.unlock()
         let rootOrder = readYaml(root.appendingPathComponent(Naming.rootFile)).list("order")
         let tabs = folders(in: root, order: rootOrder).map { loadContainer($0, kind: .tab, seen: &seen) }
+        // notes that are no longer there (deleted, moved, renamed) are forgotten
+        memoryLock.lock()
+        if let met, met.count != remembered.count { remembered = remembered.filter { met.contains($0.key) } }
+        met = nil
+        memoryLock.unlock()
         return Library(root: root, tabs: tabs, colorCodes: colorCodes())
     }
 
@@ -128,27 +174,45 @@ public final class NotesStore: @unchecked Sendable {
         var node = Node(id: id, kind: kind, title: title, tags: Tags.clean(y.list("tags")), url: folder)
         if kind == .tab { node.color = y.string("color") }
         for child in folders(in: folder, order: y.list("order")) {
-            if isNote(child) { node.children.append(loadNote(child, seen: &seen)) }
+            // a folder with a note file in it is a note (one look at the file says so, and whether it has changed)
+            if let stamp = stamp(of: child.appendingPathComponent(Naming.noteFile)) { node.children.append(loadNote(child, stamp: stamp, seen: &seen)) }
             else { node.children.append(loadContainer(child, kind: .directory, seen: &seen)) }
         }
         return node
     }
 
-    private func loadNote(_ folder: URL, seen: inout Set<String>) -> Node {
+    private func loadNote(_ folder: URL, stamp: FileStamp, seen: inout Set<String>) -> Node {
         let file = folder.appendingPathComponent(Naming.noteFile)
-        let (y, sound) = read(file)
-        var note = NoteFile(yaml: y, fallbackTitle: Naming.title(fromFolder: folder.lastPathComponent, suffix: Naming.noteSuffix))
-        if y.string("id") == nil || seen.contains(note.id) {
-            // only a file that read cleanly is given its id in writing; one that didn't is left exactly as it is
-            if sound && writesIDs {
-                if seen.contains(note.id) { note.id = UUID().uuidString }
-                try? write(note.yaml, to: file)
-            } else { note.id = standInID(folder) }
+        let fallback = Naming.title(fromFolder: folder.lastPathComponent, suffix: Naming.noteSuffix)
+        let key = folder.path
+        memoryLock.lock()
+        let kept = remembered[key]
+        met?.insert(key)
+        memoryLock.unlock()
+        let note: Remembered
+        if let kept, kept.stamp == stamp { note = kept } else {
+            let (y, sound) = read(file)
+            let f = NoteFile(yaml: y, fallbackTitle: fallback)
+            note = Remembered(stamp: stamp, id: f.id, hasID: y.string("id") != nil, sound: sound, title: f.title, tags: f.tags,
+                              modified: f.modified, colorCode: f.colorCode, text: f.doc.plainText)
+            memoryLock.lock(); noteFilesRead += 1; remembered[key] = note; memoryLock.unlock()
         }
-        seen.insert(note.id)
-        var node = Node(id: note.id, kind: .note, title: note.title, tags: note.tags, url: folder)
+        var id = note.id
+        if !note.hasID || seen.contains(id) {
+            // only a file that read cleanly is given its id in writing; one that didn't is left exactly as it is
+            if note.sound && writesIDs {
+                // (once for a note made or copied by hand: its file is read again here to be written whole)
+                var f = NoteFile(yaml: readYaml(file), fallbackTitle: fallback)
+                if seen.contains(f.id) { f.id = UUID().uuidString }
+                try? write(f.yaml, to: file)
+                id = f.id
+                memoryLock.lock(); remembered[key] = nil; memoryLock.unlock()   // the file is another one now
+            } else { id = standInID(folder) }
+        }
+        seen.insert(id)
+        var node = Node(id: id, kind: .note, title: note.title, tags: note.tags, url: folder)
         node.modified = note.modified
-        node.text = note.doc.plainText
+        node.text = note.text
         node.colorCode = note.colorCode
         return node
     }
@@ -157,10 +221,17 @@ public final class NotesStore: @unchecked Sendable {
 
     /// The sub-folders of `folder` (hidden ones left out), in the kept order; ones the order doesn't know come last, by name.
     private func folders(in folder: URL, order: [String]) -> [URL] {
-        let names = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { name in
-            guard !name.hasPrefix(".") else { return false }
+        // (the disk says with each name whether it is a folder: one question for the lot, not one each)
+        let listed = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: [])) ?? []
+        let names = listed.compactMap { u -> String? in
+            let name = u.lastPathComponent
+            guard !name.hasPrefix(".") else { return nil }
+            let v = try? u.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            if v?.isDirectory == true { return name }
+            // a link to a folder counts as a folder, as it always did
             var isDir: ObjCBool = false
-            return fm.fileExists(atPath: folder.appendingPathComponent(name).path, isDirectory: &isDir) && isDir.boolValue
+            if v?.isSymbolicLink == true, fm.fileExists(atPath: folder.appendingPathComponent(name).path, isDirectory: &isDir), isDir.boolValue { return name }
+            return nil
         }
         var rank: [String: Int] = [:]
         for (i, n) in order.enumerated() where rank[n] == nil { rank[n] = i }
@@ -256,7 +327,8 @@ public final class NotesStore: @unchecked Sendable {
         return (found.title, place.title)
     }
 
-    static func nameKey(_ title: String) -> String {
+    /// What two names are compared by: capitals and spaces at the ends don't make a name different.
+    public static func nameKey(_ title: String) -> String {
         title.trimmingCharacters(in: .whitespacesAndNewlines).folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
     }
 
