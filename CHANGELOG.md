@@ -1,6 +1,8 @@
 # Changelog
 
-## After 1.1.0 (no version number yet)
+## 1.2.0 — Dec 12 2026
+
+Colour codes, numbered lists, links between notes, a note as a PDF, and a faster app as the notes pile up.
 
 - **Colour codes for notes** (Dec 11 2026). In Settings › Colour Codes you make your own: a colour and a name for
   it, such as blue for "Current work". Right-click a note › Colour Code to mark it (or use the menu under the open
