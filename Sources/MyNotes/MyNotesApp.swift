@@ -87,6 +87,9 @@ private struct FileItems: View {
                 Button("Open Note in a New Window") { if let id = model.openNoteID { model.saveNow(); Windows.showNote(id, model: model) } }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(model.openNoteID == nil)
                 Button("Duplicate This Note") { if let id = model.openNoteID { model.duplicate(id) } }.keyboardShortcut("d").disabled(model.openNoteID == nil)
                 Divider()
+                Button("Export as PDF…") { if let id = model.openNoteID { model.exportPDF(id) } }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.openNoteID == nil)
+                Button("Print…") { if let id = model.openNoteID { model.printNote(id) } }.keyboardShortcut("p").disabled(model.openNoteID == nil)
+                Divider()
                 Button("Back Up Everything…") { model.backUp(nil) }
                 Button("Restore From a Backup…") { model.chooseBackupToRestore() }
     }
@@ -228,6 +231,8 @@ enum DevHooks {
         if let q = env["MYNOTES_SEARCH"], !q.isEmpty { model.query = q }
         if let title = env["MYNOTES_NOTE"], let n = model.library.all.first(where: { $0.kind == .note && $0.title == title }) { model.reveal(n.id) }
         if let on = env["MYNOTES_MENUBAR"] { model.settings.menuBarItem = on == "1" }
+        // MYNOTES_PDF=<file>: the open note is exported as a PDF there (what File › Export as PDF… writes)
+        if let pdf = env["MYNOTES_PDF"], !pdf.isEmpty, let id = model.openNoteID { model.savePDF(id, to: URL(fileURLWithPath: pdf)) }
         if let pane = env["MYNOTES_SETTINGS"], !pane.isEmpty {
             // the Settings scene can't be opened from code on every macOS: for pictures, the same view in a plain window
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 720), styleMask: [.titled, .closable], backing: .buffered, defer: false)

@@ -103,6 +103,10 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   while `retracing`). A row dragged from the tree carries its id as plain words: `NoteTextView.treeItem(on:)`
   turns a note into a link and refuses directories and tabs — don't let that drag fall through to the text
   view's own handling, which inserts the id as text.
+- A note on paper (`Printing.swift`, Dec 12 2026): Export as PDF and Print lay the note out again in a
+  `PrintTextView` (light appearance, title and place on top, links made plain to see: the on-screen
+  `linkTextAttributes` are not used when printing) and hand it to `NSPrintOperation` — `.save` to a file for the
+  PDF, so it has real pages. Text tables squeeze into the sheet's width by themselves; pictures are capped to it.
 - Speed (measured Dec 12 2026, fixed the same day): `NotesStore.load()` keeps what it read of each note
   (`Remembered`, by the note file's `FileStamp`: time to the nanosecond, size, and which file it is) and reads a
   note again only when that changed; `noteFilesRead` counts the reads and the tests hold it still. Reading a

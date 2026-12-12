@@ -174,6 +174,15 @@ Right-click a note › **Open in a New Window** (or Shift-Command-O for the open
 something else: links and files in it still open, and checkboxes can be ticked and unticked there (the note is
 saved straight away). Nothing else can be changed in that window.
 
+## A note as a PDF, or on paper
+
+**File › Export as PDF…** (⇧⌘E, or right-click a note in the folder tree › Export as PDF…) saves the note as a PDF
+file wherever you choose: something to send to a person who doesn't have My Notes, or to keep. **File › Print…**
+(⌘P) prints it. Either way the note is laid out for paper: its name and where it is at the top, dark words on white
+whatever look the window has, lists, checkboxes, tables and pictures as in the note (pictures only when the note
+shows them), and the note's name with the page number at the foot of every page. A web link stays a link in the
+PDF. The note itself is not changed by any of this.
+
 ## The item by the clock (optional)
 
 Turn on **Settings › General › Show My Notes by the clock in the menu bar** and a small note symbol appears at the
@@ -250,5 +259,6 @@ keys other apps use for it: Make the Note Larger (⌘+), Make the Note Smaller (
 | ⇧⌘A | Attach files |
 | ⇧⌘O | Open the note in a new window |
 | ⌘D | Duplicate the open note |
+| ⇧⌘E / ⌘P | Export the open note as a PDF / print it |
 | ⌘S | Save now (it saves by itself anyway) |
 | ⌘, | Settings |

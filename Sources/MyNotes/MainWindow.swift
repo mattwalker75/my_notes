@@ -658,6 +658,7 @@ struct TreeRow: View {
             }
             if node.isContainer { Button("Sort by Name") { model.sortByName(node.id) } }
             Divider()
+            if !node.isContainer { Button("Export as PDF…") { model.exportPDF(node.id) } }
             Button(node.isContainer ? "Back Up This Directory…" : "Back Up This Note…") { model.backUp(node.id) }
             Button("Show in Finder") { model.showInFinder(node.id) }
             Divider()

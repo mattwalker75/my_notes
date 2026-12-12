@@ -2,6 +2,7 @@
 import XCTest
 import AppKit
 import SwiftUI
+import PDFKit
 @testable import MyNotes
 @testable import MyNotesCore
 
@@ -501,5 +502,54 @@ final class Version12AppTests: XCTestCase {
         XCTAssertEqual(dragged(try id(m, "project 1")), .directory)
         XCTAssertEqual(dragged("tab:" + tab.id), .tab)
         XCTAssertNil(dragged("just some words")); XCTAssertNil(dragged(""))
+    }
+
+    // MARK: - Export as PDF
+
+    func testANoteExportsAsAPDFWithItsWordsOnAsManyPagesAsItNeeds() throws {
+        let m = try makeModel()
+        let tab = try XCTUnwrap(m.currentTab)
+        m.createDirectory("project 1", in: tab.id)
+        m.createNote("How I do: a deployment / release", in: try id(m, "project 1"))
+        let note = try node(m, "How I do: a deployment / release")
+        let table = NoteTable(widths: [300, 300, 300], rows: [[TableCell(paras: [Para(runs: [Run("Server")])]), TableCell(paras: [Para(runs: [Run("Status")])], background: "#D3F5DC"), TableCell(paras: [Para(runs: [Run("a wide table")])])]])
+        var paras = [Para(runs: [Run("Every release goes out the same way. "), Run("Never skip the backup step", bold: true), Run(".")]),
+                     Para(kind: .number, runs: [Run("Copy the build")]), Para(kind: .number, indent: 1, runs: [Run("Check the disk")]), Para(kind: .number, runs: [Run("Restart")]),
+                     Para(kind: .check(true), runs: [Run("Tell the team")]), Para(kind: .bullet, runs: [Run("see "), Run("the dashboard", link: "https://example.com")]),
+                     Para(kind: .rule), Para(kind: .table(table))]
+        try m.store.saveNote(note.url, body: Doc(paras: paras).markup, showPictures: true, pictureWidth: 320, keepVersions: 0)
+        let pdf = base.appendingPathComponent("out/one.pdf")
+        try FileManager.default.createDirectory(at: pdf.deletingLastPathComponent(), withIntermediateDirectories: true)
+        XCTAssertTrue(m.savePDF(note.id, to: pdf))
+        XCTAssertEqual(m.notice, "The note was exported as “one.pdf”.")
+        let one = try XCTUnwrap(PDFDocument(url: pdf))
+        XCTAssertEqual(one.pageCount, 1)
+        let words = (one.string ?? "").replacingOccurrences(of: "\n", with: " ")
+        for expected in ["How I do: a deployment / release", "project 1", "Every release goes out the same way. Never skip the backup step.", "1.", "Copy the build", "a.", "Check the disk",
+                         "2.", "Restart", "Tell the team", "the dashboard", "Server", "a wide table"] {
+            XCTAssertTrue(words.contains(expected), "“\(expected)” is on the page: \(words)")
+        }
+        // the sheet is the Mac's paper, and the note is laid out between its margins (a table wider than that
+        // squeezes in: its last column's words are on the page, above)
+        let paper = NotePrinter.paper()
+        XCTAssertEqual(one.page(at: 0)?.bounds(for: .mediaBox).size, paper.paperSize)
+        let page = try XCTUnwrap(m.page(of: note.id))
+        XCTAssertEqual(page.view.frame.width, paper.paperSize.width - 2 * NotePrinter.margin)
+        XCTAssertEqual(page.view.effectiveAppearance.name, .aqua, "light, whatever look the window has")
+
+        // a long note runs over several pages, each with the note's name and its number at the foot
+        for i in 1...160 { paras.append(Para(runs: [Run("Line number \(i) of a long note, so that it needs more than one sheet of paper.")])) }
+        try m.store.saveNote(note.url, body: Doc(paras: paras).markup, showPictures: true, pictureWidth: 320, keepVersions: 0)
+        let longPDF = base.appendingPathComponent("out/long.pdf")
+        XCTAssertTrue(m.savePDF(note.id, to: longPDF))
+        let long = try XCTUnwrap(PDFDocument(url: longPDF))
+        XCTAssertGreaterThan(long.pageCount, 2)
+        XCTAssertTrue(long.string?.contains("Line number 160 of a long note") ?? false)
+        let foot = (long.page(at: 1)?.string ?? "").components(separatedBy: .newlines).last { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
+        XCTAssertTrue(foot.contains("How I do: a deployment / release") && foot.hasSuffix("2"), "the foot of the second sheet: \(foot)")
+
+        XCTAssertEqual(AppModel.fileName(for: "How I do: a deployment / release"), "How I do- a deployment - release")
+        XCTAssertEqual(AppModel.fileName(for: "  "), "Note")
+        XCTAssertFalse(m.savePDF(tab.id, to: pdf), "only a note is exported")
     }
 }

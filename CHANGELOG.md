@@ -44,6 +44,10 @@
   you back to where you were and forward again. A link keeps working when its note is renamed or moved, and says
   so if the note has been deleted. In the note file it is `[Rollback steps](note:…)` with that note's id.
   (Before, a row dragged from the tree onto the text dropped a meaningless row of letters and digits into it.)
+- **Export as PDF, and Print** (Dec 12 2026). File › Export as PDF… (⇧⌘E; also in a note's right-click menu)
+  saves a note as a PDF to send to someone who doesn't have the app, or to keep; File › Print… (⌘P) prints it.
+  The note is laid out for paper: its name and place at the top, dark on white whatever look the window has, its
+  lists, checkboxes, tables and pictures, and its name with the page number at the foot of every page.
 
 ## 1.1.0 — Dec 8 2026
 

@@ -37,6 +37,7 @@ My Notes/                                   the notes folder you choose in Setti
 - **Nothing is lost by accident.** Notes save themselves. Earlier versions of each note are kept (you choose how
   many). A tab or directory must be empty before it can be deleted, unless you turn that rule off. Whatever is
   deleted goes to the Mac's Trash.
+- **A note as a PDF or on paper.** Export any note as a PDF to send or keep, or print it.
 - **Backup and restore.** Back up everything, or one tab, directory or note, as an ordinary .zip file; optionally
   on a schedule. Restoring never replaces anything: put back only what is missing, or bring the backup in as a copy.
 - **Light and dark looks**, an accent colour, a size control for reading notes larger or smaller, and a note open in

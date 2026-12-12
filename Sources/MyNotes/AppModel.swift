@@ -748,6 +748,58 @@ final class AppModel: ObservableObject {
         } catch { fail(error); return false }
     }
 
+    // MARK: - on paper
+
+    /// A note laid out for paper (what it says on disk now; the open note is saved first).
+    func page(of id: String) -> (view: PrintTextView, paper: NSPrintInfo)? {
+        guard let node = library.node(id), node.kind == .note else { return nil }
+        if id == openNoteID { saveNow() }
+        guard let file = try? store.readNote(node.url) else { return nil }
+        let place = library.trail(to: id).dropLast().map(\.title).joined(separator: " › ")
+        let store = self.store, url = node.url
+        let paper = NotePrinter.paper()
+        let view = NotePrinter.page(title: file.title, place: place, doc: file.doc, face: settings.standardFace, size: settings.standardSize, pictureWidth: file.pictureWidth,
+                                    pictures: file.showPictures ? { name in RichText.isPicture(name) ? NSImage(contentsOf: store.attachmentURL(name, of: url)) : nil } : nil, on: paper)
+        return (view, paper)
+    }
+
+    /// File › Export as PDF…: the note as a PDF file wherever the person chooses, to send to someone who doesn't
+    /// have the app or to keep.
+    func exportPDF(_ id: String) {
+        guard let node = library.node(id), node.kind == .note else { return }
+        let p = NSSavePanel()
+        p.nameFieldStringValue = AppModel.fileName(for: node.title) + ".pdf"
+        p.allowedContentTypes = [.pdf]
+        p.title = "Export “\(node.title)” as a PDF"; p.prompt = "Export"
+        p.message = "Saves the note as a PDF file that opens on any computer. The note itself stays as it is."
+        guard p.runModal() == .OK, let dest = p.url else { return }
+        savePDF(id, to: dest)
+    }
+
+    /// Writes the note as a PDF at `dest` and says so. False when it could not be made.
+    @discardableResult
+    func savePDF(_ id: String, to dest: URL) -> Bool {
+        guard let page = page(of: id) else { return false }
+        guard NotePrinter.savePDF(page.view, on: page.paper, to: dest) else {
+            problem = "The PDF could not be made. Check that there is room on the disk and that you can save in that folder."
+            return false
+        }
+        notice = "The note was exported as “\(dest.lastPathComponent)”."
+        return true
+    }
+
+    /// File › Print…
+    func printNote(_ id: String) {
+        guard let page = page(of: id) else { return }
+        NotePrinter.print(page.view, on: page.paper)
+    }
+
+    /// A note's name as a file's name (the marks a file name can't hold become dashes).
+    static func fileName(for title: String) -> String {
+        let cleaned = title.map { "/:\\".contains($0) || $0.isNewline ? "-" : String($0) }.joined().trimmingCharacters(in: .whitespaces)
+        return cleaned.isEmpty ? "Note" : cleaned
+    }
+
     // MARK: - versions
 
     var versions: [NoteVersion] { openNoteNode.map { store.versions(of: $0.url) } ?? [] }
