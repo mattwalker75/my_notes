@@ -83,6 +83,11 @@ on an empty item ends the list. At the start of an ordinary line, Tab moves the 
 
 The title at the top of the note can be typed over to rename it. "Add tags" under it gives the note tags.
 
+**Finding a word in the note you are in**: press **⌘F** (Edit › Find in This Note…). A find bar opens above the
+text: type the word, and ⌘G / ⇧⌘G (or the arrows on the bar) go to the next and the one before. Tick **Replace**
+on the bar (or press ⌥⌘F) to put another word in its place. **Done** or Esc closes the bar. This looks only inside
+the open note; the search box at the top of the window looks through every note.
+
 ## Files and pictures
 
 Copy a file in Finder and paste it into the note, drop it on the note, or use the paperclip. The file is **copied**
@@ -208,7 +213,8 @@ keys other apps use for it: Make the Note Larger (⌘+), Make the Note Smaller (
 | ⌘1 … ⌘9 | Show that tab |
 | ⇧⌘F | Search |
 | ⌃⌘S | Hide / show the folders, so the note has the whole window |
-| ⌘F | Find inside the open note |
+| ⌘F / ⌥⌘F | Find inside the open note / find and replace |
+| ⌘G / ⇧⌘G | The next match / the one before |
 | ⌘B / ⌘I / ⌘U | Bold / italic / underline |
 | ⌘+ / ⌘− / ⌘0 | Draw the note larger / smaller / at actual size (changes only the view) |
 | ⌥⌘+ / ⌥⌘− | Bigger / smaller text for the selection (changes the note) |

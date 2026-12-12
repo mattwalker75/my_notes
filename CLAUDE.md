@@ -81,6 +81,11 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
     release build won't start while Matt's installed copy is open (one copy at a time) — use the debug binary.
 - Attached files the text no longer links to are removed when the note is LEFT (`leaveOpenNote`), not on every save,
   so an undo can bring a link back.
+- The Edit menu carries the Find commands itself (`FindItems` → `FindInNote`, the Mac's find bar on the note's
+  text). Don't drop them: a text view only answers ⌘F when a menu sends it, and with no such menu item ⌘F fell
+  through to ⇧⌘F Search (found Dec 12 2026). To check a key from code, make the press with `CGEvent` →
+  `NSEvent(cgEvent:)` and hand it to `NSApp.mainMenu.performKeyEquivalent`; a hand-made `NSEvent.keyEvent` gets
+  Shift wrong.
 - Tests and development runs never touch real notes: `Home.isTesting`, scratch `MYNOTES_HOME`. Never start the app
   for a check without `MYNOTES_HOME`. Pictures of the app come from `MYNOTES_SNAP` (it draws only its own windows).
 - One commit per change with a CHANGELOG entry; never push (Matt pushes). README stays high level and points into Docs/.

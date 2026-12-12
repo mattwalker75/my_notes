@@ -64,6 +64,7 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .saveItem) {
             Button("Save Now") { model.saveNow() }.keyboardShortcut("s").disabled(model.openNoteID == nil)
         }
+        CommandGroup(after: .pasteboard) { FindItems(model: model) }
         CommandMenu("Format") {
             FormatStyleItems(model: model)
             Divider()
@@ -87,6 +88,19 @@ private struct FileItems: View {
                 Divider()
                 Button("Back Up Everything…") { model.backUp(nil) }
                 Button("Restore From a Backup…") { model.chooseBackupToRestore() }
+    }
+}
+
+/// Edit › Find: inside the note in the window in front (Go › Search… looks through every note).
+private struct FindItems: View {
+    let model: AppModel
+    var body: some View {
+        Divider()
+        Button("Find in This Note…") { FindInNote.run(.showFindInterface, model: model) }.keyboardShortcut("f")
+        Button("Find and Replace…") { FindInNote.run(.showReplaceInterface, model: model) }.keyboardShortcut("f", modifiers: [.command, .option])
+        Button("Find Next") { FindInNote.run(.nextMatch, model: model) }.keyboardShortcut("g")
+        Button("Find Previous") { FindInNote.run(.previousMatch, model: model) }.keyboardShortcut("g", modifiers: [.command, .shift])
+        Button("Use Selection for Find") { FindInNote.run(.setSearchString, model: model) }.keyboardShortcut("e")
     }
 }
 
@@ -221,6 +235,7 @@ enum DevHooks {
             case "link": model.sheet = .link
             case "newNote": if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) }
             case "tags": if let id = model.openNoteID { model.sheet = .tags(id) }
+            case "find": if let tv = model.editor.textView { FindInNote.run(.showFindInterface, in: tv) }
             case "noteWindow": if let id = model.openNoteID { Windows.showNote(id, model: model) }
             case "menubar":
                 // the menu bar panel can't be opened from code: for pictures, the same view in a plain window

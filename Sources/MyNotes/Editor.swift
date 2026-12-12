@@ -1620,13 +1620,50 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     }
 }
 
+/// Find inside a note (Edit › Find in This Note…, ⌘F): the Mac's own find bar, on the note's text in the window in
+/// front. The app's menus carry these commands themselves: a text view only answers ⌘F when a menu sends it, and
+/// without them ⌘F went to the search box at the top instead (found in the Dec 12 2026 review).
+@MainActor
+enum FindInNote {
+    /// The note's text in a window: the one that has the keys, else the first one showing in that window.
+    static func textView(in window: NSWindow?) -> NoteTextView? {
+        guard let window else { return nil }
+        if let tv = window.firstResponder as? NoteTextView { return tv }
+        func first(_ view: NSView) -> NoteTextView? {
+            if let tv = view as? NoteTextView, !tv.isHiddenOrHasHiddenAncestor { return tv }
+            for v in view.subviews { if let found = first(v) { return found } }
+            return nil
+        }
+        return window.contentView.flatMap(first)
+    }
+
+    /// Shows the find bar (or finds the next / previous match…) in that note's text.
+    static func run(_ action: NSTextFinder.Action, in tv: NoteTextView) {
+        if tv.window?.firstResponder !== tv { tv.window?.makeFirstResponder(tv) }
+        let item = NSMenuItem()
+        item.tag = action.rawValue
+        tv.performTextFinderAction(item)
+    }
+
+    /// From the menus: the note in the window in front. While the search results cover the open note there is no
+    /// note to look in.
+    static func run(_ action: NSTextFinder.Action, model: AppModel) {
+        // (no window in front at all, as when the app is behind another one: the main window's note)
+        guard let tv = textView(in: NSApp.keyWindow ?? NSApp.mainWindow ?? model.editor.textView?.window), !(tv === model.editor.textView && model.isSearching) else { NSSound.beep(); return }
+        run(action, in: tv)
+    }
+}
+
 /// The editor in a SwiftUI layout.
 struct NoteEditorView: NSViewRepresentable {
     let controller: EditorController
     var editable = true
     var inset = NSSize(width: 24, height: 24)
 
-    func makeNSView(context: Context) -> NSScrollView {
+    func makeNSView(context: Context) -> NSScrollView { NoteEditorView.makeScrollView(controller: controller, editable: editable, inset: inset) }
+
+    /// The editor itself: the note's text view in its scroll view (which is also where the Mac's find bar goes).
+    static func makeScrollView(controller: EditorController, editable: Bool = true, inset: NSSize = NSSize(width: 24, height: 24)) -> NSScrollView {
         // TextKit 1 on purpose: attachment cells (the checkboxes) and exact hit-testing need its layout manager
         let storage = NSTextStorage()
         let layout = NSLayoutManager()

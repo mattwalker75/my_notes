@@ -10,6 +10,10 @@
   Settings turns the dots off). Renaming a colour code keeps its notes marked; removing one only takes the colour
   off them. In the note's file it is one plain line, `color_code: "Current work"`, and the list is in
   `_my_notes.yaml` (Docs/Format.md). Backups bring the colour codes of their notes back with them.
+- **Fixed: ⌘F did not find anything inside a note** (Dec 12 2026). The menus had no Find command, so ⌘F went to
+  the search box at the top instead. Edit now has **Find in This Note…** (⌘F), Find and Replace… (⌥⌘F), Find Next
+  (⌘G), Find Previous (⇧⌘G) and Use Selection for Find (⌘E): the Mac's own find bar opens over the note's text,
+  also in a note's reading window. ⇧⌘F is still the search through every note.
 
 ## 1.1.0 — Dec 8 2026
 
