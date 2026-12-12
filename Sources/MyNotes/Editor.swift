@@ -1172,13 +1172,17 @@ final class NoteTextView: NSTextView {
         // our own menu for a link or picture: the system's "Edit Link…" can only change the address
         let menu = NSMenu()
         func add(_ title: String, _ action: Selector) { let item = menu.addItem(withTitle: title, action: action, keyEquivalent: ""); item.target = self; item.tag = i }
-        add(info.fileName == nil ? "Open Link" : "Open", #selector(openLinkFromMenu(_:)))
+        let toNote = Doc.noteID(info.target) != nil
+        add(toNote ? "Open Note" : (info.fileName == nil ? "Open Link" : "Open"), #selector(openLinkFromMenu(_:)))
         if isEditable {
             add(info.fileName == nil ? "Edit Link…" : "Edit Name…", #selector(editLinkFromMenu(_:)))
             if info.fileName == nil { add("Remove Link", #selector(removeLinkFromMenu(_:))) }
         }
-        menu.addItem(.separator())
-        add(info.fileName == nil ? "Copy Address" : "Copy Name", #selector(copyLinkFromMenu(_:)))
+        // (a link to a note has no address anyone would paste somewhere)
+        if !toNote {
+            menu.addItem(.separator())
+            add(info.fileName == nil ? "Copy Address" : "Copy Name", #selector(copyLinkFromMenu(_:)))
+        }
         return menu
     }
 
@@ -1425,17 +1429,41 @@ final class NoteTextView: NSTextView {
         }
     }
 
+    /// A row dragged out of the folder tree carries its item's id as words (a tab's with "tab:" in front). Dropped on
+    /// a note's text, a NOTE becomes a link to it; a directory or tab is not taken (before, the id itself was
+    /// dropped into the text as a row of letters and digits).
+    func treeItem(on pasteboard: NSPasteboard) -> (id: String, kind: NodeKind)? {
+        guard let words = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty, !words.contains("\n") else { return nil }
+        let id = words.hasPrefix("tab:") ? String(words.dropFirst(4)) : words
+        guard let kind = controller?.itemKind?(id) else { return nil }
+        return (id, kind)
+    }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         if isEditable, sender.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) { return .copy }
+        if let item = treeItem(on: sender.draggingPasteboard) { return isEditable && item.kind == .note ? .link : [] }
         return super.draggingEntered(sender)
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         if isEditable, sender.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) { return .copy }
+        if let item = treeItem(on: sender.draggingPasteboard) {
+            guard isEditable, item.kind == .note else { return [] }
+            // the insertion point shows where the link would land
+            setSelectedRange(NSRange(location: characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil)), length: 0))
+            return .link
+        }
         return super.draggingUpdated(sender)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if let item = treeItem(on: sender.draggingPasteboard) {
+            guard isEditable, item.kind == .note, let c = controller else { return false }
+            window?.makeFirstResponder(self)
+            setSelectedRange(NSRange(location: characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil)), length: 0))
+            c.insertNoteLink(item.id)
+            return true
+        }
         if isEditable, let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             let p = convert(sender.draggingLocation, from: nil)
             setSelectedRange(NSRange(location: characterIndexForInsertion(at: p), length: 0))
@@ -1473,6 +1501,11 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     var onTick: ((Int, Bool, String) -> Void)?
     /// "Edit Link…" was chosen for the link at this place in the text.
     var onEditLink: ((Int) -> Void)?
+    /// The name of the note with that id, nil when there is none (for a link to another note: what it says it opens).
+    var noteTitle: ((String) -> String?)?
+    /// What the item with that id is, nil when it is not an item of the notes (a row dragged out of the folder tree
+    /// carries its id: a note dropped on the text becomes a link to it, a directory or tab is not taken).
+    var itemKind: ((String) -> NodeKind?)?
     /// The open note's folder (written to the clipboard with what is cut or copied).
     var noteFolder: (() -> String?)?
     /// Text pasted from another note (its folder given): returns the text with its attached files brought along.
@@ -1769,6 +1802,26 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     func textView(_ textView: NSTextView, shouldChangeTypingAttributes old: [String: Any] = [:], toAttributes new: [NSAttributedString.Key: Any] = [:]) -> [NSAttributedString.Key: Any] {
         // what is typed next is never part of a marker, a link or a picture
         typingWithoutLink(new)
+    }
+
+    /// What resting the pointer on a link says. The Mac would show the link's own address, which for a link to a
+    /// note or to an attached file is nothing a person can read.
+    func textView(_ textView: NSTextView, willDisplayToolTip tooltip: String, forCharacterAt characterIndex: Int) -> String? {
+        guard let ts = textView.textStorage, characterIndex < ts.length, let link = ts.attribute(.link, at: characterIndex, effectiveRange: nil) else { return tooltip }
+        return linkHelp(link) ?? tooltip
+    }
+
+    /// The words for a link to a note or an attached file (nil for a web link: its address says it best).
+    func linkHelp(_ link: Any) -> String? {
+        if let name = RichText.fileName(link) { return "Opens the attached file “\(name)”" }
+        guard let id = Doc.noteID((link as? URL)?.absoluteString ?? (link as? String)) else { return nil }
+        return noteTitle?(id).map { "Opens the note “\($0)”" } ?? "The note this link goes to is no longer there"
+    }
+
+    /// Puts a link to another note in place of the selection, called what that note is called (or `name`).
+    func insertNoteLink(_ id: String, name: String = "") {
+        let shown = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        insertLink(name: shown.isEmpty ? (noteTitle?(id) ?? "") : shown, target: Doc.noteLink(id))
     }
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {

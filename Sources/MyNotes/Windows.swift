@@ -161,7 +161,8 @@ private struct NoteReader: View {
         let store = model.store, url = node.url
         reader.pictureProvider = { name in RichText.isPicture(name) ? NSImage(contentsOf: store.attachmentURL(name, of: url)) : nil }
         reader.onOpenFile = { name in model.preview(name, note: noteID) }
-        reader.onOpenLink = { NSWorkspace.shared.open($0) }
+        reader.onOpenLink = { model.follow($0) }
+        reader.noteTitle = { model.noteTitle($0) }
         // checkboxes tick here too; if the note has changed under this window, show what it says now instead
         reader.onTick = { number, done, words in
             if !model.tick(note: noteID, paragraph: number, done: done, words: words) { file = nil; load() }

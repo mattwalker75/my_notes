@@ -143,6 +143,14 @@ can be clicked at once. That also goes for an address in the middle of other wor
 http://, https:// or www.). To make some words of the note the link instead, select them first and then paste the
 address: the words stay and now go to that address.
 
+**A link to another note**: click the link button in the formatting bar and choose **To another note** (or Format ›
+Link to Another Note…, ⌥⌘K). Type part of the note's name to find it in the list, click it and press Add; the link
+is called what the note is called unless you type another name. Two other ways: right-click a note in the folder
+tree › **Copy Link to This Note** and paste it where you want it, or drag a note from the folder tree into the text.
+Clicking the link opens that note, in whichever tab it is. The **‹** button at the top left of the window (Go ›
+Back, ⌃⌘←) takes you back to the note you came from, and **›** goes forward again. The link keeps working when the
+note it goes to is renamed or moved; if that note is deleted, the link says so when clicked.
+
 **Changing a link**: right-click a link or picture › **Edit Link…** to change its friendly name and, for a web
 link, the address it goes to. An attached file or picture always goes to its own file, so there you change only its
 name (**Edit Name…**). The same menu has Open, Remove Link (the words stay) and Copy Address.
@@ -237,7 +245,8 @@ keys other apps use for it: Make the Note Larger (⌘+), Make the Note Smaller (
 | ⇧⌘L / ⇧⌘7 / ⇧⌘C | Bulleted list / numbered list / checklist |
 | ⌘] / ⌘[ | Move in / out |
 | ⇧⌘[ / ⇧⌘\ / ⇧⌘] | Align left / centre / right |
-| ⌘K | Add a link |
+| ⌘K / ⌥⌘K | Add a link / a link to another note |
+| ⌃⌘← / ⌃⌘→ | Back to the note you were in before / forward again |
 | ⇧⌘A | Attach files |
 | ⇧⌘O | Open the note in a new window |
 | ⌘D | Duplicate the open note |

@@ -12,6 +12,8 @@ enum Sheet: Identifiable {
     case rename(String)
     case tags(String)
     case link
+    /// A new link that goes to another note (the same sheet as `link`, opened at "Another note").
+    case noteLink
     /// Change the link (or picture) at this place in the open note: its name and, for a web link, where it goes.
     case editLink(Int)
     case versions
@@ -29,6 +31,7 @@ enum Sheet: Identifiable {
         case .rename(let i): return "rename-\(i)"
         case .tags(let i): return "tags-\(i)"
         case .link: return "link"
+        case .noteLink: return "noteLink"
         case .editLink(let i): return "editLink-\(i)"
         case .versions: return "versions"
         case .newTable: return "newTable"
@@ -74,6 +77,11 @@ final class AppModel: ObservableObject {
     @Published var focusSearch = 0
     /// The pane Settings shows: "general", "appearance", "colours" or "backups".
     @Published var settingsPane = "general"
+    /// The notes opened in the main window, in order, and which of them is showing: what Back and Forward retrace
+    /// (for this run of the app only).
+    @Published private(set) var visited: [String] = []
+    @Published private(set) var visitedAt = -1
+    private var retracing = false
 
     private var saveWork: DispatchWorkItem?
     private var lastNoteInTab: [String: String] = [:]
@@ -112,7 +120,9 @@ final class AppModel: ObservableObject {
         editor.showEndOfNote = settings.showEndOfNote
         editor.onChange = { [weak self] in self?.scheduleSave() }
         editor.onOpenFile = { [weak self] name in self?.preview(name) }
-        editor.onOpenLink = { url in NSWorkspace.shared.open(url) }
+        editor.onOpenLink = { [weak self] url in self?.follow(url) }
+        editor.noteTitle = { [weak self] id in self?.noteTitle(id) }
+        editor.itemKind = { [weak self] id in self?.library.node(id)?.kind }
         editor.onAttachFiles = { [weak self] urls in self?.attach(urls) }
         editor.onAttachPicture = { [weak self] data, ext in self?.attachPicture(data, ext: ext) }
         editor.pictureProvider = { [weak self] name in self?.picture(name) }
@@ -206,7 +216,79 @@ final class AppModel: ObservableObject {
             editor.showPictures = file.showPictures; editor.pictureWidth = file.pictureWidth
             editor.load(file.doc)
             settings.lastNote = id
+            if !retracing { remember(id) }
         } catch { fail(error) }
+    }
+
+    // MARK: - links between notes, and the way back
+
+    /// The name of the note with that id (nil when there is none: it was deleted).
+    func noteTitle(_ id: String) -> String? {
+        guard let n = library.node(id), n.kind == .note else { return nil }
+        return n.title
+    }
+
+    /// A link was clicked: one to another note opens that note here, in its tab with its directories opened;
+    /// any other goes to the Mac (the browser, Mail…).
+    func follow(_ url: URL) {
+        guard let id = Doc.noteID(url.absoluteString) else { NSWorkspace.shared.open(url); return }
+        guard noteTitle(id) != nil else {
+            problem = "The note this link goes to is no longer there. If it was deleted and is still in the Trash, putting it back makes the link work again."
+            return
+        }
+        reveal(id)
+        // (clicked in a note's own reading window: the main window, where the note now is, comes forward)
+        if let main = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" }), !main.isKeyWindow { main.makeKeyAndOrderFront(nil) }
+    }
+
+    /// The notes a link can go to, for the list in the link sheet: with nothing typed, the most recently changed;
+    /// otherwise those with every word typed in their name (first) or their text. The open note is left out.
+    func notesToLink(matching words: String, limit: Int = 30) -> [Node] {
+        func usable(_ n: Node) -> Bool { n.kind == .note && n.id != openNoteID && !n.id.hasPrefix("unreadable:") }
+        if Search.words(words).isEmpty {
+            return Array(library.all.filter(usable).sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }.prefix(limit))
+        }
+        var byID: [String: Node] = [:]
+        for n in library.all where usable(n) { byID[n.id] = n }
+        return Array(Search.run(words, in: library, limit: 200).compactMap { byID[$0.id] }.prefix(limit))
+    }
+
+    /// Right-click a note › Copy Link to This Note: pasted into any note it is a link to this one (in another app,
+    /// just the note's name).
+    func copyLink(to id: String) {
+        guard let title = noteTitle(id) else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.declareTypes([.string, NoteTextView.markupType, NoteTextView.sourceType], owner: nil)
+        pb.setString(title, forType: .string)
+        pb.setString(Doc(paras: [Para(runs: [Run(title, link: Doc.noteLink(id))])]).markup, forType: NoteTextView.markupType)
+        pb.setString("", forType: NoteTextView.sourceType)
+        notice = "A link to “\(title)” was copied. Paste it into any note."
+    }
+
+    private func remember(_ id: String) {
+        if visitedAt >= 0, visitedAt < visited.count, visited[visitedAt] == id { return }
+        var list = Array(visited.prefix(visitedAt + 1)) + [id]
+        if list.count > 100 { list.removeFirst(list.count - 100) }
+        visited = list
+        visitedAt = list.count - 1
+    }
+
+    var canGoBack: Bool { visitedAt > 0 }
+    var canGoForward: Bool { visitedAt >= 0 && visitedAt < visited.count - 1 }
+    /// Back to the note that was open before this one (after following a link, for one), and forward again.
+    func goBack() { retrace(-1) }
+    func goForward() { retrace(1) }
+
+    private func retrace(_ step: Int) {
+        var i = visitedAt + step
+        // (a note deleted since is stepped over)
+        while i >= 0, i < visited.count, noteTitle(visited[i]) == nil { i += step }
+        guard i >= 0, i < visited.count else { return }
+        retracing = true
+        reveal(visited[i])
+        retracing = false
+        if openNoteID == visited[i] { visitedAt = i }
     }
 
     func closeNote() {

@@ -24,6 +24,7 @@
 //   <font face="Georgia" size="18">…</font>      another typeface and / or size
 //   [friendly name](https://example.com)         a link
 //   [diagram.png](attachments/diagram.png)       a file kept in the note's attachments folder
+//   [Rollback steps](note:6F2C…)                 a link to another note, by that note's id
 //   \* \[ \< \\                                   a backslash keeps the next character as it is
 import Foundation
 
@@ -332,6 +333,25 @@ public struct Doc: Equatable, Sendable {
     public static func attachmentLink(_ name: String) -> String {
         var allowed = CharacterSet.urlPathAllowed; allowed.remove(charactersIn: "()")
         return attachmentsPrefix + (name.addingPercentEncoding(withAllowedCharacters: allowed) ?? name)
+    }
+
+    /// A link to another note is `note:` and that note's id — the id stays the same when the note is renamed or
+    /// moved, so the link keeps working.
+    public static let notePrefix = "note:"
+    public static func noteLink(_ id: String) -> String { notePrefix + id }
+
+    /// `note:6F2C…` → `6F2C…`; nil for any other link.
+    public static func noteID(_ link: String?) -> String? {
+        guard let link, link.hasPrefix(notePrefix) else { return nil }
+        let id = String(link.dropFirst(notePrefix.count))
+        return id.isEmpty ? nil : (id.removingPercentEncoding ?? id)
+    }
+
+    /// The ids of the notes this text links to.
+    public var linkedNoteIDs: Set<String> {
+        var out = Set<String>()
+        for p in paras { for r in p.allRuns { if let id = Doc.noteID(r.link) { out.insert(id) } } }
+        return out
     }
 
     /// The same text with adjacent runs of one style joined and empty runs dropped.

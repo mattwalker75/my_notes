@@ -96,6 +96,13 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   (`saveNote`); `restoreVersion` copies a version's format with its body. Never parse a body without its
   format (`NoteFile.doc`), or words like "2. Call the bank" in an old note turn into a list and get renumbered.
   What other apps get on copy is `NoteTextView.writeSelection` (numbers and boxes as characters).
+- Links between notes (Dec 12 2026): a link whose target is `note:<id>` (`Doc.noteLink` / `Doc.noteID`); ids
+  never change, so nothing is rewritten when a note is renamed or moved, and the link's words are just words.
+  Every click on a link goes through `AppModel.follow` (the reading window too): a note link → `reveal`, else the
+  Mac opens it. `visited` / `visitedAt` are the Back / Forward trail (this run only; `open` adds to it except
+  while `retracing`). A row dragged from the tree carries its id as plain words: `NoteTextView.treeItem(on:)`
+  turns a note into a link and refuses directories and tabs — don't let that drag fall through to the text
+  view's own handling, which inserts the id as text.
 - Speed (measured Dec 12 2026, fixed the same day): `NotesStore.load()` keeps what it read of each note
   (`Remembered`, by the note file's `FileStamp`: time to the nanosecond, size, and which file it is) and reads a
   note again only when that changed; `noteFilesRead` counts the reads and the tests hold it still. Reading a

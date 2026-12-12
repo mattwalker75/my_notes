@@ -37,6 +37,13 @@
   line like "2. Call the bank" was just words, keeps exactly those words. Copied into another app, a list keeps
   its numbers, and a checkbox goes as ☐ or ☑. Lines numbered by hand become a real list when you select them and
   choose Numbers: the typed "1. ", "2. " go and the list's own numbers take their place.
+- **Links from one note to another** (Dec 12 2026). The link button (and Format › Link to Another Note…, ⌥⌘K) now
+  offers **To another note**: type part of its name, pick it from the list, Add. Or right-click a note in the
+  folder tree › Copy Link to This Note and paste it, or drag the note from the tree into the text. Clicking the
+  link opens that note wherever it is; new **‹ ›** buttons at the top left (Go › Back / Forward, ⌃⌘← / ⌃⌘→) take
+  you back to where you were and forward again. A link keeps working when its note is renamed or moved, and says
+  so if the note has been deleted. In the note file it is `[Rollback steps](note:…)` with that note's id.
+  (Before, a row dragged from the tree onto the text dropped a meaningless row of letters and digits into it.)
 
 ## 1.1.0 — Dec 8 2026
 

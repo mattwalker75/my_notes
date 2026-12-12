@@ -27,6 +27,13 @@ struct MainWindow: View {
             FoldersSplit(model: model, hidden: model.settings.foldersHidden, look: model.settings.theme + model.settings.accent)
         }
         .toolbar {
+            // back to the note that was open before (after following a link to another note, for one), and forward again
+            ToolbarItemGroup(placement: .navigation) {
+                Button { model.goBack() } label: { Image(systemName: "chevron.left") }
+                    .help("Back to the note you were in before (⌃⌘←)").accessibilityLabel("Back").disabled(!model.canGoBack)
+                Button { model.goForward() } label: { Image(systemName: "chevron.right") }
+                    .help("Forward again (⌃⌘→)").accessibilityLabel("Forward").disabled(!model.canGoForward)
+            }
             ToolbarItem(placement: .principal) { SearchBox().frame(width: 360) }
             ToolbarItem(placement: .primaryAction) {
                 SettingsLink { Image(systemName: "gearshape") }.help("Settings")
@@ -639,6 +646,7 @@ struct TreeRow: View {
             }
             Button("Rename…") { model.sheet = .rename(node.id) }
             Button("Duplicate") { model.duplicate(node.id) }
+            if !node.isContainer { Button("Copy Link to This Note") { model.copyLink(to: node.id) } }
             Button("Tags…") { model.sheet = .tags(node.id) }
             if !node.isContainer {
                 Menu("Colour Code") { ColorCodeItems(model: model, noteID: node.id) { model.settingsPane = "colours"; openSettings() } }
@@ -894,7 +902,7 @@ struct FormatBar: View {
                 }
                 .menuStyle(.borderlessButton).fixedSize().help("Line the paragraph up on the left, in the centre or on the right")
                 BarDivider()
-                BarButton(symbol: "link", help: "Add a link") { model.sheet = .link }
+                BarButton(symbol: "link", help: "Add a link: to a web address, or to another note") { model.sheet = .link }
                 BarButton(symbol: "paperclip", help: "Attach files (or paste or drop them into the note)") { model.chooseFilesToAttach() }
                 BarButton(symbol: "photo", on: editor.showPictures, help: editor.showPictures ? "Pictures are shown in the note. Click to show them as links." : "Pictures are links. Click to show them in the note.") {
                     model.setShowPictures(!editor.showPictures)

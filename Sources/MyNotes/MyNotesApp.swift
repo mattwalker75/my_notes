@@ -122,6 +122,9 @@ private struct GoItems: View {
     var body: some View {
                 Button("Search…") { model.focusSearch += 1 }.keyboardShortcut("f", modifiers: [.command, .shift])
                 Divider()
+                Button("Back") { model.goBack() }.keyboardShortcut(.leftArrow, modifiers: [.command, .control]).disabled(!model.canGoBack)
+                Button("Forward") { model.goForward() }.keyboardShortcut(.rightArrow, modifiers: [.command, .control]).disabled(!model.canGoForward)
+                Divider()
                 ForEach(Array(model.library.tabs.prefix(9).enumerated()), id: \.element.id) { i, tab in
                     Button(tab.title) { model.selectTab(tab.id) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
                 }
@@ -161,6 +164,7 @@ private struct FormatInsertItems: View {
     let model: AppModel
     var body: some View {
         Button("Add a Link…") { model.sheet = .link }.keyboardShortcut("k")
+        Button("Link to Another Note…") { model.sheet = .noteLink }.keyboardShortcut("k", modifiers: [.command, .option])
         Button("Attach Files…") { model.chooseFilesToAttach() }.keyboardShortcut("a", modifiers: [.command, .shift])
         Button("Earlier Versions…") { model.sheet = .versions }
     }
@@ -236,6 +240,7 @@ enum DevHooks {
             switch s {
             case "versions": model.sheet = .versions
             case "link": model.sheet = .link
+            case "noteLink": model.sheet = .noteLink
             case "newNote": if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) }
             case "tags": if let id = model.openNoteID { model.sheet = .tags(id) }
             case "find": if let tv = model.editor.textView { FindInNote.run(.showFindInterface, in: tv) }
@@ -273,7 +278,10 @@ enum DevHooks {
                     let name = (w.title.isEmpty ? "window" : w.title).replacingOccurrences(of: "/", with: "-")
                     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(i)-\(name).png"))
                 }
-                NSApp.terminate(nil)
+                // a sheet still showing keeps the app from quitting: put it away first
+                for w in NSApp.windows { if let sheet = w.attachedSheet { w.endSheet(sheet) } }
+                model.sheet = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NSApp.terminate(nil) }
             }
         }
     }

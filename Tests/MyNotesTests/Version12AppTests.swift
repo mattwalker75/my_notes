@@ -385,4 +385,121 @@ final class Version12AppTests: XCTestCase {
         tv.mouseDown(with: try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: at, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
         XCTAssertEqual(tv.selectedRange(), NSRange(location: (tv.string as NSString).range(of: "pasted").location, length: 0))
     }
+
+    // MARK: - Links from one note to another
+
+    func testALinkToAnotherNoteOpensItAndBackReturns() throws {
+        let m = try makeModel()
+        let (tv, _, _) = try editor(m.editor)
+        let work = try XCTUnwrap(m.currentTab)
+        m.createDirectory("project 1", in: work.id)
+        let p1 = try id(m, "project 1")
+        m.createNote("Rollback steps", in: p1)
+        m.createNote("Server list", in: p1)
+        m.createTab("Home")
+        let home = try XCTUnwrap(m.currentTab)
+        XCTAssertEqual(home.title, "Home")
+        m.createNote("Plan", in: home.id)
+        let rollback = try id(m, "Rollback steps"), plan = try id(m, "Plan")
+        XCTAssertEqual(m.openNoteID, plan)
+        m.expanded = []
+
+        // the notes to choose from: every other note (not the open one); typing finds one by its name
+        XCTAssertEqual(Set(m.notesToLink(matching: "").map(\.title)), ["Rollback steps", "Server list"])
+        XCTAssertEqual(m.notesToLink(matching: "roll st").map(\.title), ["Rollback steps"])
+        XCTAssertEqual(m.notesToLink(matching: "zebra"), [])
+
+        // a link to it in the open note: called what the note is called, kept by the note's id
+        tv.insertText("If it goes wrong: ", replacementRange: NSRange(location: 0, length: 0))
+        m.editor.insertNoteLink(rollback)
+        tv.insertText(" (", replacementRange: tv.selectedRange())
+        m.editor.insertNoteLink(rollback, name: "the same, called otherwise")
+        tv.insertText(")", replacementRange: tv.selectedRange())
+        XCTAssertEqual(m.editor.currentDoc().paras, [Para(runs: [Run("If it goes wrong: "), Run("Rollback steps", link: "note:" + rollback), Run(" ("),
+                                                                Run("the same, called otherwise", link: "note:" + rollback), Run(")")])])
+        XCTAssertTrue(m.saveNow())
+        XCTAssertTrue(try m.store.readNote(try node(m, "Plan").url).body.contains("[Rollback steps](note:\(rollback))"))
+        let link = try XCTUnwrap(tv.textStorage?.attribute(.link, at: 20, effectiveRange: nil))
+        XCTAssertEqual(m.editor.linkHelp(link), "Opens the note “Rollback steps”", "what resting the pointer on it says")
+        XCTAssertNil(m.editor.linkHelp(URL(string: "https://example.com")!))
+        XCTAssertEqual(m.editor.linkHelp(RichText.fileURL("a b.png")), "Opens the attached file “a b.png”")
+
+        // clicked: that note opens, in its own tab with its directory opened; Back returns, Forward goes there again
+        XCTAssertFalse(m.canGoForward)
+        m.follow(try XCTUnwrap(link as? URL))
+        XCTAssertNil(m.problem)
+        XCTAssertEqual(m.openNoteID, rollback); XCTAssertEqual(m.currentTab?.id, work.id); XCTAssertTrue(m.expanded.contains(p1)); XCTAssertEqual(m.selected, rollback)
+        XCTAssertTrue(m.canGoBack); XCTAssertFalse(m.canGoForward)
+        m.goBack()
+        XCTAssertEqual(m.openNoteID, plan); XCTAssertEqual(m.currentTab?.id, home.id); XCTAssertTrue(m.canGoForward)
+        XCTAssertEqual(m.editor.currentDoc().paras.first?.runs.count, 5, "the note is back as it was")
+        m.goForward()
+        XCTAssertEqual(m.openNoteID, rollback); XCTAssertFalse(m.canGoForward)
+
+        // the note renamed and moved somewhere else: the link still goes to it, and says its name of now
+        m.rename(rollback, to: "Undo a release")
+        m.move(rollback, into: home.id)
+        XCTAssertNil(m.problem)
+        m.goBack()
+        XCTAssertEqual(m.openNoteID, plan)
+        XCTAssertEqual(m.editor.linkHelp(link), "Opens the note “Undo a release”")
+        m.follow(try XCTUnwrap(link as? URL))
+        XCTAssertEqual(m.openNote?.title, "Undo a release")
+
+        // a copy of the note the link is in: its link goes to the same note
+        m.duplicate(plan)
+        XCTAssertEqual(m.openNote?.title, "Plan copy")
+        XCTAssertEqual(m.editor.currentDoc().linkedNoteIDs, [rollback])
+
+        // the note deleted: the link says so, and nothing else happens
+        m.delete(rollback)
+        XCTAssertNil(m.noteTitle(rollback))
+        let open = m.openNoteID
+        m.follow(try XCTUnwrap(link as? URL))
+        XCTAssertEqual(m.problem, "The note this link goes to is no longer there. If it was deleted and is still in the Trash, putting it back makes the link work again.")
+        XCTAssertEqual(m.openNoteID, open)
+        XCTAssertEqual(m.editor.linkHelp(link), "The note this link goes to is no longer there")
+        // Back steps over the note that is gone
+        m.problem = nil
+        m.open(plan)
+        while m.canGoBack { let before = m.visitedAt; m.goBack(); if m.visitedAt == before { break } }
+        XCTAssertNotEqual(m.openNoteID, rollback); XCTAssertNil(m.problem)
+    }
+
+    func testALinkToANoteCanBeCopiedOrDraggedFromTheFolderTree() throws {
+        let m = try makeModel()
+        let (tv, _, _) = try editor(m.editor)
+        let tab = try XCTUnwrap(m.currentTab)
+        m.createDirectory("project 1", in: tab.id)
+        m.createNote("Rollback [steps]", in: try id(m, "project 1"))
+        m.createNote("Plan", in: tab.id)
+        let rollback = try id(m, "Rollback [steps]")
+
+        // right-click › Copy Link to This Note, then Paste in a note
+        let pb = NSPasteboard.general
+        let before = pb.string(forType: .string)
+        defer { pb.clearContents(); if let before { pb.setString(before, forType: .string) } }
+        m.copyLink(to: rollback)
+        XCTAssertEqual(m.notice, "A link to “Rollback [steps]” was copied. Paste it into any note.")
+        XCTAssertEqual(pb.string(forType: .string), "Rollback [steps]", "another app gets the note's name")
+        tv.insertText("See ", replacementRange: NSRange(location: 0, length: 0))
+        tv.paste(nil)
+        XCTAssertEqual(m.editor.currentDoc().paras, [Para(runs: [Run("See "), Run("Rollback [steps]", link: "note:" + rollback)])])
+        m.copyLink(to: try id(m, "project 1"))
+        XCTAssertEqual(pb.string(forType: .string), "Rollback [steps]", "a directory has no link to copy")
+
+        // a row dragged out of the folder tree carries its id: a note is taken (as a link), a directory or tab is not,
+        // and ordinary dragged words are none of this
+        let drag = NSPasteboard(name: NSPasteboard.Name("mynotes-test-\(UUID().uuidString)"))
+        defer { drag.releaseGlobally() }
+        func dragged(_ words: String) -> NodeKind? {
+            drag.clearContents(); drag.setString(words, forType: .string)
+            return tv.treeItem(on: drag)?.kind
+        }
+        XCTAssertEqual(dragged(rollback), .note)
+        XCTAssertEqual(tv.treeItem(on: drag)?.id, rollback)
+        XCTAssertEqual(dragged(try id(m, "project 1")), .directory)
+        XCTAssertEqual(dragged("tab:" + tab.id), .tab)
+        XCTAssertNil(dragged("just some words")); XCTAssertNil(dragged(""))
+    }
 }

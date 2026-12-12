@@ -301,4 +301,21 @@ final class Version12Tests: XCTestCase {
         // a file from a later version of the app still reads (as well as this one can)
         XCTAssertEqual(NoteFile(yaml: YamlDoc.parse("title: \"x\"\nformat: \"3\"\nbody: |2-\n  1. one\n"), fallbackTitle: "").doc.paras, [Para(kind: .number, runs: [Run("one")])])
     }
+
+    // MARK: - Links from one note to another
+
+    func testALinkToANoteIsWrittenWithThatNotesId() {
+        let id = "6F2C1A2B-0000-4000-8000-ABCDEF012345"
+        XCTAssertEqual(Doc.noteLink(id), "note:" + id)
+        XCTAssertEqual(Doc.noteID("note:" + id), id)
+        for other in ["https://example.com", "attachments/a.png", "note:", "notes:abc", "Note:abc", nil] { XCTAssertNil(Doc.noteID(other)) }
+        let doc = Doc(paras: [Para(runs: [Run("See "), Run("Rollback [steps]", bold: true, link: Doc.noteLink(id)), Run(" and "), Run("the site", link: "https://example.com")]),
+                              Para(kind: .table(NoteTable(widths: [100], rows: [[TableCell(paras: [Para(runs: [Run("in a cell", link: Doc.noteLink("B2"))])])]])))]).tidied
+        XCTAssertEqual(doc.markup.components(separatedBy: "\n").first, "See **[Rollback \\[steps\\]](note:\(id))** and [the site](https://example.com)")
+        XCTAssertEqual(Doc.parse(doc.markup), doc)
+        XCTAssertEqual(doc.linkedNoteIDs, [id, "B2"])
+        XCTAssertEqual(doc.attachmentNames, [], "a link to a note is not an attached file")
+        // read the first way too (version 1.1.0 kept any link it did not know as a link)
+        XCTAssertEqual(Doc.parse(doc.markup, format: 1), doc)
+    }
 }

@@ -129,6 +129,7 @@ block of text; `|2-` says so).
 | `<font face="Georgia" size="18">text</font>` | another typeface and / or size (either part may be left out) |
 | `[name](https://example.com)` | a link |
 | `[name](attachments/file.png)` | an attached file (in the note's `attachments` folder) |
+| `[name](note:6F2C…)` | a link to another note: `note:` and that note's `id` |
 | `\*`, `\[`, `\<`, `\\`, and `\-` or `\{` at the start | a backslash keeps the next character as plain text |
 | `1\. text` | ordinary words that start with a number and a full stop (not a numbered item) |
 
@@ -149,6 +150,16 @@ Four spaces in front make it a sub-item, numbered on its own under the item abov
   lists (version 1.1.0 or earlier): in it, a line such as `2. Call the bank` is exactly those words, and the app
   shows it as such. The line is added the next time the note's text is saved by the app. If you write a note file
   by hand and want numbered items in it, put `format: "2"` above `body`.
+
+#### Links to other notes
+
+A link to another note is written `[Rollback steps](note:6F2C…)`: the words shown, then `note:` and the `id` of the
+note it goes to (the `id:` line at the top of that note's `note.yaml`). Because the id never changes, the link keeps
+working when that note is renamed or moved. The words are simply what was typed or chosen when the link was made;
+they do not change by themselves when the note is renamed.
+
+To follow such a link by hand, search the notes folder for the id (in Finder, or `grep -r 6F2C… .`): the `note.yaml`
+that starts with `id: "6F2C…"` is the note. If no file has it, the note was deleted.
 
 #### Tables
 

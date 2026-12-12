@@ -14,7 +14,7 @@ enum Sample {
             let p1 = try store.createDirectory(title: "project 1", in: workURL)
             let info = try store.createDirectory(title: "deployment information", in: p1)
             let note = try store.createNote(title: "How I do a deployment", in: info)
-            _ = try store.createNote(title: "Rollback steps", in: info)
+            let rollback = try store.readNote(try store.createNote(title: "Rollback steps", in: info)).id
             _ = try store.createNote(title: "Server list", in: p1)
             let p2 = try store.createDirectory(title: "project 2", in: workURL)
             for t in ["Kickoff", "Budget", "Risks"] { _ = try store.createNote(title: t, in: p2) }
@@ -37,6 +37,7 @@ enum Sample {
                 Para(kind: .number, runs: [Run("Restart the service and "), Run("watch the log", underline: true), Run(" for two minutes")]),
                 Para(kind: .bullet, indent: 1, runs: [Run("the log is the first place a problem shows")]),
                 Para(kind: .number, runs: [Run("Tell the team it is done")]),
+                Para(runs: [Run("If something goes wrong, follow the "), Run("Rollback steps", link: Doc.noteLink(rollback)), Run(".")]),
                 Para(),
                 Para(indent: 1, runs: [Run("A paragraph that is tabbed over, in Georgia.", face: "Georgia")]),
                 Para(kind: .rule),

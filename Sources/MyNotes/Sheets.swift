@@ -25,6 +25,7 @@ struct SheetView: View {
                       }) { model.rename(id, to: $0) }
         case .tags(let id): TagsSheet(id: id)
         case .link: LinkSheet()
+        case .noteLink: LinkSheet(startAtNote: true)
         case .editLink(let index): LinkSheet(editing: index)
         case .versions: VersionsSheet()
         case .newTable: TableSheet(editing: nil)
@@ -120,28 +121,46 @@ private struct TagsSheet: View {
     private func go() { dismiss(); model.setTags(id, Tags.parse(text)) }
 }
 
-/// Adds a link, or (with `editing`) changes the one at that place in the note: its friendly name and, for a web
-/// link, the address it goes to. An attached file's link always goes to its file, so only its name can change.
+/// Adds a link, or (with `editing`) changes the one at that place in the note: its friendly name and where it goes.
+/// A link goes to a web address or to another note (chosen from a list, found by typing part of its name). An
+/// attached file's link always goes to its file, so only its name can change.
 private struct LinkSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     var editing: Int?
+    /// Opened from "Link to Another Note…": the sheet starts at the list of notes.
+    var startAtNote = false
     @State private var name = ""
     @State private var address = ""
     @State private var fileName: String?
+    /// Where the link goes: a web address, or another note.
+    @State private var toNote = false
+    @State private var noteWords = ""
+    @State private var pickedNote: String?
     @FocusState private var focus: Int?
 
     var body: some View {
-        SheetFrame(title: editing == nil ? "Add a Link" : (fileName == nil ? "Edit Link" : "Edit Name")) {
+        let notes = toNote && fileName == nil ? model.notesToLink(matching: noteWords) : []
+        SheetFrame(title: editing == nil ? "Add a Link" : (fileName == nil ? "Edit Link" : "Edit Name"), width: 460) {
+            if fileName == nil {
+                Picker("", selection: $toNote) {
+                    Text("To a web address").tag(false)
+                    Text("To another note").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+            }
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
                 GridRow {
                     Text("Name")
-                    TextField("Name shown in the note", text: $name).textFieldStyle(.roundedBorder).focused($focus, equals: 0).onSubmit(go)
+                    TextField(toNote ? (pickedNote.flatMap { model.noteTitle($0) } ?? "Name shown in the note") : "Name shown in the note", text: $name)
+                        .textFieldStyle(.roundedBorder).focused($focus, equals: 0).onSubmit(go)
                 }
                 GridRow {
-                    Text(fileName == nil ? "Address" : "File")
+                    Text(fileName != nil ? "File" : (toNote ? "Note" : "Address"))
                     if let fileName {
                         Text(fileName).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    } else if toNote {
+                        TextField("Type part of the note's name to find it", text: $noteWords).textFieldStyle(.roundedBorder).focused($focus, equals: 2).onSubmit(go)
                     } else {
                         TextField("https://…", text: $address).textFieldStyle(.roundedBorder).focused($focus, equals: 1).onSubmit(go)
                     }
@@ -149,6 +168,10 @@ private struct LinkSheet: View {
             }
             if fileName != nil {
                 Text("The name is what the link says in the note. While pictures are shown in the note, a picture's name is what you see when they are switched to links.")
+                    .font(DS.small).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if toNote {
+                NoteList(notes: notes, picked: $pickedNote, empty: Search.words(noteWords).isEmpty ? "There are no other notes to link to yet." : "No note has those words in its name or its text.", choose: go)
+                Text("Click a note, then Add (or double-click it). Left empty, the link's name is the note's name. The link keeps working when that note is renamed or moved.")
                     .font(DS.small).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -160,25 +183,72 @@ private struct LinkSheet: View {
         .onAppear {
             if let editing, let info = model.editor.linkInfo(at: editing) {
                 name = info.name; fileName = info.fileName
-                address = info.fileName == nil ? info.target : ""
+                if let id = Doc.noteID(info.target) { toNote = true; pickedNote = id } else { address = info.fileName == nil ? info.target : "" }
                 focus = 0
                 return
             }
             name = model.editor.selectedText.trimmingCharacters(in: .whitespacesAndNewlines)
+            toNote = startAtNote
             if let s = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), s.hasPrefix("http://") || s.hasPrefix("https://"), !s.contains(" ") { address = s }
-            focus = name.isEmpty ? 0 : 1
+            focus = toNote ? 2 : (name.isEmpty ? 0 : 1)
         }
+        .onChange(of: toNote) { _, now in if fileName == nil { focus = now ? 2 : 1 } }
+        // typing narrows the list, and the note at the top of it is the one Return takes
+        .onChange(of: noteWords) { _, words in if !Search.words(words).isEmpty { pickedNote = model.notesToLink(matching: words).first?.id } }
     }
 
-    /// The address as it will be kept ("example.com" → "https://example.com", "localhost:3030" → "http://localhost:3030").
-    private var target: String? { Links.normalize(address) }
+    /// Where the link will go, as it is kept: "example.com" → "https://example.com", "localhost:3030" →
+    /// "http://localhost:3030"; another note → "note:" and its id. nil while there is nowhere yet.
+    private var target: String? { toNote ? pickedNote.flatMap { model.noteTitle($0) == nil ? nil : Doc.noteLink($0) } : Links.normalize(address) }
 
     private func go() {
         guard fileName != nil || target != nil else { return }
+        var shown = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if shown.isEmpty, fileName == nil, toNote, let id = pickedNote { shown = model.noteTitle(id) ?? "" }
         dismiss()
         model.editor.focus()
-        if let editing { model.editor.changeLink(at: editing, name: name, target: target) }
-        else if let target { model.editor.insertLink(name: name.trimmingCharacters(in: .whitespacesAndNewlines), target: target) }
+        if let editing { model.editor.changeLink(at: editing, name: shown, target: fileName == nil ? target : nil) }
+        else if let target { model.editor.insertLink(name: shown, target: target) }
+    }
+}
+
+/// The notes to choose from in the link sheet: each with where it is, the chosen one lit. One fixed height, so the
+/// sheet does not jump about while the list changes with what is typed.
+private struct NoteList: View {
+    @EnvironmentObject var model: AppModel
+    let notes: [Node]
+    @Binding var picked: String?
+    let empty: String
+    let choose: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 1) {
+                if notes.isEmpty { Text(empty).font(DS.secondary).foregroundStyle(.secondary).padding(8) }
+                ForEach(notes) { note in
+                    HStack(spacing: 8) {
+                        Image(systemName: "doc.text").font(.system(size: 13)).foregroundStyle(model.colorCode(of: note)?.tint ?? Color.secondary).frame(width: 18)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(note.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                            Text(model.library.trail(to: note.id).dropLast().map(\.title).joined(separator: " › ")).font(DS.small).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(note.id == picked ? Theme.accent.opacity(0.3) : Color.clear, in: RoundedRectangle(cornerRadius: DS.radiusSmall))
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { picked = note.id; choose() }
+                    .onTapGesture { picked = note.id }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel(note.title)
+                }
+            }
+            .padding(4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: 196)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: DS.radiusSmall))
+        .overlay(RoundedRectangle(cornerRadius: DS.radiusSmall).strokeBorder(Color.primary.opacity(0.12)))
     }
 }
 
