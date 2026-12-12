@@ -86,6 +86,8 @@ private struct FileItems: View {
                 Divider()
                 Button("Open Note in a New Window") { if let id = model.openNoteID { model.saveNow(); Windows.showNote(id, model: model) } }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(model.openNoteID == nil)
                 Button("Duplicate This Note") { if let id = model.openNoteID { model.duplicate(id) } }.keyboardShortcut("d").disabled(model.openNoteID == nil)
+                // the row selected in the folder tree, while the tree has the keys (asked first, to the Trash)
+                Button("Delete…") { if let id = model.selected { model.delete(id) } }.keyboardShortcut(.delete, modifiers: .command).disabled(!(model.treeHasKeys && model.selected != nil))
                 Divider()
                 Button("Export as PDF…") { if let id = model.openNoteID { model.exportPDF(id) } }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.openNoteID == nil)
                 Button("Print…") { if let id = model.openNoteID { model.printNote(id) } }.keyboardShortcut("p").disabled(model.openNoteID == nil)

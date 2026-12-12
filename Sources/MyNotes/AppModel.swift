@@ -79,6 +79,8 @@ final class AppModel: ObservableObject {
     @Published var settingsPane = "general"
     /// The notes opened in the main window, in order, and which of them is showing: what Back and Forward retrace
     /// (for this run of the app only).
+    /// The folder tree has the keys (it was clicked last, not the note): the arrow keys move through its rows.
+    @Published var treeHasKeys = false
     /// The list of recent notes is showing (the clock button beside the search box).
     @Published var showingRecent = false
     @Published private(set) var visited: [String] = []
@@ -194,6 +196,45 @@ final class AppModel: ObservableObject {
     }
 
     func toggle(_ id: String) { if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) } }
+
+    // MARK: - the keys in the folder tree
+
+    enum TreeKey { case up, down, left, right, open }
+
+    /// The rows the folder tree shows now, top to bottom (what is in a closed directory is not among them).
+    var visibleRows: [Node] {
+        func rows(_ nodes: [Node]) -> [Node] { nodes.flatMap { n in [n] + (n.isContainer && expanded.contains(n.id) ? rows(n.children) : []) } }
+        return rows(currentTab?.children ?? [])
+    }
+
+    /// An arrow key or Return while the folder tree has the keys, as in the Finder's lists: ↓ and ↑ go to the row
+    /// below and above (a note is opened as it is reached, like a click on it); → opens a directory, and on an
+    /// open one goes into it; ← closes a directory, and otherwise goes to the directory the row is in; Return
+    /// opens or closes a directory, and on a note puts the insertion point in the note. False when the key did
+    /// nothing here.
+    @discardableResult
+    func treeKey(_ key: TreeKey) -> Bool {
+        let rows = visibleRows
+        guard !rows.isEmpty else { return false }
+        let at = rows.firstIndex { $0.id == selected }
+        func go(_ node: Node) { if node.kind == .note { open(node.id) } else { selected = node.id } }
+        switch key {
+        case .down: go(rows[at.map { min($0 + 1, rows.count - 1) } ?? 0])
+        case .up: go(rows[at.map { max($0 - 1, 0) } ?? rows.count - 1])
+        case .right:
+            guard let at, rows[at].isContainer else { return false }
+            if !expanded.contains(rows[at].id) { expanded.insert(rows[at].id) } else if let first = rows[at].children.first { go(first) }
+        case .left:
+            guard let at else { return false }
+            if rows[at].isContainer, expanded.contains(rows[at].id) { expanded.remove(rows[at].id) }
+            else if let parent = library.parent(of: rows[at].id), parent.kind == .directory { selected = parent.id }
+            else { return false }
+        case .open:
+            guard let at else { return false }
+            if rows[at].isContainer { toggle(rows[at].id) } else { open(rows[at].id); editor.focus() }
+        }
+        return true
+    }
 
     /// Shows an item where it is: its tab, the directories above it opened, a note opened.
     func reveal(_ id: String) {

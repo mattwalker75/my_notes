@@ -550,6 +550,9 @@ private struct TreePane: View {
     @Environment(\.colorScheme) private var scheme
     @State private var targeted = false
 
+    /// The folder tree has the keys (it was clicked): the arrow keys then move through its rows.
+    @FocusState private var hasKeys: Bool
+
     /// Where the two buttons put a new note or directory, and whether that is the tab itself.
     private var target: Node? { model.targetContainer }
     private var inTab: Bool { target == nil || target?.id == model.currentTab?.id }
@@ -581,6 +584,7 @@ private struct TreePane: View {
                 .padding(.horizontal, 12).padding(.bottom, 6)
             }
             GeometryReader { geo in
+              ScrollViewReader { scroller in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 1) {
                         if let tab = model.currentTab {
@@ -608,6 +612,38 @@ private struct TreePane: View {
                         }
                     }
                 }
+                // The keys in the tree (Matt, Dec 12 2026): a click anywhere in it gives it the keys, and then the arrow
+                // keys move through the rows as in the Finder's lists (AppModel.treeKey), Return opens, and Delete (⌫,
+                // or ⌘⌫ from the File menu) deletes the row — asked first, as ever. Clicking in the note, or Return on
+                // a note, gives the keys back to the note.
+                .focusable(true, interactions: .edit)
+                .focused($hasKeys)
+                .focusEffectDisabled()
+                .simultaneousGesture(TapGesture().onEnded { hasKeys = true })
+                .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return]) { press in
+                    let key: AppModel.TreeKey
+                    switch press.key {
+                    case .upArrow: key = .up
+                    case .downArrow: key = .down
+                    case .leftArrow: key = .left
+                    case .rightArrow: key = .right
+                    default: key = .open
+                    }
+                    return model.treeKey(key) ? .handled : .ignored
+                }
+                .onKeyPress(phases: .down) { press in
+                    // the Delete key (it arrives as the character 7F, which is none of SwiftUI's named keys), or the
+                    // forward-delete key of a full keyboard
+                    guard ["\u{7F}", "\u{08}", "\u{F728}"].contains(press.key.character), let id = model.selected else { return .ignored }
+                    model.delete(id)
+                    return .handled
+                }
+                // (File › Delete… with ⌘⌫ is only on while the tree has the keys: in a note ⌘⌫ deletes back to the
+                // start of the line, and must go on doing that)
+                .onChange(of: hasKeys) { _, now in if model.treeHasKeys != now { model.treeHasKeys = now } }
+                // the row the keys moved to is kept in sight
+                .onChange(of: model.selected) { _, id in if hasKeys, let id { scroller.scrollTo(id) } }
+              }
             }
             // a drop on the empty part of the pane puts the item at the top level of this tab
             .onDrop(of: [UTType.text], isTargeted: $targeted) { providers in
@@ -625,7 +661,7 @@ private struct TreeBranch: View {
     let depth: Int
     var body: some View {
         ForEach(nodes) { node in
-            TreeRow(node: node, depth: depth)
+            TreeRow(node: node, depth: depth).id(node.id)
             if node.isContainer && model.expanded.contains(node.id) {
                 TreeBranch(nodes: node.children, depth: depth + 1)
             }

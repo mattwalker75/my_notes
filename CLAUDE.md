@@ -107,6 +107,13 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   `PrintTextView` (light appearance, title and place on top, links made plain to see: the on-screen
   `linkTextAttributes` are not used when printing) and hand it to `NSPrintOperation` — `.save` to a file for the
   PDF, so it has real pages. Text tables squeeze into the sheet's width by themselves; pictures are capped to it.
+- Keys in the folder tree (Dec 12 2026): the rows' scroll view is `.focusable(interactions: .edit)`; any click
+  in it takes the keys (`hasKeys`, mirrored in `AppModel.treeHasKeys`), and `AppModel.treeKey` does the moving
+  over `visibleRows`. The Delete key arrives in `onKeyPress` as the character 7F — none of SwiftUI's named keys —
+  and ⌘-keys don't arrive there at all, so ⌘⌫ is File › Delete…, enabled ONLY while the tree has the keys: in a
+  note ⌘⌫ deletes to the start of the line and must stay with the text. A test that sends real presses to
+  SwiftUI needs a window that is really ordered in (`OffScreenWindow` in Version12AppTests keeps it off the
+  screen) and `window.sendEvent`.
 - Speed (measured Dec 12 2026, fixed the same day): `NotesStore.load()` keeps what it read of each note
   (`Remembered`, by the note file's `FileStamp`: time to the nanosecond, size, and which file it is) and reads a
   note again only when that changed; `noteFilesRead` counts the reads and the tests hold it still. Reading a

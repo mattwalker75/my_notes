@@ -51,6 +51,11 @@
 - **Recent notes in the main window** (Dec 12 2026): a clock button to the left of the search box lists the ten
   notes you changed last, newest first, with where each is and when it was changed; click one to open it. The
   same list is under Go › Recent Notes. (Until now it was only in the optional item by the clock.)
+- **Arrow keys in the folder tree** (Dec 12 2026). Click anywhere in the tree and the keys work in it: ↓ ↑ move
+  through the rows (a note opens as you reach it), → opens a directory or goes into it, ← closes it or goes to
+  the directory around, Return opens or closes a directory and on a note puts the insertion point in the note,
+  and Delete (⌫, or File › Delete… ⌘⌫) deletes the selected row after asking. The row the keys move to is kept
+  in sight. Clicking in the note gives the keys back to the note.
 
 ## 1.1.0 — Dec 8 2026
 

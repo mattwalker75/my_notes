@@ -6,6 +6,11 @@ import PDFKit
 @testable import MyNotes
 @testable import MyNotesCore
 
+/// A window that may sit off the screen (the Mac otherwise pulls a window back to where it can be seen).
+private final class OffScreenWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
 @MainActor
 final class Version12AppTests: XCTestCase {
     private var base: URL!
@@ -584,5 +589,120 @@ final class Version12AppTests: XCTestCase {
         XCTAssertEqual(m.openNote?.title, "two"); XCTAssertTrue(m.expanded.contains(try id(m, "project 1")))
         // and after the app is opened again the list is the same (it comes from the notes themselves)
         XCTAssertEqual(AppModel(home: m.home).recentNotes().map(\.title), ["one", "three", "two"])
+    }
+
+    // MARK: - The arrow keys in the folder tree
+
+    /// "project 1" (holding "inner" and the directory "deeper" with "deepest"), then the notes "first" and "second".
+    private func tree(_ m: AppModel) throws {
+        let tab = try XCTUnwrap(m.currentTab)
+        m.createDirectory("project 1", in: tab.id)
+        m.createNote("inner", in: try id(m, "project 1"))
+        m.createDirectory("deeper", in: try id(m, "project 1"))
+        m.createNote("deepest", in: try id(m, "deeper"))
+        m.createNote("first", in: tab.id)
+        m.createNote("second", in: tab.id)
+        m.closeNote(); m.selected = nil; m.expanded = []
+    }
+
+    func testTheArrowKeysMoveThroughTheFolderTree() throws {
+        let m = try makeModel()
+        try tree(m)
+        func selected() -> String? { m.library.node(m.selected)?.title }
+        XCTAssertEqual(m.visibleRows.map(\.title), ["project 1", "first", "second"], "what is in a closed directory is not a row")
+
+        // ↓ from nothing starts at the top; a directory is selected, a note is opened as it is reached
+        XCTAssertTrue(m.treeKey(.down)); XCTAssertEqual(selected(), "project 1"); XCTAssertNil(m.openNoteID)
+        XCTAssertTrue(m.treeKey(.down)); XCTAssertEqual(selected(), "first"); XCTAssertEqual(m.openNote?.title, "first")
+        XCTAssertTrue(m.treeKey(.down)); XCTAssertTrue(m.treeKey(.down)); XCTAssertEqual(selected(), "second", "the last row is the end")
+        XCTAssertTrue(m.treeKey(.up)); XCTAssertTrue(m.treeKey(.up)); XCTAssertTrue(m.treeKey(.up)); XCTAssertEqual(selected(), "project 1", "and the first row the start")
+        XCTAssertEqual(m.openNote?.title, "first", "a directory reached leaves the open note open")
+
+        // → opens a directory, and on an open one goes into it; ← closes it, and from inside goes to the directory around
+        XCTAssertTrue(m.treeKey(.right)); XCTAssertTrue(m.expanded.contains(try id(m, "project 1"))); XCTAssertEqual(selected(), "project 1")
+        XCTAssertEqual(m.visibleRows.map(\.title), ["project 1", "inner", "deeper", "first", "second"])
+        XCTAssertTrue(m.treeKey(.right)); XCTAssertEqual(selected(), "inner"); XCTAssertEqual(m.openNote?.title, "inner")
+        XCTAssertFalse(m.treeKey(.right), "→ on a note does nothing")
+        XCTAssertTrue(m.treeKey(.down)); XCTAssertEqual(selected(), "deeper")
+        XCTAssertTrue(m.treeKey(.open)); XCTAssertTrue(m.expanded.contains(try id(m, "deeper")), "Return opens a directory")
+        XCTAssertTrue(m.treeKey(.down)); XCTAssertEqual(selected(), "deepest")
+        XCTAssertTrue(m.treeKey(.left)); XCTAssertEqual(selected(), "deeper", "← from a note goes to its directory")
+        XCTAssertTrue(m.treeKey(.left)); XCTAssertFalse(m.expanded.contains(try id(m, "deeper")), "← on an open directory closes it")
+        XCTAssertTrue(m.treeKey(.left)); XCTAssertEqual(selected(), "project 1")
+        XCTAssertTrue(m.treeKey(.open)); XCTAssertFalse(m.expanded.contains(try id(m, "project 1")), "Return closes it again")
+        XCTAssertFalse(m.treeKey(.left), "← at the top level of the tab has nowhere to go")
+        XCTAssertEqual(selected(), "project 1")
+
+        // ↑ from nothing starts at the bottom; Return on a note keeps it open (and hands the keys to the note)
+        m.selected = nil
+        XCTAssertTrue(m.treeKey(.up)); XCTAssertEqual(selected(), "second")
+        XCTAssertTrue(m.treeKey(.open)); XCTAssertEqual(m.openNote?.title, "second")
+        m.selected = nil
+        XCTAssertFalse(m.treeKey(.left)); XCTAssertFalse(m.treeKey(.right)); XCTAssertFalse(m.treeKey(.open), "with no row selected only ↑ and ↓ do something")
+        // an empty tab has no rows
+        m.createTab("Empty")
+        XCTAssertEqual(m.visibleRows, []); XCTAssertFalse(m.treeKey(.down)); XCTAssertFalse(m.treeKey(.up))
+    }
+
+    /// Real presses and real keys, in a real window: a click on a row gives the tree the keys, and the arrows then
+    /// move through it.
+    func testAClickInTheFolderTreeGivesItTheKeys() throws {
+        let m = try makeModel()
+        try tree(m)
+        m.expanded = [try id(m, "project 1")]
+        let c = FoldersController(model: m)
+        // a window that is really there (SwiftUI only answers presses in one that is), kept off the screen so the
+        // test doesn't flash up in front of whoever is at the Mac
+        let w = OffScreenWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 600), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        windows.append(w)
+        w.contentViewController = c
+        w.setContentSize(NSSize(width: 1100, height: 600))
+        w.setFrameOrigin(NSPoint(x: -4000, y: -4000))
+        w.orderFrontRegardless()
+        func settle(_ seconds: Double = 0.15) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        for _ in 0..<50 where !c.isReady { c.view.layoutSubtreeIfNeeded(); settle(0.05) }
+        XCTAssertTrue(c.isReady)
+        func selected() -> String? { m.library.node(m.selected)?.title }
+        // the rows are 28 points high with a point between them, under the two buttons: project 1, inner, deeper, first, second
+        func click(row: Int) {
+            let content = try! XCTUnwrap(w.contentView)
+            let p = content.convert(NSPoint(x: 120, y: content.bounds.height - (42 + 14 + CGFloat(row) * 29)), to: nil)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                w.sendEvent(NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                               context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!)
+            }
+            settle()
+        }
+        func key(_ code: UInt16, command: Bool = false) {
+            let cg = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!
+            if command { cg.flags = .maskCommand }
+            let e = NSEvent(cgEvent: cg)!
+            w.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: e.modifierFlags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                         context: nil, characters: e.characters ?? "", charactersIgnoringModifiers: e.charactersIgnoringModifiers ?? "", isARepeat: false, keyCode: code)!)
+            settle()
+        }
+        m.selected = try id(m, "project 1")
+        click(row: 3)
+        XCTAssertEqual(selected(), "first", "the click opened the note on that row"); XCTAssertEqual(m.openNote?.title, "first")
+        key(125)   // ↓
+        XCTAssertEqual(selected(), "second"); XCTAssertEqual(m.openNote?.title, "second")
+        key(126); key(126)   // ↑ ↑
+        XCTAssertEqual(selected(), "deeper")
+        key(124)   // →
+        XCTAssertTrue(m.expanded.contains(try id(m, "deeper")))
+        key(124)   // → again: into it
+        XCTAssertEqual(selected(), "deepest"); XCTAssertEqual(m.openNote?.title, "deepest")
+        key(123); key(123)   // ← ←: to its directory, then close it
+        XCTAssertEqual(selected(), "deeper"); XCTAssertFalse(m.expanded.contains(try id(m, "deeper")))
+        XCTAssertTrue(m.treeHasKeys, "the tree has the keys (File › Delete… and its ⌘⌫ are on)")
+        // Delete deletes the selected row (asked first; the test answers yes) — the directory still holds a note, so it is refused
+        key(51)
+        XCTAssertNotNil(m.problem, "a directory that holds a note is not deleted")
+        m.problem = nil
+        key(126)   // ↑ to "inner"
+        XCTAssertEqual(selected(), "inner")
+        key(51)
+        XCTAssertNil(m.library.all.first { $0.title == "inner" }, "Delete deleted the note")
     }
 }

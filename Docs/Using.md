@@ -12,6 +12,12 @@
   under them says where ("New items go in "project 1""). To make things at the top level of the tab instead, select
   nothing: click **Top Level** on that line, or click anywhere in the tree that is not a row. Right-clicking the
   empty part of the tree also offers New Note / New Directory at the Top Level.
+- **The folder tree with the keyboard**: click anywhere in the tree (a row, or its empty part) and the keys work in
+  it as in the Finder's lists. **↓ ↑** go to the row below and above; a note opens as you reach it. **→** opens a
+  directory, and on an open one goes into it; **←** closes it, and from inside goes to the directory around.
+  **Return** opens or closes a directory, and on a note puts the insertion point in the note so you can type.
+  **Delete** (⌫, or ⌘⌫) deletes the selected row, after asking as always. Clicking in the note gives the keys
+  back to the note.
 - **Names**: two directories in the same place can't have the same name, and neither can two notes (capitals
   don't make a name different). The same name is fine in another tab or another directory, and a note may be called
   the same as a directory. Moving something to a place that already has one of its name is refused: rename one first.
@@ -249,6 +255,7 @@ keys other apps use for it: Make the Note Larger (⌘+), Make the Note Smaller (
 |---|---|
 | ⌘N / ⇧⌘N / ⌘T | New note / directory / tab |
 | ⌘1 … ⌘9 | Show that tab |
+| ↑ ↓ ← → / Return / ⌫ | In the folder tree (after a click in it): move through the rows / open / delete the row |
 | ⇧⌘F | Search |
 | ⌃⌘S | Hide / show the folders, so the note has the whole window |
 | ⌘F / ⌥⌘F | Find inside the open note / find and replace |
