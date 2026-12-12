@@ -2,6 +2,33 @@
 import Foundation
 
 public enum Links {
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    /// The web addresses in some text: where each one is, and the address a link to it keeps. Only what says it is
+    /// a web address counts — it starts with http://, https:// or www. — so a file name ("notes.txt") or an
+    /// e-mail address is never taken for one. A full stop or bracket after an address is not part of it.
+    public static func webAddresses(in text: String) -> [(range: NSRange, address: String)] {
+        guard let detector, !text.isEmpty else { return [] }
+        let ns = text as NSString
+        var out: [(range: NSRange, address: String)] = []
+        for m in detector.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length)) {
+            let shown = ns.substring(with: m.range), low = shown.lowercased()
+            guard low.hasPrefix("http://") || low.hasPrefix("https://") || low.hasPrefix("www."),
+                  let scheme = m.url?.scheme?.lowercased(), scheme == "http" || scheme == "https",
+                  let address = normalize(shown) ?? m.url?.absoluteString else { continue }
+            out.append((m.range, address))
+        }
+        return out
+    }
+
+    /// The address when `text` is one web address and nothing else (spaces around it don't count).
+    public static func loneWebAddress(_ text: String) -> String? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let found = webAddresses(in: t)
+        guard found.count == 1, found[0].range == NSRange(location: 0, length: (t as NSString).length) else { return nil }
+        return found[0].address
+    }
+
     /// "example.com" → "https://example.com"; "localhost:3030/page" → "http://localhost:3030/page" (a host with a
     /// port, a bare machine name or a number address is almost always a plain-http server at home or at work);
     /// an address that already says how to open it (https://…, mailto:…) is kept. nil when it can't be an address.

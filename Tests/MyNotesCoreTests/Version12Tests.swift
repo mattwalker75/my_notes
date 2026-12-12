@@ -112,4 +112,18 @@ final class Version12Tests: XCTestCase {
                                             Run("l", link: "https://example.com"), Run(" and "), Run("big", size: 18), Run(" * star")])
         XCTAssertEqual(Doc.parse(doc.markup), doc, "and what is written reads back the same")
     }
+
+    // MARK: - Web addresses in pasted words
+
+    func testOnlyWhatSaysItIsAWebAddressIsTakenForOne() {
+        func found(_ s: String) -> [String] { Links.webAddresses(in: s).map { "\((s as NSString).substring(with: $0.range)) → \($0.address)" } }
+        XCTAssertEqual(found("https://example.com/a?b=1"), ["https://example.com/a?b=1 → https://example.com/a?b=1"])
+        XCTAssertEqual(found("See www.example.com/page. Then (HTTP://Two.example/x), ok"), ["www.example.com/page → https://www.example.com/page", "HTTP://Two.example/x → HTTP://Two.example/x"])
+        XCTAssertEqual(found("http://localhost:3030/status and http://192.168.1.5"), ["http://localhost:3030/status → http://localhost:3030/status", "http://192.168.1.5 → http://192.168.1.5"])
+        XCTAssertEqual(found("notes.txt, example.com, me@example.com, mailto:me@example.com, e.g. this, 3.5 and file:///tmp/x"), [], "nothing here says it is a web address")
+        XCTAssertEqual(found(""), [])
+        XCTAssertEqual(Links.loneWebAddress("  https://example.com/x\n"), "https://example.com/x")
+        XCTAssertEqual(Links.loneWebAddress("www.example.com"), "https://www.example.com")
+        XCTAssertNil(Links.loneWebAddress("see https://example.com/x")); XCTAssertNil(Links.loneWebAddress("https://a.example https://b.example")); XCTAssertNil(Links.loneWebAddress("words"))
+    }
 }

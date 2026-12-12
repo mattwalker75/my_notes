@@ -83,4 +83,66 @@ final class Version12AppTests: XCTestCase {
         // the store still refuses for itself what the window let through (the disk has the last word)
         XCTAssertThrowsError(try m.store.createNote(title: "plan", in: try XCTUnwrap(m.library.node(p1)).url))
     }
+
+    // MARK: - A pasted web address becomes a link
+
+    /// Puts words on the clipboard as another app would, and puts back what was there afterwards.
+    private func withClipboard(_ words: String, _ body: () throws -> Void) rethrows {
+        let pb = NSPasteboard.general
+        let before = pb.string(forType: .string)
+        pb.clearContents(); pb.setString(words, forType: .string)
+        defer { pb.clearContents(); if let before { pb.setString(before, forType: .string) } }
+        try body()
+    }
+
+    func testAPastedWebAddressBecomesALink() throws {
+        let c = EditorController()
+        let (tv, _, _) = try editor(c)
+        // an address alone
+        c.load(Doc(paras: [Para()]))
+        withClipboard("https://example.com/a?b=1&c=2\n") { tv.paste(nil) }
+        XCTAssertEqual(c.currentDoc().paras.first, Para(runs: [Run("https://example.com/a?b=1&c=2", link: "https://example.com/a?b=1&c=2")]))
+        tv.undoManager?.undo()
+        XCTAssertEqual(c.currentDoc(), Doc(paras: [Para()]), "one Undo takes the whole paste back")
+
+        // addresses among other words: each is a link, the words around them and things that only look like one are not
+        c.load(Doc(paras: [Para(kind: .bullet, runs: [Run("Read: ")])]))
+        tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
+        withClipboard("see www.example.com/page. Then (https://two.example/x) and notes.txt and me@example.com") { tv.paste(nil) }
+        XCTAssertEqual(c.currentDoc().paras, [Para(kind: .bullet, runs: [
+            Run("Read: see "), Run("www.example.com/page", link: "https://www.example.com/page"), Run(". Then ("),
+            Run("https://two.example/x", link: "https://two.example/x"), Run(") and notes.txt and me@example.com")])])
+        tv.insertText(" more", replacementRange: tv.selectedRange())
+        XCTAssertEqual(c.currentDoc().paras[0].runs.last, Run(") and notes.txt and me@example.com more"), "what is typed next is not part of a link")
+
+        // words with no address in them come in exactly as before
+        c.load(Doc(paras: [Para()]))
+        withClipboard("just some words, e.g. these") { tv.paste(nil) }
+        XCTAssertEqual(c.currentDoc(), Doc(paras: [Para(runs: [Run("just some words, e.g. these")])]))
+    }
+
+    func testAnAddressPastedOverChosenWordsMakesThemTheLink() throws {
+        let c = EditorController()
+        let (tv, _, _) = try editor(c)
+        let before = Doc(paras: [Para(runs: [Run("the "), Run("dashboard", bold: true), Run(" is here")])])
+        c.load(before)
+        tv.setSelectedRange(NSRange(location: 4, length: 9))
+        withClipboard(" https://example.com/d ") { tv.paste(nil) }
+        XCTAssertEqual(c.currentDoc().paras, [Para(runs: [Run("the "), Run("dashboard", bold: true, link: "https://example.com/d"), Run(" is here")])], "the words stay, and are the link")
+        XCTAssertEqual(tv.selectedRange(), NSRange(location: 13, length: 0))
+        tv.undoManager?.undo()
+        XCTAssertEqual(c.currentDoc(), before)
+
+        // chosen words that are an address themselves are replaced, as a paste always did
+        c.load(Doc(paras: [Para(runs: [Run("old: http://old.example/x")])]))
+        tv.setSelectedRange(NSRange(location: 5, length: 20))
+        withClipboard("https://new.example/y") { tv.paste(nil) }
+        XCTAssertEqual(c.currentDoc().paras, [Para(runs: [Run("old: "), Run("https://new.example/y", link: "https://new.example/y")])])
+
+        // and so are words over more than one line
+        c.load(Doc(paras: [Para(runs: [Run("one")]), Para(runs: [Run("two")])]))
+        tv.setSelectedRange(NSRange(location: 0, length: 7))
+        withClipboard("https://new.example/y") { tv.paste(nil) }
+        XCTAssertEqual(c.currentDoc().paras, [Para(runs: [Run("https://new.example/y", link: "https://new.example/y")])])
+    }
 }

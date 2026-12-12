@@ -20,6 +20,9 @@
   shows. Measured on scratch notes: with 1,000 notes each of those went from 0.6 seconds to about 0.02, with 3,000
   from 1.9 seconds to about 0.07; opening the app with 1,000 notes went from 0.6 seconds to about 0.16. Nothing
   about the note files changed.
+- **A pasted web address is a link straight away** (Dec 12 2026). It used to arrive as plain words that could not
+  be clicked. An address among other pasted words becomes a link too (one that starts with http://, https:// or
+  www.). Select some words and paste an address over them, and the words become the link. One Undo takes it back.
 
 ## 1.1.0 — Dec 8 2026
 

@@ -127,6 +127,11 @@ are in).
   another.
 - For a second row of things side by side, add another Side by Side right under the first.
 
+**A web address you paste is a link straight away.** Copy an address in your browser and paste it into a note: it
+can be clicked at once. That also goes for an address in the middle of other words you paste (it has to start with
+http://, https:// or www.). To make some words of the note the link instead, select them first and then paste the
+address: the words stay and now go to that address.
+
 **Changing a link**: right-click a link or picture › **Edit Link…** to change its friendly name and, for a web
 link, the address it goes to. An attached file or picture always goes to its own file, so there you change only its
 name (**Edit Name…**). The same menu has Open, Remove Link (the words stay) and Copy Address.

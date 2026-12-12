@@ -1239,11 +1239,51 @@ final class NoteTextView: NSTextView {
             if let adopt = c.onPasteFromNote, let source = clip.source, !source.isEmpty { doc = adopt(doc, source) }
             pasteDoc(doc); return
         }
-        if pb.string(forType: .string) != nil { pasteAsPlainText(sender); return }
+        if let words = pb.string(forType: .string) { pasteWords(words, sender); return }
         for type in [NSPasteboard.PasteboardType.png, .tiff] {
             if let data = pb.data(forType: type) { controller?.onAttachPicture?(data, type == .png ? "png" : "tiff"); return }
         }
         super.paste(sender)
+    }
+
+    /// Words from another app come in as plain words, as they always did — and a web address among them becomes a
+    /// link, so it can be clicked (Matt, Dec 12 2026). An address pasted over some chosen words makes those words
+    /// the link instead. One step for Undo either way.
+    private func pasteWords(_ words: String, _ sender: Any?) {
+        guard let ts = textStorage, !Links.webAddresses(in: words).isEmpty else { pasteAsPlainText(sender); return }
+        let sel = selectedRange()
+        if let address = Links.loneWebAddress(words), let url = URL(string: address), canBecomeLink(sel), shouldChangeText(in: sel, replacementString: nil) {
+            ts.addAttribute(.link, value: url, range: sel)
+            didChangeText()
+            setSelectedRange(NSRange(location: NSMaxRange(sel), length: 0))
+            return
+        }
+        undoManager?.beginUndoGrouping()
+        defer { undoManager?.endUndoGrouping() }
+        pasteAsPlainText(sender)
+        // what went in is from where the selection began to where the insertion point is now
+        let end = selectedRange().location
+        guard end > sel.location, end <= ts.length else { return }
+        let pasted = NSRange(location: sel.location, length: end - sel.location)
+        for found in Links.webAddresses(in: ns.substring(with: pasted)) {
+            let range = NSRange(location: pasted.location + found.range.location, length: found.range.length)
+            guard let url = URL(string: found.address), shouldChangeText(in: range, replacementString: nil) else { continue }
+            ts.addAttribute(.link, value: url, range: range)
+            didChangeText()
+        }
+    }
+
+    /// Whether some chosen words can be made into a link: ordinary words of one paragraph, not a link, picture,
+    /// list marker or web address already.
+    private func canBecomeLink(_ range: NSRange) -> Bool {
+        guard let ts = textStorage, range.length > 0, NSMaxRange(range) <= ts.length else { return false }
+        let chosen = ns.substring(with: range)
+        guard !chosen.contains("\n"), !chosen.contains("\u{FFFC}"), !chosen.trimmingCharacters(in: .whitespaces).isEmpty, Links.webAddresses(in: chosen).isEmpty else { return false }
+        var plain = true
+        ts.enumerateAttributes(in: range) { a, _, stop in
+            if a[.link] != nil || a[.attachment] != nil || a[.noteMarker] != nil { plain = false; stop.pointee = true }
+        }
+        return plain
     }
 
     /// Puts styled text in place of the selection, as one step that can be undone.
