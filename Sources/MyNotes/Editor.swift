@@ -1224,6 +1224,10 @@ final class NoteTextView: NSTextView {
         put(RichText.doc(from: ts.attributedSubstring(from: sel), standard: standard).markup)
     }
 
+    /// The Mac's colour window (open for a colour code's "Other…" in Settings) sends every colour picked in it to
+    /// the text being edited as well. A note has no text colours, so nothing here takes one.
+    override func changeColor(_ sender: Any?) {}
+
     override func paste(_ sender: Any?) {
         let pb = NSPasteboard.general
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {

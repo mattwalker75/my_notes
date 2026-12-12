@@ -211,7 +211,8 @@ enum DevHooks {
             // the Settings scene can't be opened from code on every macOS: for pictures, the same view in a plain window
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 720), styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.title = "Settings"; w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: SettingsView(pane: pane == "1" ? "general" : pane).environmentObject(model).preferredColorScheme(Theme.scheme(model.settings)).tint(Theme.accent).font(DS.body))
+            model.settingsPane = pane == "1" ? "general" : pane
+            w.contentView = NSHostingView(rootView: SettingsView().environmentObject(model).preferredColorScheme(Theme.scheme(model.settings)).tint(Theme.accent).font(DS.body))
             w.center(); w.makeKeyAndOrderFront(nil)
         }
         if let s = env["MYNOTES_SHEET"] {

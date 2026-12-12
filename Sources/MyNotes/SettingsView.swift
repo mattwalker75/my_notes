@@ -3,12 +3,14 @@ import SwiftUI
 import MyNotesCore
 
 struct SettingsView: View {
-    /// The pane showing: "general", "appearance" or "backups".
-    @State var pane = "general"
+    @EnvironmentObject var model: AppModel
     var body: some View {
-        TabView(selection: $pane) {
+        // the pane showing is the model's ("general", "appearance", "colours" or "backups"), so the main window
+        // can open Settings at one of them (Edit Colour Codes…)
+        TabView(selection: $model.settingsPane) {
             GeneralPane().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
             AppearancePane().tabItem { Label("Appearance", systemImage: "paintbrush") }.tag("appearance")
+            ColourCodesPane().tabItem { Label("Colour Codes", systemImage: "paintpalette") }.tag("colours")
             BackupsPane().tabItem { Label("Backups", systemImage: "externaldrive") }.tag("backups")
         }
         .frame(width: 640, height: 720)
@@ -168,6 +170,190 @@ private struct AppearancePane: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - colour codes
+
+private struct ColourCodesPane: View {
+    @EnvironmentObject var model: AppModel
+    /// A new colour code being typed. It joins the list once it has a name.
+    @State private var draft: ColorCode?
+
+    var body: some View {
+        Pane {
+            SectionLabel("Your colour codes")
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    Hint("A colour code is a colour with a name of your own. Give one to a note by right-clicking it in the folder tree and choosing Colour Code. Removing a colour code here only takes the colour off the notes that had it; the notes themselves are not changed.")
+                        .padding(.bottom, 4)
+                    ForEach(model.colorCodes) { code in CodeRow(code: code) }
+                    if draft != nil { DraftRow(draft: $draft) }
+                    HStack {
+                        if model.colorCodes.isEmpty && draft == nil { Text("You have no colour codes yet.").font(DS.secondary).foregroundStyle(.secondary) }
+                        Spacer()
+                        Button { draft = ColorCode(name: "", color: model.nextColorCodeColor) } label: { Label("Add a Colour Code", systemImage: "plus") }
+                            .disabled(draft != nil)
+                    }
+                }
+            }
+            SectionLabel("In the folder tree")
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("Show on a directory the colours of the notes inside it", isOn: $model.settings.directoryColors)
+                    Hint("A directory has no colour of its own. It shows a small dot for each colour used by a note inside it, in its sub-directories too, so you can see where your colour-coded notes are without opening everything.")
+                }
+            }
+        }
+        // the Mac's colour window (Other…) goes when this pane does
+        .onDisappear { ColorWindow.shared.close() }
+    }
+}
+
+/// One colour code in the list: its colour (click to change), its name (type to change), how many notes have it.
+private struct CodeRow: View {
+    @EnvironmentObject var model: AppModel
+    let code: ColorCode
+    @State private var name = ""
+    @State private var problem: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let n = model.notesMarked(code.name)
+        CodeFields(color: code.color, name: $name, placeholder: "Name", used: n == 0 ? "Not used yet" : (n == 1 ? "On 1 note" : "On \(n) notes"),
+                   focused: $focused, problem: problem, removeHelp: "Remove this colour code",
+                   pick: { model.setColor($0, ofColorCode: code.name) }, commit: commit, remove: { model.removeColorCode(code.name) })
+            .onAppear { name = code.name }
+            .onChange(of: code.name) { _, new in if !focused { name = new } }
+            .onChange(of: name) { _, typed in problem = model.colorCodeNameProblem(typed, except: code.name) }
+            .onChange(of: focused) { _, now in if !now { commit() } }
+    }
+
+    /// Return, or leaving the box: the code gets the name typed. An empty or taken name is refused, and the box
+    /// shows the code's real name again.
+    private func commit() {
+        let typed = ColorCode.cleanName(name)
+        guard !typed.isEmpty, typed != code.name, model.renameColorCode(code.name, to: typed) == nil else { name = code.name; return }
+    }
+}
+
+/// The colour code being added: it joins the list with its Add button or Return, once it has a name. (Not when the
+/// name box merely loses the keys: choosing its colour does that too.)
+private struct DraftRow: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var draft: ColorCode?
+    @State private var name = ""
+    @State private var problem: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        CodeFields(color: draft?.color ?? ColorCode.fallbackColor, name: $name, placeholder: "A name, for example “Reference”", used: "",
+                   focused: $focused, problem: problem, removeHelp: "Don't add this one",
+                   isNew: true, add: ColorCode.cleanName(name).isEmpty || problem != nil ? nil : commit,
+                   pick: { if draft != nil { draft = ColorCode(name: "", color: $0) } }, commit: commit, remove: { draft = nil })
+            .onAppear { DispatchQueue.main.async { focused = true } }
+            .onChange(of: name) { _, typed in problem = model.colorCodeNameProblem(typed) }
+    }
+
+    private func commit() {
+        let typed = ColorCode.cleanName(name)
+        guard !typed.isEmpty, let d = draft else { return }
+        if let why = model.addColorCode(name: typed, color: d.color) { problem = why } else { draft = nil }
+    }
+}
+
+/// What a row of the list is made of, for a colour code that exists and for the one being added.
+private struct CodeFields: View {
+    let color: String
+    @Binding var name: String
+    let placeholder: String
+    let used: String
+    var focused: FocusState<Bool>.Binding
+    let problem: String?
+    let removeHelp: String
+    /// The row being added has an Add button (`add` nil = nothing to add yet); a code in the list has none.
+    var isNew = false
+    var add: (() -> Void)?
+    let pick: (String) -> Void
+    let commit: () -> Void
+    let remove: () -> Void
+    @State private var choosing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 10) {
+                Button { choosing.toggle() } label: {
+                    HStack(spacing: 4) {
+                        Circle().fill(CodeColor.color(color)).frame(width: 16, height: 16)
+                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
+                    }
+                }
+                .help("Choose the colour").accessibilityLabel("Colour: \(CodeColor.label(color))")
+                .popover(isPresented: $choosing, arrowEdge: .bottom) {
+                    SwatchPicker(selected: color) { choosing = false; pick($0) } other: {
+                        choosing = false
+                        ColorWindow.shared.open(from: color, pick: pick)
+                    }
+                }
+                TextField(placeholder, text: $name).textFieldStyle(.roundedBorder).frame(width: 250).focused(focused).onSubmit(commit)
+                    .accessibilityLabel("Name of the colour code")
+                Spacer()
+                Text(used).font(DS.small).foregroundStyle(.secondary).lineLimit(1)
+                if isNew { Button("Add") { add?() }.disabled(add == nil).help("Add this colour code to your list") }
+                Button(action: remove) { Image(systemName: "trash") }.buttonStyle(.borderless).help(removeHelp).accessibilityLabel(removeHelp)
+            }
+            if let problem { Text(problem).font(DS.small).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+}
+
+/// The colours to choose from: the nine the app has, and "Other…" for any colour (the Mac's colour window).
+private struct SwatchPicker: View {
+    let selected: String
+    let pick: (String) -> Void
+    let other: () -> Void
+
+    var body: some View {
+        HStack(spacing: 9) {
+            ForEach(ColorCode.colors, id: \.self) { c in
+                Button { pick(c) } label: {
+                    Circle().fill(CodeColor.color(c)).frame(width: 22, height: 22)
+                        .padding(3)
+                        .overlay { if c == selected { Circle().strokeBorder(CodeColor.color(c), lineWidth: 2) } }
+                }
+                .buttonStyle(.plain).help(CodeColor.label(c)).accessibilityLabel(CodeColor.label(c))
+            }
+            Button("Other…", action: other).padding(.leading, 4).help("Any colour, from the Mac's colour window")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+    }
+}
+
+/// The Mac's own colour window, for a colour code's "Other…". The colour chosen there is handed back as "#RRGGBB".
+@MainActor
+final class ColorWindow: NSObject {
+    static let shared = ColorWindow()
+    private var pick: ((String) -> Void)?
+
+    func open(from color: String, pick: @escaping (String) -> Void) {
+        self.pick = pick
+        let panel = NSColorPanel.shared
+        panel.showsAlpha = false
+        panel.isContinuous = false   // one colour when the mouse is let go, not every one on the way there
+        panel.color = CodeColor.base(color)
+        panel.setTarget(self)
+        panel.setAction(#selector(chosen(_:)))
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func chosen(_ panel: NSColorPanel) { pick?(CodeColor.hex(panel.color)) }
+
+    /// Closes the colour window if this opened it, and stops listening to it.
+    func close() {
+        guard pick != nil else { return }
+        pick = nil
+        NSColorPanel.shared.setTarget(nil); NSColorPanel.shared.setAction(nil)
+        NSColorPanel.shared.close()
     }
 }
 

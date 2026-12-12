@@ -1,5 +1,16 @@
 # Changelog
 
+## After 1.1.0 (no version number yet)
+
+- **Colour codes for notes** (Dec 11 2026). In Settings › Colour Codes you make your own: a colour and a name for
+  it, such as blue for "Current work". Right-click a note › Colour Code to mark it (or use the menu under the open
+  note's title); No Colour takes it off. A marked note's whole row in the folder tree is tinted in its colour.
+  Tabs and directories can't be marked: a directory shows a small dot for each colour of the notes inside it, in
+  its sub-directories too, so you can see where your marked notes are without opening everything (a switch in
+  Settings turns the dots off). Renaming a colour code keeps its notes marked; removing one only takes the colour
+  off them. In the note's file it is one plain line, `color_code: "Current work"`, and the list is in
+  `_my_notes.yaml` (Docs/Format.md). Backups bring the colour codes of their notes back with them.
+
 ## 1.1.0 — Dec 8 2026
 
 - **Hide the folders so the note has the whole window** (Dec 8 2026). The line between the folders and the note

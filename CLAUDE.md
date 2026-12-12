@@ -109,3 +109,12 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   name ending (`_restore`) and, for a directory or note, another place.
 - Deleting an attached file (asked first) removes its link; removing its link removes the file.
 - BUILD_APP.sh / INSTALL_APP.sh are modelled on bolt_llm's.
+- Colour codes (Matt, Dec 11 2026; mockups first): only NOTES are marked. A marked note's whole row is tinted
+  (`TreeRow.ground`) — Matt refused a dot beside the note's name. A tab or directory is never marked: it shows
+  dots for the colours of the notes inside it at any depth (`Node.colorCodeKeys`), which he approved. On disk a
+  note names its code in plain words (`color_code:` in note.yaml, absent = none) and the list is `color_codes:` in
+  `_my_notes.yaml` (`"blue: Current work"`); so renaming a code rewrites its notes (`NotesStore.remark`, which
+  skips files that are not `sound`). Names are unique, capitals ignored (`ColorCode.key`). `NoteFile.yaml` writes
+  a fixed set of keys: a new line in note.yaml must be a `NoteFile` field or the next save drops it. The Mac's
+  colour window (a code's "Other…") also sends its colour to the text being edited, so `NoteTextView.changeColor`
+  does nothing on purpose.

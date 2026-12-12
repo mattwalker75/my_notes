@@ -59,6 +59,15 @@ enum Sample {
             ])
             try store.saveNote(note, body: body.markup, showPictures: true, pictureWidth: 320, keepVersions: 5)
             try store.setTags(["deploy", "checklist"], of: note)
+            // colour codes, and a few notes marked with them
+            for (name, color) in [("Current work", "blue"), ("Waiting on someone", "orange"), ("Done", "green"), ("Urgent", "red")] {
+                try store.addColorCode(ColorCode(name: name, color: color))
+            }
+            try store.setColorCode("Current work", of: note)
+            try store.setColorCode("Waiting on someone", of: p1.appendingPathComponent("Server_list_note"))
+            try store.setColorCode("Current work", of: p2.appendingPathComponent("Kickoff_note"))
+            try store.setColorCode("Done", of: p2.appendingPathComponent("Budget_note"))
+            try store.setColorCode("Urgent", of: workURL.appendingPathComponent("Quick_thoughts_note"))
             model.reload()
             if let n = model.library.all.first(where: { $0.title == "How I do a deployment" }) { model.reveal(n.id) }
         } catch { model.problem = error.localizedDescription }

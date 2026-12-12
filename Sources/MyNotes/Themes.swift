@@ -1,4 +1,5 @@
-// Appearance: the look (light / dark / follow the Mac), the accent colour, and the colours of the tabs.
+// Appearance: the look (light / dark / follow the Mac), the accent colour, the colours of the tabs, and the colours
+// of the colour codes.
 import SwiftUI
 import MyNotesCore
 
@@ -19,11 +20,12 @@ enum Accent: String, CaseIterable, Identifiable {
         case .graphite: return (0.45, 0.45, 0.48)
         }
     }
+    var base: NSColor { let (r, g, b) = rgb; return NSColor(srgbRed: r, green: g, blue: b, alpha: 1) }
+    var nsColor: NSColor { Accent.twinned(base) }
+
     /// As chosen in the light look; a brighter twin in the dark look (a deep colour sinks into a dark ground).
-    var nsColor: NSColor {
-        let (r, g, b) = rgb
-        let base = NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
-        return NSColor(name: nil) { appearance in
+    static func twinned(_ base: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
             guard appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua else { return base }
             var h: CGFloat = 0, s: CGFloat = 0, br: CGFloat = 0, a: CGFloat = 1
             base.getHue(&h, saturation: &s, brightness: &br, alpha: &a)
@@ -105,6 +107,48 @@ enum Theme {
     }
     /// Text on a tab (the tab colours are all light).
     static let tabText = Color(red: 0.12, green: 0.14, blue: 0.19)
+}
+
+/// The colour of a colour code, from how it is written: one of the accent colours by name ("blue"), or a colour of
+/// the person's own as "#RRGGBB" (chosen in the Mac's colour window). Both get a brighter twin in the dark look.
+enum CodeColor {
+    /// The colour as chosen, the same in both looks (what the Mac's colour window is given to start from).
+    static func base(_ color: String) -> NSColor {
+        if let a = Accent(rawValue: color) { return a.base }
+        let hex = color.hasPrefix("#") ? String(color.dropFirst()) : ""
+        if hex.count == 6, let v = Int(hex, radix: 16) {
+            return NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+        }
+        return Accent.graphite.base
+    }
+    static func ns(_ color: String) -> NSColor { Accent.twinned(base(color)) }
+    static func color(_ color: String) -> Color { Color(nsColor: ns(color)) }
+
+    /// "#RRGGBB" for a colour picked in the Mac's colour window.
+    static func hex(_ c: NSColor) -> String {
+        guard let s = c.usingColorSpace(.sRGB) else { return ColorCode.fallbackColor }
+        func part(_ v: CGFloat) -> Int { min(255, max(0, Int((v * 255).rounded()))) }
+        return String(format: "#%02X%02X%02X", part(s.redComponent), part(s.greenComponent), part(s.blueComponent))
+    }
+
+    /// What the colour is called, for VoiceOver and the hints.
+    static func label(_ color: String) -> String { Accent(rawValue: color)?.label ?? "A colour of your own" }
+
+    /// A round swatch for a menu (menus draw symbols in one colour; a picture keeps its own).
+    static func swatch(_ color: String, size: CGFloat = 12) -> NSImage {
+        let ns = ns(color)
+        let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            ns.setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5)).fill()
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
+}
+
+extension ColorCode {
+    var tint: Color { CodeColor.color(color) }
 }
 
 extension Look {

@@ -27,8 +27,27 @@
 - **The note** you click opens on the right, under the formatting bar.
 - **The search box** is at the top of the window, and the gear beside it opens Settings.
 
-Right-click anything in the tree for: New Note, New Directory, Open in a New Window, Rename, Tags, Move to Tab,
-Sort by Name, Back Up, Show in Finder, Delete.
+Right-click anything in the tree for: New Note, New Directory, Open in a New Window, Rename, Tags, Colour Code (a
+note), Move to Tab, Sort by Name, Back Up, Show in Finder, Delete.
+
+## Colour codes
+
+A colour code is a colour with a name of your own: blue for "Current work", orange for "Waiting on someone".
+
+- **Make them** in **Settings › Colour Codes**: press **Add a Colour Code**, choose its colour (the round button;
+  **Other…** there gives any colour), type its name and press **Add**. Click a colour or a name in the list to
+  change it; the notes marked with it follow. The bin removes one: the colour is taken off its notes (asked first
+  when any have it), and the notes themselves are not changed.
+- **Mark a note**: right-click it in the folder tree › **Colour Code** and pick one. **No Colour** takes it off
+  again, and **Edit Colour Codes…** opens the list in Settings. The same menu is under the title of the open note:
+  click the colour's name there (or "Colour code" when the note has none).
+- **A marked note** has its whole row in the folder tree tinted in its colour, and its icon in that colour. While
+  it is the open note the tint is deeper, with an outline.
+- **A tab or directory can't be marked.** Instead a directory shows a small dot for each colour of the notes inside
+  it, in its sub-directories too, whether it is open or closed, so the dots lead you down to the note. Rest the
+  pointer on the row to read the names. The dots come and go by themselves as notes are marked, moved or deleted.
+  Settings › Colour Codes › **Show on a directory the colours of the notes inside it** turns them off.
+- Search results show a note's colour code too.
 
 ## Moving things
 
@@ -177,6 +196,8 @@ Settings › Appearance › **Size of the note** draws everything in a note larg
 lists, checkboxes and pictures. Only the view changes. The notes themselves, and the text sizes you chose in them,
 stay exactly as they are, so a note looks the same again at 100%. The same control is in the View menu and on the
 keys other apps use for it: Make the Note Larger (⌘+), Make the Note Smaller (⌘−), Actual Size (⌘0).
+- **Colour Codes**: your colour codes and their names, and whether directories show the colours inside them (see
+  Colour codes above).
 - **Backups**: see [Backups.md](Backups.md).
 
 ## Keys

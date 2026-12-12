@@ -118,6 +118,8 @@ public enum Backup {
                     args.append("./" + path + "/" + f)
                 }
             }
+            // and the notes folder's own file, so the colour codes its notes are marked with come back too
+            if fm.fileExists(atPath: root.appendingPathComponent(Naming.rootFile).path) { args.append("./" + Naming.rootFile) }
         }
         args += ["-x", "*.DS_Store"]
         try run("/usr/bin/zip", args, in: root)
@@ -151,6 +153,13 @@ public enum Backup {
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         var result = RestoreResult()
         let store = NotesStore(root: root)
+        // the colour codes the backup's notes are marked with: the ones this notes folder doesn't have are added
+        // at the end (a name it has keeps the colour it has here)
+        let packed = NotesStore(root: work)
+        packed.writesIDs = false
+        let marked = Set(packed.load().all.compactMap { $0.colorCode.map(ColorCode.key) })
+        let codes = packed.colorCodes().filter { marked.contains($0.key) }
+        defer { if !codes.isEmpty { try? store.addMissingColorCodes(codes) } }
 
         switch mode {
         case .whereItWas:

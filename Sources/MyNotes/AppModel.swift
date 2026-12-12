@@ -72,6 +72,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var savedAt: Date?
     @Published private(set) var busy: String?
     @Published var focusSearch = 0
+    /// The pane Settings shows: "general", "appearance", "colours" or "backups".
+    @Published var settingsPane = "general"
 
     private var saveWork: DispatchWorkItem?
     private var lastNoteInTab: [String: String] = [:]
@@ -384,6 +386,87 @@ final class AppModel: ObservableObject {
     func setColor(_ color: String, tab id: String) {
         guard let node = library.node(id) else { return }
         do { try store.setColor(color, ofTab: node.url); reload() } catch { fail(error) }
+    }
+
+    // MARK: - colour codes
+
+    /// The colour codes notes can be marked with, in the person's order.
+    var colorCodes: [ColorCode] { library.colorCodes }
+
+    /// The colour code a note is marked with (nil for none, for a name the list no longer has, and for a directory).
+    func colorCode(of node: Node) -> ColorCode? { node.kind == .note ? library.colorCode(named: node.colorCode) : nil }
+
+    /// The colour codes of the notes inside a tab or directory, at any depth, in the list's order: its dots.
+    func colorCodes(in node: Node) -> [ColorCode] {
+        let keys = node.colorCodeKeys
+        return keys.isEmpty ? [] : library.colorCodes.filter { keys.contains($0.key) }
+    }
+
+    /// How many notes are marked with that colour code.
+    func notesMarked(_ name: String) -> Int {
+        let key = ColorCode.key(name)
+        return library.all.filter { $0.kind == .note && $0.colorCode.map(ColorCode.key) == key }.count
+    }
+
+    /// The colour a new colour code starts with: the first one no other code has.
+    var nextColorCodeColor: String {
+        let used = Set(colorCodes.map(\.color))
+        return ColorCode.colors.first { !used.contains($0) } ?? ColorCode.colors[colorCodes.count % ColorCode.colors.count]
+    }
+
+    /// Why a colour code can't have this name (nil = it can): another one already has it. `except` = the one being renamed.
+    func colorCodeNameProblem(_ name: String, except: String? = nil) -> String? {
+        let key = ColorCode.key(name)
+        guard !key.isEmpty, key != except.map(ColorCode.key), let taken = colorCodes.first(where: { $0.key == key }) else { return nil }
+        return StoreError.colorCodeNameTaken(taken.name).localizedDescription
+    }
+
+    /// Marks a note with a colour code (nil = none).
+    func setColorCode(_ name: String?, note id: String) {
+        guard let node = library.node(id), node.kind == .note else { return }
+        if id == openNoteID { saveNow() }
+        do {
+            try store.setColorCode(name, of: node.url)
+            reload()
+            if id == openNoteID { openNote?.colorCode = library.node(id)?.colorCode }
+        } catch { fail(error) }
+    }
+
+    /// Adds a colour code. Returns why it could not be added (nil = it was).
+    @discardableResult
+    func addColorCode(name: String, color: String) -> String? {
+        do { try store.addColorCode(ColorCode(name: name, color: color)); reload(); return nil } catch { return error.localizedDescription }
+    }
+
+    /// Gives a colour code another name; its notes keep their colour. Returns why it could not be done (nil = it was).
+    @discardableResult
+    func renameColorCode(_ old: String, to new: String) -> String? {
+        if openNoteID != nil { saveNow() }
+        do {
+            try store.renameColorCode(old, to: new)
+            reload()
+            if let id = openNoteID { openNote?.colorCode = library.node(id)?.colorCode }
+            return nil
+        } catch { reload(); return error.localizedDescription }
+    }
+
+    func setColor(_ color: String, ofColorCode name: String) {
+        do { try store.setColor(color, ofColorCode: name); reload() } catch { fail(error) }
+    }
+
+    /// Removes a colour code (asked first when notes are marked with it): the colour is taken off those notes, and
+    /// nothing else about them changes.
+    func removeColorCode(_ name: String) {
+        guard let code = library.colorCode(named: name) else { return }
+        let n = notesMarked(name)
+        if n > 0 {
+            let notes = n == 1 ? "1 note is" : "\(n) notes are"
+            guard confirm("Remove the colour code “\(code.name)”?", "\(notes) marked with it. The colour is taken off \(n == 1 ? "that note" : "those notes"); the notes themselves are not changed.", "Remove") else { return }
+        }
+        if openNoteID != nil { saveNow() }
+        do { try store.removeColorCode(name) } catch { fail(error) }
+        reload()
+        if let id = openNoteID { openNote?.colorCode = library.node(id)?.colorCode }
     }
 
     // MARK: - deleting, moving

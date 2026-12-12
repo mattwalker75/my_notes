@@ -555,34 +555,61 @@ private struct TreeBranch: View {
     }
 }
 
-private struct TreeRow: View {
+struct TreeRow: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.openSettings) private var openSettings
     let node: Node
     let depth: Int
     @State private var hover = false
     @State private var place: AppModel.DropPlace?
     static let height: CGFloat = 28
 
+    /// The row's ground. A note marked with a colour code is tinted with that colour over its whole row (Matt chose
+    /// this over a dot beside the name, Dec 11 2026); while it is the open note the tint is deeper.
+    static func ground(on: Bool, hover: Bool, tint: Color?, scheme: ColorScheme) -> Color {
+        if let tint {
+            let dark = scheme == .dark
+            return tint.opacity((on ? (dark ? 0.48 : 0.38) : (dark ? 0.26 : 0.18)) + (hover && !on ? 0.07 : 0))
+        }
+        return on ? Theme.accent.opacity(scheme == .dark ? 0.38 : 0.28) : (hover ? DS.hover(scheme) : Color.clear)
+    }
+
+    /// What resting the pointer on the row says: its name, its tags, its colour code, and for a tab or directory
+    /// the colour codes of the notes inside it (what its dots mean).
+    static func help(_ node: Node, code: ColorCode?, inside: [ColorCode]) -> String {
+        var s = node.title
+        if !node.tags.isEmpty { s += " — tags: \(node.tags.joined(separator: ", "))" }
+        if let code { s += " — colour code: \(code.name)" }
+        if !inside.isEmpty { s += " — notes in here are marked: \(inside.map(\.name).joined(separator: ", "))" }
+        return s
+    }
+
     var body: some View {
         let on = model.selected == node.id
         let open = model.expanded.contains(node.id)
+        let code = model.colorCode(of: node)
+        let inside = node.isContainer && model.settings.directoryColors ? model.colorCodes(in: node) : []
         HStack(spacing: 6) {
             if node.isContainer {
                 Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.secondary).frame(width: 12)
             } else { Color.clear.frame(width: 12, height: 1) }
             Image(systemName: node.isContainer ? (open ? "folder.fill" : "folder") : "doc.text")
-                .font(.system(size: 13)).foregroundStyle(node.isContainer ? Theme.accent : Color.secondary).frame(width: 18)
-            Text(node.title).font(.system(size: 13, weight: node.isContainer ? .medium : .regular)).lineLimit(1)
+                .font(.system(size: 13)).foregroundStyle(node.isContainer ? Theme.accent : (code?.tint ?? Color.secondary)).frame(width: 18)
+            Text(node.title).font(.system(size: 13, weight: node.isContainer ? .medium : (on && code != nil ? .semibold : .regular))).lineLimit(1)
             Spacer(minLength: 4)
+            // a directory has no colour of its own: a dot for each colour code of the notes inside it, at any depth
+            if !inside.isEmpty { CodeDots(codes: inside) }
             if node.isContainer && !open && !node.children.isEmpty {
                 Text("\(node.children.count)").font(.system(size: 11)).foregroundStyle(.secondary)
             }
         }
         .padding(.leading, 6 + CGFloat(depth) * 16).padding(.trailing, 8)
         .frame(height: TreeRow.height)
-        .background((on ? Theme.accent.opacity(scheme == .dark ? 0.38 : 0.28) : (hover ? DS.hover(scheme) : Color.clear)), in: RoundedRectangle(cornerRadius: DS.radiusSmall))
+        .background(TreeRow.ground(on: on, hover: hover, tint: code?.tint, scheme: scheme), in: RoundedRectangle(cornerRadius: DS.radiusSmall))
+        // the open note keeps its colour, with an outline in it
+        .overlay { if on, let code { RoundedRectangle(cornerRadius: DS.radiusSmall).strokeBorder(code.tint, lineWidth: 1.5) } }
         // where a drop would land: a line above (before this row), a line below (after it), or a ring (into the directory)
         .overlay {
             switch place {
@@ -597,7 +624,7 @@ private struct TreeRow: View {
         .onTapGesture {
             if node.isContainer { model.selected = node.id; model.toggle(node.id) } else { model.open(node.id) }
         }
-        .help(node.tags.isEmpty ? node.title : "\(node.title) — tags: \(node.tags.joined(separator: ", "))")
+        .help(TreeRow.help(node, code: code, inside: inside))
         .onDrag { TabDrop.dragging = nil; return dragItem(node.id) }
         .onDrop(of: [UTType.text], delegate: RowDrop(model: model, node: node, height: TreeRow.height, place: $place))
         .contextMenu {
@@ -612,6 +639,9 @@ private struct TreeRow: View {
             }
             Button("Rename…") { model.sheet = .rename(node.id) }
             Button("Tags…") { model.sheet = .tags(node.id) }
+            if !node.isContainer {
+                Menu("Colour Code") { ColorCodeItems(model: model, noteID: node.id) { model.settingsPane = "colours"; openSettings() } }
+            }
             Menu("Move to Tab") {
                 ForEach(model.library.tabs.filter { $0.id != model.library.tab(containing: node.id)?.id }) { tab in
                     Button(tab.title) { model.move(node.id, into: tab.id) }
@@ -624,6 +654,79 @@ private struct TreeRow: View {
             Divider()
             Button("Delete…", role: .destructive) { model.delete(node.id) }
         }
+    }
+}
+
+/// The small dots on a tab's or directory's row: one for each colour code of the notes inside it.
+private struct CodeDots: View {
+    let codes: [ColorCode]
+    private static let most = 6
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(codes.prefix(CodeDots.most)) { code in Circle().fill(code.tint).frame(width: 7, height: 7) }
+            if codes.count > CodeDots.most { Text("+\(codes.count - CodeDots.most)").font(.system(size: 10)).foregroundStyle(.secondary) }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Notes in here are marked: \(codes.map(\.name).joined(separator: ", "))")
+    }
+}
+
+/// The colour codes to choose from for one note, with the one it has ticked: what the right-click menu's
+/// "Colour Code" and the menu under the note's title hold. (The model is handed in: a menu is not part of the window
+/// its row is in.)
+struct ColorCodeItems: View {
+    let model: AppModel
+    let noteID: String
+    /// Opens Settings › Colour Codes.
+    let edit: () -> Void
+
+    var body: some View {
+        let current = model.library.node(noteID).flatMap { model.colorCode(of: $0) }?.key
+        ForEach(model.colorCodes) { code in
+            Toggle(isOn: Binding(get: { current == code.key }, set: { _ in model.setColorCode(code.name, note: noteID) })) {
+                Label { Text(code.name) } icon: { Image(nsImage: CodeColor.swatch(code.color)) }
+            }
+        }
+        if !model.colorCodes.isEmpty { Divider() }
+        Toggle("No Colour", isOn: Binding(get: { current == nil }, set: { _ in model.setColorCode(nil, note: noteID) }))
+        Divider()
+        Button("Edit Colour Codes…", action: edit)
+    }
+}
+
+/// A colour code written out: its colour and its name, in a small capsule.
+struct CodeChip: View {
+    let code: ColorCode
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(code.tint).frame(width: 8, height: 8)
+            Text(code.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .background(code.tint.opacity(0.14), in: Capsule(style: .continuous))
+        .overlay(Capsule(style: .continuous).strokeBorder(code.tint.opacity(0.4)))
+        .accessibilityElement().accessibilityLabel("Colour code: \(code.name)")
+    }
+}
+
+/// Under the open note's title: the colour code it is marked with, and the menu to change it.
+private struct NoteColorCode: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.openSettings) private var openSettings
+    let noteID: String
+
+    var body: some View {
+        let code = model.library.node(noteID).flatMap { model.colorCode(of: $0) }
+        Menu {
+            ColorCodeItems(model: model, noteID: noteID) { model.settingsPane = "colours"; openSettings() }
+        } label: {
+            if let code { CodeChip(code: code) }
+            else { Label("Colour code", systemImage: "circle.dashed").font(DS.small).foregroundStyle(.secondary) }
+        }
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(code == nil ? "Mark this note with one of your colour codes" : "This note's colour code. Click to change it.")
     }
 }
 
@@ -708,11 +811,14 @@ private struct NoteHeader: View {
                 .onSubmit { commit(); model.editor.focus() }
                 .onChange(of: titleFocused) { _, now in if !now { commit() } }
             HStack(spacing: 6) {
+                if let id = model.openNoteID, model.library.node(id).flatMap({ model.colorCode(of: $0) }) != nil { NoteColorCode(noteID: id) }
                 ForEach(model.openNote?.tags ?? [], id: \.self) { TagChip(text: $0) }
                 Button { if let id = model.openNoteID { model.sheet = .tags(id) } } label: {
                     Label((model.openNote?.tags.isEmpty ?? true) ? "Add tags" : "Edit", systemImage: "tag").font(DS.small)
                 }
                 .buttonStyle(.plain).foregroundStyle(.secondary).help("Tags help search find this note")
+                // a note without a colour code: the quiet way to give it one, after the tags
+                if let id = model.openNoteID, model.library.node(id).flatMap({ model.colorCode(of: $0) }) == nil { NoteColorCode(noteID: id).padding(.leading, 6) }
                 Spacer()
                 if let saved = model.savedAt {
                     Text("Saved \(NoteHeader.time.string(from: saved))").font(DS.small).foregroundStyle(.secondary)
@@ -850,16 +956,22 @@ private struct SearchResults: View {
                         .font(DS.secondary).foregroundStyle(.secondary)
                 }
                 ForEach(hits) { hit in
+                    let code = hit.kind == .note ? model.library.node(hit.id).flatMap { model.colorCode(of: $0) } : nil
                     Button { model.reveal(hit.id) } label: {
                         Card(padding: 12) {
                             HStack(alignment: .top, spacing: 10) {
                                 Image(systemName: hit.kind == .note ? "doc.text" : (hit.kind == .tab ? "rectangle.topthird.inset.filled" : "folder"))
-                                    .foregroundStyle(hit.kind == .note ? Color.secondary : Theme.accent).frame(width: 20)
+                                    .foregroundStyle(hit.kind == .note ? (code?.tint ?? Color.secondary) : Theme.accent).frame(width: 20)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(hit.title).font(DS.section)
                                     if !hit.place.isEmpty { Text(hit.place).font(DS.small).foregroundStyle(.secondary) }
                                     if !hit.snippet.isEmpty { Text(hit.snippet).font(DS.secondary).foregroundStyle(.secondary).lineLimit(2) }
-                                    if !hit.tags.isEmpty { HStack(spacing: 6) { ForEach(hit.tags, id: \.self) { TagChip(text: $0) } } }
+                                    if !hit.tags.isEmpty || code != nil {
+                                        HStack(spacing: 6) {
+                                            if let code { CodeChip(code: code) }
+                                            ForEach(hit.tags, id: \.self) { TagChip(text: $0) }
+                                        }
+                                    }
                                 }
                                 Spacer()
                             }

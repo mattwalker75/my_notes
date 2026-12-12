@@ -29,6 +29,8 @@ My Notes/                                   the notes folder you choose in Setti
   download a copy, or delete it. Pictures can be shown inside the note, at the size you choose, or kept as links.
 - **Two ways to look at a note**, chosen in Settings: Plain (the note fills the window) or Page (a sheet of paper
   on a desk). The formatting bar stays at the top in both.
+- **Colour codes.** Give a colour a name of your own ("Current work") and mark notes with it: the note's row takes
+  the colour, and every directory above it shows a small dot, so you can see where those notes are.
 - **Search everything.** One box searches titles, text and tags across every tab and shows where each result is.
   Notes, directories and tabs can all have tags.
 - **Nothing is lost by accident.** Notes save themselves. Earlier versions of each note are kept (you choose how

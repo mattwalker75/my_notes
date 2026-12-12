@@ -1,7 +1,7 @@
 // The notes folder on disk, and everything that changes it. The layout mirrors what the window shows, one folder
 // per item, so the notes can be read without the app (Docs/Format.md):
 //
-//   <notes folder>/_my_notes.yaml                         the order of the tabs
+//   <notes folder>/_my_notes.yaml                         the order of the tabs, and the colour codes
 //   <notes folder>/My_work_tab/_tab.yaml                  the tab's exact title, colour, tags, order of what it holds
 //   <notes folder>/My_work_tab/project_1/_directory.yaml  the same for a directory
 //   …/How_I_do_a_deployment_note/note.yaml                the note: title, tags, dates and its text
@@ -23,10 +23,12 @@ public enum StoreError: LocalizedError, Equatable {
     case nameTaken(kind: NodeKind, title: String, place: String)
     /// The same, found when moving something there.
     case cannotMoveNameTaken(kind: NodeKind, title: String, place: String)
+    case colorCodeNameTaken(String)
 
     public var errorDescription: String? {
         switch self {
         case .tabNameTaken(let t): return "There is already a tab called “\(t)”. Each tab needs a name of its own."
+        case .colorCodeNameTaken(let t): return "There is already a colour code called “\(t)”. Each one needs a name of its own."
         case .nameTaken(let kind, let title, let place):
             let what = kind == .note ? "note" : "directory"
             return "“\(place)” already has a \(what) called “\(title)”. Two \(kind == .note ? "notes" : "directories") in the same place can't have the same name."
@@ -105,7 +107,7 @@ public final class NotesStore: @unchecked Sendable {
         var seen = Set<String>()
         let rootOrder = readYaml(root.appendingPathComponent(Naming.rootFile)).list("order")
         let tabs = folders(in: root, order: rootOrder).map { loadContainer($0, kind: .tab, seen: &seen) }
-        return Library(root: root, tabs: tabs)
+        return Library(root: root, tabs: tabs, colorCodes: colorCodes())
     }
 
     private func loadContainer(_ folder: URL, kind: NodeKind, seen: inout Set<String>) -> Node {
@@ -147,6 +149,7 @@ public final class NotesStore: @unchecked Sendable {
         var node = Node(id: note.id, kind: .note, title: note.title, tags: note.tags, url: folder)
         node.modified = note.modified
         node.text = note.doc.plainText
+        node.colorCode = note.colorCode
         return node
     }
 
@@ -449,11 +452,7 @@ public final class NotesStore: @unchecked Sendable {
         let clean = Yaml.cleanBlock(body)
         guard note.body != clean || note.showPictures != showPictures || note.pictureWidth != pictureWidth else { return false }
         if !sound {
-            // the file as it was, byte for byte, before it is written again as ordinary text
-            let dir = folder.appendingPathComponent(Naming.versions)
-            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            let keep = dir.appendingPathComponent(NotesStore.versionStamp.string(from: now()) + "_as-found.yaml")
-            if !fm.fileExists(atPath: keep.path) { try fm.copyItem(at: file, to: keep) }
+            try keepAsFound(folder)
             if y.string("id") == nil { note.id = UUID().uuidString }
             y = YamlDoc()
         }
@@ -462,6 +461,105 @@ public final class NotesStore: @unchecked Sendable {
         if note.created == nil { note.created = note.modified }
         try write(note.yaml, to: file)
         return true
+    }
+
+    /// Keeps a note's file as it was found, byte for byte (`versions/…_as-found.yaml`), before a file that did not
+    /// read as ordinary text is written again as ordinary text.
+    private func keepAsFound(_ folder: URL) throws {
+        let dir = folder.appendingPathComponent(Naming.versions)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let keep = dir.appendingPathComponent(NotesStore.versionStamp.string(from: now()) + "_as-found.yaml")
+        if !fm.fileExists(atPath: keep.path) { try fm.copyItem(at: folder.appendingPathComponent(Naming.noteFile), to: keep) }
+    }
+
+    // MARK: - colour codes
+
+    /// The colour codes notes can be marked with, in the person's order (kept in the notes folder's own file).
+    public func colorCodes() -> [ColorCode] {
+        ColorCode.clean(readYaml(root.appendingPathComponent(Naming.rootFile)).list("color_codes").compactMap(ColorCode.init(line:)))
+    }
+
+    public func setColorCodes(_ codes: [ColorCode]) throws {
+        try prepare()
+        let lines = ColorCode.clean(codes).map(\.line)
+        try change(root) { $0["color_codes"] = lines.isEmpty ? nil : .list(lines) }
+    }
+
+    /// Adds a colour code at the end of the list. Its name must be one no other has (capitals ignored).
+    public func addColorCode(_ code: ColorCode) throws {
+        var codes = colorCodes()
+        guard !code.key.isEmpty else { throw StoreError.failed("A colour code needs a name.") }
+        if let taken = codes.first(where: { $0.key == code.key }) { throw StoreError.colorCodeNameTaken(taken.name) }
+        codes.append(code)
+        try setColorCodes(codes)
+    }
+
+    public func setColor(_ color: String, ofColorCode name: String) throws {
+        var codes = colorCodes()
+        guard let i = codes.firstIndex(where: { $0.key == ColorCode.key(name) }) else { return }
+        codes[i].color = ColorCode.cleanColor(color)
+        try setColorCodes(codes)
+    }
+
+    /// Gives a colour code another name. The notes marked with it are written with the new name, so they keep
+    /// their colour.
+    public func renameColorCode(_ old: String, to new: String) throws {
+        var codes = colorCodes()
+        let oldKey = ColorCode.key(old), name = ColorCode.cleanName(new), newKey = ColorCode.key(new)
+        guard let i = codes.firstIndex(where: { $0.key == oldKey }) else { return }
+        guard !newKey.isEmpty else { throw StoreError.failed("A colour code needs a name.") }
+        if newKey != oldKey, let taken = codes.first(where: { $0.key == newKey }) { throw StoreError.colorCodeNameTaken(taken.name) }
+        guard codes[i].name != name else { return }
+        codes[i].name = name
+        try setColorCodes(codes)
+        try remark(from: oldKey, to: name)
+    }
+
+    /// Takes a colour code off the list, and off the notes that were marked with it. Nothing else about those notes
+    /// changes: not their text, not their dates, not their earlier versions.
+    public func removeColorCode(_ name: String) throws {
+        let key = ColorCode.key(name)
+        try setColorCodes(colorCodes().filter { $0.key != key })
+        try remark(from: key, to: nil)
+    }
+
+    /// Adds the colour codes of `others` that this notes folder doesn't have yet (by name). The ones it has keep
+    /// their colours. Used when a backup is brought in.
+    public func addMissingColorCodes(_ others: [ColorCode]) throws {
+        let mine = colorCodes()
+        let have = Set(mine.map(\.key))
+        let new = ColorCode.clean(others).filter { !have.contains($0.key) }
+        if !new.isEmpty { try setColorCodes(mine + new) }
+    }
+
+    /// Marks a note with a colour code, by its name (nil = none). Only that one line of the note's file changes: its
+    /// text, its dates and its earlier versions stay as they are.
+    public func setColorCode(_ name: String?, of note: URL) throws {
+        try check(note)
+        guard isNote(note) else { throw StoreError.wrongPlace("Only a note can be given a colour code. A directory shows the colours of the notes inside it.") }
+        let file = note.appendingPathComponent(Naming.noteFile)
+        let (y, sound) = read(file)
+        var n = NoteFile(yaml: y, fallbackTitle: Naming.title(fromFolder: note.lastPathComponent, suffix: Naming.noteSuffix))
+        let clean = name.map(ColorCode.cleanName).flatMap { $0.isEmpty ? nil : $0 }
+        guard n.colorCode != clean else { return }
+        // a file that did not read as ordinary text is kept as it was found before it is written, as when saving
+        if !sound { try keepAsFound(note) }
+        n.colorCode = clean
+        try write(n.yaml, to: file)
+    }
+
+    /// Every note marked with the colour code `key` is marked `name` instead (nil = with none). A note whose file
+    /// did not read as ordinary text is left exactly as it is.
+    private func remark(from key: String, to name: String?) throws {
+        var firstError: Error?
+        for node in load(writing: false).all where node.kind == .note && node.colorCode.map(ColorCode.key) == key {
+            let file = node.url.appendingPathComponent(Naming.noteFile)
+            var (y, sound) = read(file)
+            guard sound else { continue }
+            y["color_code"] = name.map { .string($0) }
+            do { try write(y, to: file) } catch { if firstError == nil { firstError = error } }
+        }
+        if let firstError { throw firstError }
     }
 
     // MARK: - versions

@@ -90,6 +90,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// View › Hide Folders), so the note can have the whole window.
     public var foldersWidth = 260.0
     public var foldersHidden = false
+    /// A directory shows a small dot for each colour code used by a note inside it.
+    public var directoryColors = true
 
     public static let foldersWidthRange = 200.0...420.0
     public static let zoomRange = 50...300
@@ -126,6 +128,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         lastNote = try? c.decodeIfPresent(String.self, forKey: .lastNote)
         foldersWidth = min(max((try? c.decodeIfPresent(Double.self, forKey: .foldersWidth)) ?? d.foldersWidth, AppSettings.foldersWidthRange.lowerBound), AppSettings.foldersWidthRange.upperBound)
         foldersHidden = (try? c.decodeIfPresent(Bool.self, forKey: .foldersHidden)) ?? d.foldersHidden
+        directoryColors = (try? c.decodeIfPresent(Bool.self, forKey: .directoryColors)) ?? d.directoryColors
     }
 
     static func clamp(_ v: Int, _ r: ClosedRange<Int>) -> Int { min(max(v, r.lowerBound), r.upperBound) }

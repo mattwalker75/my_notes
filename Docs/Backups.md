@@ -30,5 +30,8 @@ asks how to bring it back. **Restoring never replaces anything you have.**
 | **Bring it in as a copy** | The backup comes in beside what you have, under a name with the ending you type (to begin with `restore`): the tab "My work" comes in as "My work restore". A backup of everything brings every tab in as a new tab. |
 | …and **Put it in** | For a backup of a directory or a note, the copy can go into any tab or directory you pick instead of where it was. |
 
+Notes that are marked with a colour code come back marked. If the backup's notes use a colour code you no longer
+have (or never had in this notes folder), it is added to your list; one you do have keeps the colour it has now.
+
 To get an older text of a note that still exists, bring the backup in as a copy and compare, or use the note's
 earlier versions (the clock button).

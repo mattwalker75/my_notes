@@ -7,7 +7,7 @@ window one for one, so the notes can be read, copied or rescued with Finder and 
 
 ```
 <notes folder>/
-  _my_notes.yaml                         the order of the tabs
+  _my_notes.yaml                         the order of the tabs, and your colour codes
   My_work_tab/                           a tab — the folder name ends in _tab
     _tab.yaml                            the tab's exact title, colour, tags, and the order of what it holds
     Quick_thoughts_note/                 a note directly in the tab
@@ -54,6 +54,18 @@ order:                      # the folder names of what it holds, in the order sh
   - "Quick_thoughts_note"
 ```
 
+`_my_notes.yaml` (at the top of the notes folder):
+
+```yaml
+order:                      # the tabs' folder names, in the order shown
+  - "My_work_tab"
+  - "Home_tab"
+color_codes:                # your colour codes, in the order shown: the colour, then its name
+  - "blue: Current work"
+  - "orange: Waiting on someone"
+  - "#12ABEF: Reference"
+```
+
 `note.yaml`:
 
 ```yaml
@@ -62,6 +74,7 @@ title: "How I do a deployment"
 tags:
   - "deploy"
   - "checklist"
+color_code: "Current work"  # the colour code the note is marked with, by its name; no such line = none
 created: "2026-12-07T15:42:10Z"
 modified: "2026-12-07T16:03:55Z"
 pictures: "shown"           # "shown" = pictures are drawn in the note; "links" = they are links
@@ -74,6 +87,23 @@ body: |2-
       - a sub-bullet (four spaces in)
   See the [Deployment dashboard](https://example.com) and [diagram.png](attachments/diagram.png).
 ```
+
+### Colour codes
+
+A colour code is a colour with a name of your own. The list is in `_my_notes.yaml`, one line each: the colour, a
+colon, the name. The colour is one of `blue`, `purple`, `pink`, `red`, `orange`, `yellow`, `green`, `teal`,
+`graphite`, or any colour written `#RRGGBB`. Names must be different (capitals don't make a name different).
+
+- A note says which one it is marked with in plain words: `color_code: "Current work"`. A note without one has no
+  such line, so notes written before there were colour codes are read exactly as before.
+- Only notes have one. A tab or directory has no line for it: the window works out which colours are inside it.
+- Renaming a colour code in Settings writes the new name into the notes marked with it. Removing one takes the line
+  out of those notes. Nothing else in those files changes (not the text, not the dates).
+- A note that names a colour code the list doesn't have keeps its line and is simply shown without a colour. Add a
+  line with that name to the list and it has its colour again.
+- Typed by hand, a line of the list without a colour in front (`- Reference`) is a grey one.
+- A backup of one tab, directory or note also holds `_my_notes.yaml`, so the colour codes its notes are marked with
+  can come back with them: restoring adds the ones you don't have, and never changes the colour of one you do.
 
 ### The text (`body`)
 
