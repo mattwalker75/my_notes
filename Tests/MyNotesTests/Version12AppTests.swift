@@ -552,4 +552,37 @@ final class Version12AppTests: XCTestCase {
         XCTAssertEqual(AppModel.fileName(for: "  "), "Note")
         XCTAssertFalse(m.savePDF(tab.id, to: pdf), "only a note is exported")
     }
+
+    // MARK: - Recent notes in the main window
+
+    func testRecentNotesAreTheOnesChangedLastNewestFirst() throws {
+        let m = try makeModel()
+        let (tv, _, _) = try editor(m.editor)
+        let tab = try XCTUnwrap(m.currentTab)
+        // three notes made a minute apart, an hour ago
+        var clock = Date().addingTimeInterval(-3600)
+        m.store.now = { clock }
+        m.createDirectory("project 1", in: tab.id)
+        for title in ["one", "two", "three"] {
+            clock = clock.addingTimeInterval(60)
+            m.createNote(title, in: title == "two" ? try id(m, "project 1") : tab.id)
+        }
+        XCTAssertEqual(m.recentNotes().map(\.title), ["three", "two", "one"], "newest first; directories and tabs are not notes")
+        XCTAssertEqual(m.recentNotes(2).map(\.title), ["three", "two"])
+        XCTAssertEqual(m.place(of: try id(m, "two")), "\(tab.title) › project 1")
+        XCTAssertEqual(m.place(of: try id(m, "one")), tab.title)
+        // a note whose words change comes to the top; one that is only looked at does not
+        m.store.now = { Date() }
+        m.open(try id(m, "two"))
+        m.open(try id(m, "one"))
+        tv.insertText("changed just now", replacementRange: NSRange(location: 0, length: 0))
+        XCTAssertTrue(m.saveNow())
+        XCTAssertEqual(m.recentNotes().map(\.title), ["one", "three", "two"])
+        // choosing one from the list opens it where it is
+        m.showingRecent = true
+        m.reveal(try id(m, "two"))
+        XCTAssertEqual(m.openNote?.title, "two"); XCTAssertTrue(m.expanded.contains(try id(m, "project 1")))
+        // and after the app is opened again the list is the same (it comes from the notes themselves)
+        XCTAssertEqual(AppModel(home: m.home).recentNotes().map(\.title), ["one", "three", "two"])
+    }
 }

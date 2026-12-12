@@ -79,6 +79,8 @@ final class AppModel: ObservableObject {
     @Published var settingsPane = "general"
     /// The notes opened in the main window, in order, and which of them is showing: what Back and Forward retrace
     /// (for this run of the app only).
+    /// The list of recent notes is showing (the clock button beside the search box).
+    @Published var showingRecent = false
     @Published private(set) var visited: [String] = []
     @Published private(set) var visitedAt = -1
     private var retracing = false
@@ -219,6 +221,13 @@ final class AppModel: ObservableObject {
             if !retracing { remember(id) }
         } catch { fail(error) }
     }
+
+    /// The notes changed most recently, newest first: the clock button beside the search box, Go › Recent Notes,
+    /// and the item by the clock all show this list.
+    func recentNotes(_ count: Int = 10) -> [Node] { MenuBarPanel.recent(library, count: count) }
+
+    /// Where a note is, in words: "My work › project 1".
+    func place(of id: String) -> String { library.trail(to: id).dropLast().map(\.title).joined(separator: " › ") }
 
     // MARK: - links between notes, and the way back
 

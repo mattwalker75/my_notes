@@ -26,6 +26,11 @@
   screen; with the folders hidden the whole formatting bar fits at the narrowest width (900).
 - **The note** you click opens on the right, under the formatting bar.
 - **The search box** is at the top of the window, and the gear beside it opens Settings.
+- **The clock** to the left of the search box lists your **recent notes**: the ten you changed last, newest first,
+  each with where it is and when it was changed. Click one to open it, in whichever tab it is. The same list is
+  under Go › Recent Notes.
+- **‹ ›** at the top left go back to the note you had open before, and forward again (see links to another note,
+  below).
 
 Right-click anything in the tree for: New Note, New Directory, Open in a New Window, Rename, Duplicate, Tags, Colour
 Code (a note), Move to Tab, Sort by Name, Back Up, Show in Finder, Delete.
@@ -189,7 +194,7 @@ Turn on **Settings › General › Show My Notes by the clock in the menu bar** 
 top right of the screen while My Notes is open, also when its window is closed. Click it for a panel with:
 
 - a **search box** (the same search as in the window; Return opens the first result);
-- your six most **recently changed notes**;
+- your six most **recently changed notes** (the main window's clock button shows ten);
 - **New Note…**, **Open My Notes** and **Quit**.
 
 Clicking a note or a result brings My Notes forward with that note open. It is off until you turn it on.

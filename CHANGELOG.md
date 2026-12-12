@@ -48,6 +48,9 @@
   saves a note as a PDF to send to someone who doesn't have the app, or to keep; File › Print… (⌘P) prints it.
   The note is laid out for paper: its name and place at the top, dark on white whatever look the window has, its
   lists, checkboxes, tables and pictures, and its name with the page number at the foot of every page.
+- **Recent notes in the main window** (Dec 12 2026): a clock button to the left of the search box lists the ten
+  notes you changed last, newest first, with where each is and when it was changed; click one to open it. The
+  same list is under Go › Recent Notes. (Until now it was only in the optional item by the clock.)
 
 ## 1.1.0 — Dec 8 2026
 

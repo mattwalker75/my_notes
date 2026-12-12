@@ -127,6 +127,13 @@ private struct GoItems: View {
                 Divider()
                 Button("Back") { model.goBack() }.keyboardShortcut(.leftArrow, modifiers: [.command, .control]).disabled(!model.canGoBack)
                 Button("Forward") { model.goForward() }.keyboardShortcut(.rightArrow, modifiers: [.command, .control]).disabled(!model.canGoForward)
+                Menu("Recent Notes") {
+                    ForEach(model.recentNotes()) { note in
+                        let place = model.place(of: note.id)
+                        Button(place.isEmpty ? note.title : "\(note.title)  —  \(place)") { model.reveal(note.id) }
+                    }
+                }
+                .disabled(model.recentNotes(1).isEmpty)
                 Divider()
                 ForEach(Array(model.library.tabs.prefix(9).enumerated()), id: \.element.id) { i, tab in
                     Button(tab.title) { model.selectTab(tab.id) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
@@ -246,6 +253,7 @@ enum DevHooks {
             case "versions": model.sheet = .versions
             case "link": model.sheet = .link
             case "noteLink": model.sheet = .noteLink
+            case "recent": model.showingRecent = true
             case "newNote": if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) }
             case "tags": if let id = model.openNoteID { model.sheet = .tags(id) }
             case "find": if let tv = model.editor.textView { FindInNote.run(.showFindInterface, in: tv) }

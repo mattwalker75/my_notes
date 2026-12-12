@@ -34,7 +34,12 @@ struct MainWindow: View {
                 Button { model.goForward() } label: { Image(systemName: "chevron.right") }
                     .help("Forward again (⌃⌘→)").accessibilityLabel("Forward").disabled(!model.canGoForward)
             }
-            ToolbarItem(placement: .principal) { SearchBox().frame(width: 360) }
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 8) {
+                    RecentButton()
+                    SearchBox().frame(width: 360)
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 SettingsLink { Image(systemName: "gearshape") }.help("Settings")
             }
@@ -335,6 +340,72 @@ private struct Toast: View {
         .font(DS.secondary)
         .padding(.bottom, 14)
         .animation(.easeOut(duration: 0.2), value: model.notice)
+    }
+}
+
+/// The clock beside the search box: the notes changed most recently, to get back to what you were working on.
+private struct RecentButton: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        Button { model.showingRecent.toggle() } label: { Image(systemName: "clock") }
+            .help("Recent notes: the ones you changed last")
+            .accessibilityLabel("Recent notes")
+            .popover(isPresented: $model.showingRecent, arrowEdge: .bottom) {
+                RecentNotesList().environmentObject(model).tint(Theme.accent).font(DS.body)
+            }
+    }
+}
+
+/// The list the clock button shows: each recent note with where it is and when it was last changed. A click opens it.
+struct RecentNotesList: View {
+    @EnvironmentObject var model: AppModel
+    private static let time: DateFormatter = { let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short; f.doesRelativeDateFormatting = true; return f }()
+
+    var body: some View {
+        let notes = model.recentNotes()
+        VStack(alignment: .leading, spacing: 1) {
+            Text("Recent notes").font(DS.small.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.bottom, 4)
+            if notes.isEmpty { Text("No notes yet.").font(DS.secondary).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.bottom, 4) }
+            ForEach(notes) { note in
+                RecentRow(note: note, place: model.place(of: note.id), when: note.modified.map(RecentNotesList.time.string) ?? "",
+                          tint: model.colorCode(of: note)?.tint, isOpen: note.id == model.openNoteID) {
+                    model.showingRecent = false
+                    model.reveal(note.id)
+                }
+            }
+        }
+        .padding(10)
+        .frame(width: 400)
+    }
+}
+
+private struct RecentRow: View {
+    @Environment(\.colorScheme) private var scheme
+    let note: Node
+    let place: String
+    let when: String
+    let tint: Color?
+    let isOpen: Bool
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "doc.text").font(.system(size: 13)).foregroundStyle(tint ?? Color.secondary).frame(width: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(note.title).font(.system(size: 13, weight: isOpen ? .semibold : .medium)).lineLimit(1)
+                    Text(isOpen ? (place.isEmpty ? "Open now" : "\(place) · open now") : place).font(DS.small).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 10)
+                Text(when).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .padding(.vertical, 5).padding(.horizontal, 8)
+            .background(hover ? DS.hover(scheme) : Color.clear, in: RoundedRectangle(cornerRadius: DS.radiusSmall))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
     }
 }
 
