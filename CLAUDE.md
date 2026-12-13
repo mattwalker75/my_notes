@@ -97,8 +97,8 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   format (`NoteFile.doc`), or words like "2. Call the bank" in an old note turn into a list and get renumbered.
   What other apps get on copy is `NoteTextView.writeSelection` (numbers and boxes as characters).
 - A note in a window of its own (`NoteSession`, one per note, kept in `AppModel.sessions`; Dec 13 2026): it opens
-  for reading and Edit makes it a second place to write, with auto-save and no Save button (Matt asked which; the
-  answer was "like the main window"). Both places can show the same note, so: a window saves the moment it stops
+  for reading and Edit makes it a second place to write, with auto-save and no Save button (Matt asked which was
+  better; Claude recommended auto-save like the main window and built that — his own word on it was still to come). Both places can show the same note, so: a window saves the moment it stops
   being the one in front (`Windows.watchWindowsInFront` → `saveEverything`), every save is shown at once in the
   other place with its place kept (`EditorController.show`; `updateNode` → `NoteSession.refresh`, and
   `AppModel.saved(inItsOwnWindow:)`), and text typed and not yet saved is never replaced by a refresh. Anything
