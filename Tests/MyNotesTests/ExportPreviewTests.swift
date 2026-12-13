@@ -71,4 +71,10 @@ final class ExportPreviewTests: XCTestCase {
         m.showFileInFinder(pdf)
         XCTAssertEqual(m.problem, "“Plan.pdf” is no longer where it was saved.")
     }
+
+    func testSavingAFileDoesNotAskForTheFindersTags() {
+        // one panel for every "save a file" in the app: the exported PDF, a copy of an attached file, a backup
+        XCTAssertFalse(AppModel.savePanel().showsTagField)
+        XCTAssertTrue(NSSavePanel().showsTagField, "the Mac shows the box unless told not to")
+    }
 }

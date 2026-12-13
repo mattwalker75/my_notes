@@ -4,6 +4,10 @@
 
 Colour codes, numbered lists, links between notes, a note as a PDF, and a faster app as the notes pile up.
 
+- **No more "Tags" box when saving a file** (Dec 13 2026). The panel that asks where to save an exported PDF had a
+  Tags box in it. Those were the Finder's own tags, nothing to do with a note's tags, and there was no reason to
+  be asked. It is gone, there and in the two other places the app saves a file (a copy of an attached file, a
+  backup).
 - **A PDF you export opens in a window to check it** (Dec 13 2026). Export as PDF… still asks where to save the
   file. Once it is saved, the PDF now opens in a window of its own, like an attached file: **Show in Finder**
   opens the folder with the file selected, **Open** opens it in your Mac's PDF app, and **Delete…** moves it to

@@ -839,6 +839,15 @@ final class AppModel: ObservableObject {
         attach(urls)
     }
 
+    /// The Mac's panel for saving a file somewhere (an exported PDF, a copy of an attached file, a backup), without
+    /// its "Tags" box. Those are the Finder's tags, nothing to do with a note's tags, and being asked for tags
+    /// while saving a PDF only raised the question why (Matt, Dec 13 2026).
+    static func savePanel() -> NSSavePanel {
+        let p = NSSavePanel()
+        p.showsTagField = false
+        return p
+    }
+
     /// The Mac's panel for choosing files to attach (nil = cancelled).
     static func chooseFiles() -> [URL]? {
         let p = NSOpenPanel()
@@ -888,7 +897,7 @@ final class AppModel: ObservableObject {
     }
 
     func download(_ url: URL) {
-        let p = NSSavePanel()
+        let p = AppModel.savePanel()
         p.nameFieldStringValue = url.lastPathComponent; p.title = "Download a Copy"; p.prompt = "Save"
         p.message = "Saves a copy of this file wherever you choose. The note keeps its own."
         guard p.runModal() == .OK, let dest = p.url else { return }
@@ -940,7 +949,7 @@ final class AppModel: ObservableObject {
     /// have the app or to keep.
     func exportPDF(_ id: String) {
         guard let node = library.node(id), node.kind == .note else { return }
-        let p = NSSavePanel()
+        let p = AppModel.savePanel()
         p.nameFieldStringValue = AppModel.fileName(for: node.title) + ".pdf"
         p.allowedContentTypes = [.pdf]
         p.title = "Export “\(node.title)” as a PDF"; p.prompt = "Export"
@@ -1063,7 +1072,7 @@ final class AppModel: ObservableObject {
     func backUp(_ id: String?) {
         saveEverything()
         let node = id.flatMap { library.node($0) }
-        let p = NSSavePanel()
+        let p = AppModel.savePanel()
         p.nameFieldStringValue = Backup.suggestedName(title: node?.title)
         p.title = node == nil ? "Back Up Everything" : "Back Up “\(node!.title)”"; p.prompt = "Back Up"
         p.message = "A backup is an ordinary .zip file with the same folders inside as your notes folder."
