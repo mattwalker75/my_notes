@@ -202,6 +202,12 @@ whatever look the window has, lists, checkboxes, tables and pictures as in the n
 shows them), and the note's name with the page number at the foot of every page. A web link stays a link in the
 PDF. The note itself is not changed by any of this.
 
+Export as PDF first asks where to save the file and what to call it. As soon as it is saved, the PDF opens in a
+window of its own, like an attached file does, so you can check it. Along its top: **Show in Finder** opens the
+folder you saved it in with the file selected, **Open** opens it in the app your Mac uses for PDFs, and
+**Delete…** moves the PDF to the Trash (asked first; the note is not touched). Close the window when you are done:
+the PDF stays where you saved it.
+
 ## The item by the clock (optional)
 
 Turn on **Settings › General › Show My Notes by the clock in the menu bar** and a small note symbol appears at the

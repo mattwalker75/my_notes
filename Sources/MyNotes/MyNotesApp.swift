@@ -241,7 +241,10 @@ enum DevHooks {
         if let title = env["MYNOTES_NOTE"], let n = model.library.all.first(where: { $0.kind == .note && $0.title == title }) { model.reveal(n.id) }
         if let on = env["MYNOTES_MENUBAR"] { model.settings.menuBarItem = on == "1" }
         // MYNOTES_PDF=<file>: the open note is exported as a PDF there (what File › Export as PDF… writes)
-        if let pdf = env["MYNOTES_PDF"], !pdf.isEmpty, let id = model.openNoteID { model.savePDF(id, to: URL(fileURLWithPath: pdf)) }
+        // (with MYNOTES_SHEET=pdfPreview the window that follows an export is shown too)
+        if let pdf = env["MYNOTES_PDF"], !pdf.isEmpty, let id = model.openNoteID, model.savePDF(id, to: URL(fileURLWithPath: pdf)), env["MYNOTES_SHEET"] == "pdfPreview" {
+            Windows.showExport(URL(fileURLWithPath: pdf), noteTitle: model.openNote?.title ?? "", model: model)
+        }
         if let pane = env["MYNOTES_SETTINGS"], !pane.isEmpty {
             // the Settings scene can't be opened from code on every macOS: for pictures, the same view in a plain window
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 720), styleMask: [.titled, .closable], backing: .buffered, defer: false)

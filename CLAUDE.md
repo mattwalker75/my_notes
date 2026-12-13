@@ -120,6 +120,11 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   while `retracing`). A row dragged from the tree carries its id as plain words: `NoteTextView.treeItem(on:)`
   turns a note into a link and refuses directories and tabs — don't let that drag fall through to the text
   view's own handling, which inserts the id as text.
+- After Export as PDF… the file is shown in `ExportPreview` (`Windows.showExport`, Dec 13 2026; Matt asked for
+  the same kind of window as an attached file's, with Show in Finder and Delete). It is the same `QuickLook` view,
+  so the never-`close()` rule holds there too; exporting to the same place again replaces the window (`fresh`).
+  Delete goes through `store.trash` like everything else. Quick Look draws nothing in a scratch run started from
+  Claude's shell (the attached-file preview is blank there too), so its inside can't be checked from pictures.
 - A note on paper (`Printing.swift`, Dec 12 2026): Export as PDF and Print lay the note out again in a
   `PrintTextView` (light appearance, title and place on top, links made plain to see: the on-screen
   `linkTextAttributes` are not used when printing) and hand it to `NSPrintOperation` — `.save` to a file for the

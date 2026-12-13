@@ -1,5 +1,5 @@
-// The separate windows: an attached file's preview (with Download and Delete), and a note opened on its own — to
-// read, and after Edit to write in. Each can be moved around freely; opening the same thing twice brings its
+// The separate windows: an attached file's preview (with Download and Delete), a PDF just exported (with Show in
+// Finder and Delete), and a note opened on its own — to read, and after Edit to write in. Each can be moved around freely; opening the same thing twice brings its
 // window forward.
 import SwiftUI
 import AppKit
@@ -11,8 +11,14 @@ enum Windows {
     private static var open: [String: NSWindow] = [:]
     private static var closers: [String: NSObjectProtocol] = [:]
 
-    private static func show(key: String, title: String, size: NSSize, onClose: (@MainActor () -> Void)? = nil, content: () -> AnyView) {
-        if let w = open[key] { w.makeKeyAndOrderFront(nil); return }
+    /// `fresh`: a window already showing this is replaced, not brought forward (the file behind it was written again).
+    private static func show(key: String, title: String, size: NSSize, fresh: Bool = false, onClose: (@MainActor () -> Void)? = nil, content: () -> AnyView) {
+        if let w = open[key] {
+            if !fresh { w.makeKeyAndOrderFront(nil); return }
+            open[key] = nil
+            if let c = closers.removeValue(forKey: key) { NotificationCenter.default.removeObserver(c) }
+            w.close()
+        }
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         w.title = title
         w.isReleasedWhenClosed = false
@@ -39,6 +45,16 @@ enum Windows {
         let key = "file:" + url.path
         show(key: key, title: url.lastPathComponent, size: NSSize(width: 760, height: 620)) {
             AnyView(FilePreview(url: url, noteID: noteID, key: key).environmentObject(model)
+                .preferredColorScheme(Theme.scheme(model.settings)).tint(Theme.accent).font(DS.body))
+        }
+    }
+
+    /// A PDF that was just exported, in a window like an attached file's: there to look at, to find in the Finder,
+    /// to open, or to delete. Exporting to the same place again shows the new file.
+    static func showExport(_ url: URL, noteTitle: String, model: AppModel) {
+        let key = "pdf:" + url.standardizedFileURL.path
+        show(key: key, title: url.lastPathComponent, size: NSSize(width: 760, height: 820), fresh: true) {
+            AnyView(ExportPreview(url: url, noteTitle: noteTitle, key: key).environmentObject(model)
                 .preferredColorScheme(Theme.scheme(model.settings)).tint(Theme.accent).font(DS.body))
         }
     }
@@ -147,6 +163,53 @@ struct FilePreview: View {
         }
         .frame(minWidth: 420, minHeight: 320)
         .onAppear { plainText = FilePreview.plainText(of: url) }
+    }
+}
+
+/// A PDF made by Export as PDF…, shown straight after it is saved. The same layout as an attached file's preview.
+struct ExportPreview: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+    let url: URL
+    let noteTitle: String
+    let key: String
+
+    /// Where the file is, as a person would say it: "Desktop", "Documents › Reports". Of a place deep down only
+    /// the last two folders are named ("… › 2026 › Reports"), so the line stays short enough to read.
+    static func place(of url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String {
+        let folder = url.deletingLastPathComponent().standardizedFileURL.path
+        let home = home.standardizedFileURL.path
+        if folder == home { return "your home folder" }
+        let parts = (folder.hasPrefix(home + "/") ? String(folder.dropFirst(home.count + 1)) : folder).split(separator: "/").map(String.init)
+        if parts.isEmpty { return "this Mac's disk" }
+        return (parts.count > 2 ? ["…"] : []).joined() + (parts.count > 2 ? " › " : "") + parts.suffix(2).joined(separator: " › ")
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "doc.richtext").foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(url.lastPathComponent).font(DS.section).lineLimit(1)
+                    Text("Saved in \(ExportPreview.place(of: url)) · from the note “\(noteTitle)”").font(DS.small).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                        .help(url.deletingLastPathComponent().path)
+                }
+                Spacer()
+                Button { model.showFileInFinder(url) } label: { Label("Show in Finder", systemImage: "folder") }
+                    .help("Open the folder this PDF was saved in, with the file selected")
+                Button { NSWorkspace.shared.open(url) } label: { Label("Open", systemImage: "arrow.up.forward.app") }
+                    .help("Open in the app this Mac uses for PDF files")
+                Button(role: .destructive) {
+                    if model.deleteExport(url) { Windows.close(key: key) }
+                } label: { Label("Delete…", systemImage: "trash") }
+                    .help("Move this PDF file to the Trash. The note is not changed.")
+            }
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(DS.bar(scheme))
+            Divider()
+            QuickLook(url: url)
+        }
+        .frame(minWidth: 480, minHeight: 360)
     }
 }
 

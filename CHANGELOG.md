@@ -4,6 +4,10 @@
 
 Colour codes, numbered lists, links between notes, a note as a PDF, and a faster app as the notes pile up.
 
+- **A PDF you export opens in a window to check it** (Dec 13 2026). Export as PDF… still asks where to save the
+  file. Once it is saved, the PDF now opens in a window of its own, like an attached file: **Show in Finder**
+  opens the folder with the file selected, **Open** opens it in your Mac's PDF app, and **Delete…** moves it to
+  the Trash (asked first; the note is not changed). Under the file's name the window says where it was saved.
 - **Fix: the panel by the clock** (Dec 13 2026). It lists your five most recently changed notes instead of six
   (and five search results). With six, the buttons along its bottom — New Note…, Open My Notes, Quit — were cut
   off. The panel keeps its size.

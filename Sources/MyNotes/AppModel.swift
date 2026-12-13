@@ -946,7 +946,22 @@ final class AppModel: ObservableObject {
         p.title = "Export “\(node.title)” as a PDF"; p.prompt = "Export"
         p.message = "Saves the note as a PDF file that opens on any computer. The note itself stays as it is."
         guard p.runModal() == .OK, let dest = p.url else { return }
-        savePDF(id, to: dest)
+        // the PDF just made is shown in a window of its own: to check it, find it in the Finder, or delete it
+        if savePDF(id, to: dest) { Windows.showExport(dest, noteTitle: node.title, model: self) }
+    }
+
+    /// Selects an exported file in the Finder (the folder it was saved in opens, with the file picked out).
+    func showFileInFinder(_ url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path) else { problem = "“\(url.lastPathComponent)” is no longer where it was saved."; return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    /// Deletes a PDF that was just exported (asked first; it goes to the Trash). The note is not touched. True
+    /// when the file is gone.
+    func deleteExport(_ url: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: url.path) else { return true }
+        guard confirm("Delete “\(url.lastPathComponent)”?", "The PDF file is moved to the Trash. The note it was made from is not changed.", "Delete") else { return false }
+        do { try store.trash(url); notice = "“\(url.lastPathComponent)” was moved to the Trash."; return true } catch { fail(error); return false }
     }
 
     /// Writes the note as a PDF at `dest` and says so. False when it could not be made.
