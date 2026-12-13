@@ -96,6 +96,16 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   (`saveNote`); `restoreVersion` copies a version's format with its body. Never parse a body without its
   format (`NoteFile.doc`), or words like "2. Call the bank" in an old note turn into a list and get renumbered.
   What other apps get on copy is `NoteTextView.writeSelection` (numbers and boxes as characters).
+- A note in a window of its own (`NoteSession`, one per note, kept in `AppModel.sessions`; Dec 13 2026): it opens
+  for reading and Edit makes it a second place to write, with auto-save and no Save button (Matt asked which; the
+  answer was "like the main window"). Both places can show the same note, so: a window saves the moment it stops
+  being the one in front (`Windows.watchWindowsInFront` → `saveEverything`), every save is shown at once in the
+  other place with its place kept (`EditorController.show`; `updateNode` → `NoteSession.refresh`, and
+  `AppModel.saved(inItsOwnWindow:)`), and text typed and not yet saved is never replaced by a refresh. Anything
+  that reads or rewrites note files calls `saveEverything()` first, not `saveNow()`. The formatting bar, the link /
+  table / versions sheets and the Format menu act on a `NoteHost` (the model for the main note, a session for a
+  window): never reach for `model.editor` from them. Unused attached files go only when the LAST place writing
+  the note is done with it.
 - Links between notes (Dec 12 2026): a link whose target is `note:<id>` (`Doc.noteLink` / `Doc.noteID`); ids
   never change, so nothing is rewritten when a note is renamed or moved, and the link's words are just words.
   Every click on a link goes through `AppModel.follow` (the reading window too): a note link → `reveal`, else the

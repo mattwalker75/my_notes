@@ -890,7 +890,7 @@ private struct NotePane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            FormatBar(editor: model.editor)
+            FormatBar(host: model, editor: model.editor)
             Divider()
             // one layout for both views, so switching keeps the same editor: in the page view the note is a sheet
             // of paper on a desk, in the plain view it fills the pane
@@ -961,8 +961,9 @@ private struct NoteHeader: View {
 }
 
 /// The formatting controls. Always at the top of the note, in both views.
+/// `host` is the note they act on: the main window's (the model) or a note in a window of its own.
 struct FormatBar: View {
-    @EnvironmentObject var model: AppModel
+    let host: any NoteHost
     @ObservedObject var editor: EditorController
     @Environment(\.colorScheme) private var scheme
 
@@ -992,7 +993,7 @@ struct FormatBar: View {
                     Button { editor.setList(.number) } label: { Label("Numbered List", systemImage: "list.number") }
                     Button { editor.setList(.check(false)) } label: { Label("Checklist", systemImage: "checklist") }
                     Divider()
-                    Button { model.untickEveryBox() } label: { Label("Untick Every Box", systemImage: "square") }
+                    Button { host.untickEveryBox() } label: { Label("Untick Every Box", systemImage: "square") }
                 } label: {
                     Label(FormatBar.listName(s.kind), systemImage: FormatBar.listSymbol(s.kind)).labelStyle(.titleAndIcon).frame(width: 92, alignment: .leading)
                 }
@@ -1010,21 +1011,21 @@ struct FormatBar: View {
                 }
                 .menuStyle(.borderlessButton).fixedSize().help("Line the paragraph up on the left, in the centre or on the right")
                 BarDivider()
-                BarButton(symbol: "link", help: "Add a link: to a web address, or to another note") { model.sheet = .link }
-                BarButton(symbol: "paperclip", help: "Attach files (or paste or drop them into the note)") { model.chooseFilesToAttach() }
+                BarButton(symbol: "link", help: "Add a link: to a web address, or to another note") { host.present(.link) }
+                BarButton(symbol: "paperclip", help: "Attach files (or paste or drop them into the note)") { host.chooseFilesToAttach() }
                 BarButton(symbol: "photo", on: editor.showPictures, help: editor.showPictures ? "Pictures are shown in the note. Click to show them as links." : "Pictures are links. Click to show them in the note.") {
-                    model.setShowPictures(!editor.showPictures)
+                    host.setShowPictures(!editor.showPictures)
                 }
                 if editor.showPictures {
-                    Slider(value: Binding(get: { Double(editor.pictureWidth) }, set: { model.setPictureWidth(Int($0)) }), in: 80...900)
+                    Slider(value: Binding(get: { Double(editor.pictureWidth) }, set: { host.setPictureWidth(Int($0)) }), in: 80...900)
                         .frame(width: 90).controlSize(.small).help("How large pictures are drawn in this note")
                 }
                 BarDivider()
-                BarButton(symbol: "clock.arrow.circlepath", help: "Earlier versions of this note") { model.sheet = .versions }
+                BarButton(symbol: "clock.arrow.circlepath", help: "Earlier versions of this note") { host.present(.versions) }
                 // just after the versions button: other things to put in a note
                 Menu {
                     Button { editor.focus(); editor.insertRule() } label: { Label("Line Across the Page", systemImage: "minus") }
-                    Button { model.sheet = .newTable } label: { Label("Table…", systemImage: "tablecells") }
+                    Button { host.present(.newTable) } label: { Label("Table…", systemImage: "tablecells") }
                     Menu {
                         ForEach(2...4, id: \.self) { n in Button("\(n) Columns") { editor.focus(); editor.insertColumns(n) } }
                     } label: { Label("Side by Side", systemImage: "rectangle.split.3x1") }

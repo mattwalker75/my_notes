@@ -24,8 +24,8 @@ struct MyNotesApp: App {
                 .font(DS.body)
                 .frame(minWidth: 900, minHeight: 280)
                 .onAppear {
-                    AppDelegate.beforeQuit = { model.leaveOpenNote() }
-                    AppDelegate.save = { model.saveNow() }
+                    AppDelegate.beforeQuit = { model.leaveEverything() }
+                    AppDelegate.save = { model.saveEverything() }
                     model.startAutomaticBackups()
                     DevHooks.run(model)
                 }
@@ -62,7 +62,7 @@ struct AppCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) { FileItems(model: model) }
         CommandGroup(replacing: .saveItem) {
-            Button("Save Now") { model.saveNow() }.keyboardShortcut("s").disabled(model.openNoteID == nil)
+            Button("Save Now") { model.saveEverything() }.keyboardShortcut("s").disabled(model.openNoteID == nil && model.sessions.isEmpty)
         }
         CommandGroup(after: .pasteboard) { FindItems(model: model) }
         CommandMenu("Format") {
@@ -89,8 +89,8 @@ private struct FileItems: View {
                 // the row selected in the folder tree, while the tree has the keys (asked first, to the Trash)
                 Button("Delete…") { if let id = model.selected { model.delete(id) } }.keyboardShortcut(.delete, modifiers: .command).disabled(!(model.treeHasKeys && model.selected != nil))
                 Divider()
-                Button("Export as PDF…") { if let id = model.openNoteID { model.exportPDF(id) } }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.openNoteID == nil)
-                Button("Print…") { if let id = model.openNoteID { model.printNote(id) } }.keyboardShortcut("p").disabled(model.openNoteID == nil)
+                Button("Export as PDF…") { if let id = model.frontNoteID { model.exportPDF(id) } }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.openNoteID == nil)
+                Button("Print…") { if let id = model.frontNoteID { model.printNote(id) } }.keyboardShortcut("p").disabled(model.openNoteID == nil)
                 Divider()
                 Button("Back Up Everything…") { model.backUp(nil) }
                 Button("Restore From a Backup…") { model.chooseBackupToRestore() }
@@ -146,39 +146,39 @@ private struct GoItems: View {
 private struct FormatStyleItems: View {
     let model: AppModel
     var body: some View {
-        Button("Bold") { model.editor.toggleBold() }.keyboardShortcut("b")
-        Button("Italic") { model.editor.toggleItalic() }.keyboardShortcut("i")
-        Button("Underline") { model.editor.toggleUnderline() }.keyboardShortcut("u")
+        Button("Bold") { model.format { $0.toggleBold() } }.keyboardShortcut("b")
+        Button("Italic") { model.format { $0.toggleItalic() } }.keyboardShortcut("i")
+        Button("Underline") { model.format { $0.toggleUnderline() } }.keyboardShortcut("u")
         Divider()
         // ⌘+ / ⌘− belong to the view scale (View menu), as in other apps; changing the text itself takes Option too
-        Button("Bigger Text") { model.editor.setSize(model.editor.state.size + 1) }.keyboardShortcut("+", modifiers: [.command, .option])
-        Button("Smaller Text") { model.editor.setSize(model.editor.state.size - 1) }.keyboardShortcut("-", modifiers: [.command, .option])
+        Button("Bigger Text") { model.format { $0.setSize($0.state.size + 1) } }.keyboardShortcut("+", modifiers: [.command, .option])
+        Button("Smaller Text") { model.format { $0.setSize($0.state.size - 1) } }.keyboardShortcut("-", modifiers: [.command, .option])
     }
 }
 
 private struct FormatParagraphItems: View {
     let model: AppModel
     var body: some View {
-        Button("Bulleted List") { model.editor.toggleBullets() }.keyboardShortcut("l", modifiers: [.command, .shift])
-        Button("Numbered List") { model.editor.toggleNumbers() }.keyboardShortcut("7", modifiers: [.command, .shift])
-        Button("Checklist") { model.editor.toggleChecklist() }.keyboardShortcut("c", modifiers: [.command, .shift])
-        Button("Untick Every Box") { model.untickEveryBox() }
-        Button("Move In") { model.editor.indent() }.keyboardShortcut("]")
-        Button("Move Out") { model.editor.outdent() }.keyboardShortcut("[")
+        Button("Bulleted List") { model.format { $0.toggleBullets() } }.keyboardShortcut("l", modifiers: [.command, .shift])
+        Button("Numbered List") { model.format { $0.toggleNumbers() } }.keyboardShortcut("7", modifiers: [.command, .shift])
+        Button("Checklist") { model.format { $0.toggleChecklist() } }.keyboardShortcut("c", modifiers: [.command, .shift])
+        Button("Untick Every Box") { model.frontHost?.untickEveryBox() }
+        Button("Move In") { model.format { $0.indent() } }.keyboardShortcut("]")
+        Button("Move Out") { model.format { $0.outdent() } }.keyboardShortcut("[")
         Divider()
-        Button("Align Left") { model.editor.setAlign(.left) }.keyboardShortcut("{", modifiers: .command)
-        Button("Centre") { model.editor.setAlign(.center) }.keyboardShortcut("|", modifiers: .command)
-        Button("Align Right") { model.editor.setAlign(.right) }.keyboardShortcut("}", modifiers: .command)
+        Button("Align Left") { model.format { $0.setAlign(.left) } }.keyboardShortcut("{", modifiers: .command)
+        Button("Centre") { model.format { $0.setAlign(.center) } }.keyboardShortcut("|", modifiers: .command)
+        Button("Align Right") { model.format { $0.setAlign(.right) } }.keyboardShortcut("}", modifiers: .command)
     }
 }
 
 private struct FormatInsertItems: View {
     let model: AppModel
     var body: some View {
-        Button("Add a Link…") { model.sheet = .link }.keyboardShortcut("k")
-        Button("Link to Another Note…") { model.sheet = .noteLink }.keyboardShortcut("k", modifiers: [.command, .option])
-        Button("Attach Files…") { model.chooseFilesToAttach() }.keyboardShortcut("a", modifiers: [.command, .shift])
-        Button("Earlier Versions…") { model.sheet = .versions }
+        Button("Add a Link…") { model.frontHost?.present(.link) }.keyboardShortcut("k")
+        Button("Link to Another Note…") { model.frontHost?.present(.noteLink) }.keyboardShortcut("k", modifiers: [.command, .option])
+        Button("Attach Files…") { model.frontHost?.chooseFilesToAttach() }.keyboardShortcut("a", modifiers: [.command, .shift])
+        Button("Earlier Versions…") { model.frontHost?.present(.versions) }
     }
 }
 
@@ -260,6 +260,7 @@ enum DevHooks {
             case "tags": if let id = model.openNoteID { model.sheet = .tags(id) }
             case "find": if let tv = model.editor.textView { FindInNote.run(.showFindInterface, in: tv) }
             case "noteWindow": if let id = model.openNoteID { Windows.showNote(id, model: model) }
+            case "noteWindowEdit": if let id = model.openNoteID { Windows.showNote(id, model: model, editing: true) }
             case "menubar":
                 // the menu bar panel can't be opened from code: for pictures, the same view in a plain window
                 let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 360), styleMask: [.titled, .closable], backing: .buffered, defer: false)

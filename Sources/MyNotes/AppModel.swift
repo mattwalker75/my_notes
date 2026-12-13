@@ -86,6 +86,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var visited: [String] = []
     @Published private(set) var visitedAt = -1
     private var retracing = false
+    /// The notes open in windows of their own, by note id (`session(for:)`).
+    private(set) var sessions: [String: NoteSession] = [:]
 
     private var saveWork: DispatchWorkItem?
     private var lastNoteInTab: [String: String] = [:]
@@ -148,6 +150,7 @@ final class AppModel: ObservableObject {
         if old.showEndOfNote != settings.showEndOfNote { editor.showEndOfNote = settings.showEndOfNote }
         if old.noteZoom != settings.noteZoom { editor.setScale(Double(settings.noteZoom) / 100) }
         if old.accent != settings.accent || old.theme != settings.theme { editor.redraw() }
+        for s in sessions.values { s.settingsChanged(from: old) }
     }
 
     private func fail(_ error: Error) { problem = error.localizedDescription }
@@ -184,6 +187,9 @@ final class AppModel: ObservableObject {
         if let s = selected, library.node(s) == nil { selected = nil }
         if let o = openNoteID, library.node(o) == nil { openNoteID = nil; openNote = nil; settings.lastNote = nil }
         expanded = expanded.intersection(Set(library.all.map(\.id)))
+        // notes in windows of their own: a note that is gone takes its window with it, the others show what
+        // their files say now (tags, and text changed from outside)
+        for (id, s) in sessions { if library.node(id)?.kind == .note { s.refresh() } else { Windows.close(key: Windows.noteKey(id)); sessions[id] = nil } }
     }
 
     func selectTab(_ id: String) {
@@ -252,6 +258,7 @@ final class AppModel: ObservableObject {
         guard id != openNoteID else { selected = id; return }
         guard let node = library.node(id), node.kind == .note else { return }
         leaveOpenNote()
+        sessions[id]?.saveNow()   // what its own window has typed is in the file before it is read here
         do {
             let file = try store.readNote(node.url)
             openNote = file; openNoteID = id; selected = id; savedAt = file.modified
@@ -293,8 +300,9 @@ final class AppModel: ObservableObject {
 
     /// The notes a link can go to, for the list in the link sheet: with nothing typed, the most recently changed;
     /// otherwise those with every word typed in their name (first) or their text. The open note is left out.
-    func notesToLink(matching words: String, limit: Int = 30) -> [Node] {
-        func usable(_ n: Node) -> Bool { n.kind == .note && n.id != openNoteID && !n.id.hasPrefix("unreadable:") }
+    func notesToLink(matching words: String, limit: Int = 30, from: String? = nil) -> [Node] {
+        let own = from ?? openNoteID
+        func usable(_ n: Node) -> Bool { n.kind == .note && n.id != own && !n.id.hasPrefix("unreadable:") }
         if Search.words(words).isEmpty {
             return Array(library.all.filter(usable).sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }.prefix(limit))
         }
@@ -351,17 +359,105 @@ final class AppModel: ObservableObject {
     func leaveOpenNote() {
         // only after a save that worked: after a failed one the file on disk doesn't know the newest links yet, and
         // the files just attached would look unused
-        guard saveNow(), let url = openNoteNode?.url else { return }
+        guard saveNow(), let id = openNoteID else { return }
+        // still being written in a window of its own: an undo there can bring a link back, so its files stay
+        // until that window is done with it
+        if sessions[id]?.editing == true { return }
+        removeUnusedAttachments(ofNote: id)
+    }
+
+    /// Removes the attached files a note's text (as saved) no longer links to. Only for a note that has just been
+    /// left, in the main window or in its own.
+    func removeUnusedAttachments(ofNote id: String) {
+        guard let url = library.node(id)?.url else { return }
         // what was just cut or copied from this note keeps its files: a paste may still bring them back or move them
         var keeping = Set<String>()
         if let clip = NoteTextView.clipboard(), clip.source == url.standardizedFileURL.path { keeping = Doc.parse(clip.markup).attachmentNames }
         store.removeUnusedAttachments(of: url, keeping: keeping)
     }
 
+    // MARK: - notes in windows of their own
+
+    /// The note in a window of its own (made when there is none yet; one per note). nil when it is not a note.
+    func session(for id: String) -> NoteSession? {
+        if let s = sessions[id] { return s }
+        guard let node = library.node(id), node.kind == .note else { return nil }
+        let s = NoteSession(noteID: id, model: self)
+        sessions[id] = s
+        return s
+    }
+
+    /// That window was closed: what was typed in it is saved, and the note is no longer open there.
+    func endSession(_ id: String) {
+        sessions[id]?.leave()
+        sessions[id] = nil
+    }
+
+    /// Saves everything typed anywhere: the main window's note and every note being written in its own window.
+    /// False when one of them could not be written.
+    @discardableResult
+    func saveEverything() -> Bool {
+        var ok = saveNow()
+        for s in sessions.values where !s.saveNow() { ok = false }
+        return ok
+    }
+
+    /// The app is quitting: every note is left as when its window is closed.
+    func leaveEverything() {
+        leaveOpenNote()
+        for s in sessions.values { s.leave() }
+    }
+
+    /// A note was saved in its own window: the tree and search know its new text, and when the same note is open
+    /// in the main window, that shows it too, at the place it was at. (Nothing typed there can be waiting: a
+    /// window saves the moment it stops being the one in front. If something is, it stays and is saved next.)
+    func saved(inItsOwnWindow id: String, doc: Doc, showPictures: Bool, pictureWidth: Int) {
+        let when = Date()
+        if id == openNoteID, !editor.dirty {
+            openNote?.body = doc.markup; openNote?.showPictures = showPictures; openNote?.pictureWidth = pictureWidth
+            if editor.showPictures != showPictures || editor.pictureWidth != pictureWidth || editor.currentDoc() != doc {
+                if editor.showPictures != showPictures { pictures.removeAll() }
+                editor.showPictures = showPictures; editor.pictureWidth = pictureWidth
+                editor.show(doc)
+            }
+            savedAt = when
+        }
+        updateNode(id) { $0.text = doc.plainText; $0.modified = when }
+    }
+
+    /// A note's file was written without an editor (an earlier version put back from the note's own window): the
+    /// tree, search and the main window, when the note is open there, take what the file says now.
+    func changedOnDisk(_ id: String) {
+        guard let node = library.node(id), node.kind == .note, let file = try? store.readNote(node.url) else { return }
+        if id == openNoteID {
+            openNote = file; savedAt = file.modified
+            editor.showPictures = file.showPictures; editor.pictureWidth = file.pictureWidth
+            editor.show(file.doc)
+        }
+        updateNode(id) { $0.text = file.doc.plainText; $0.modified = file.modified }
+    }
+
+    /// The note the menus' note commands are for: the one in the window in front when that is a note's own
+    /// window, else the main window's.
+    var frontNoteID: String? { Windows.sessionInFront(self)?.noteID ?? openNoteID }
+
+    /// Where the menus' writing commands go (Format ›, Add a Link…): the note being written in the window in
+    /// front. nil while the window in front is a note that is only being read: there is nothing to change there.
+    var frontHost: (any NoteHost)? {
+        guard let s = Windows.sessionInFront(self) else { return self }
+        return s.editing ? s : nil
+    }
+
+    /// Does one of the Format menu's changes in the note in front, or says (with the Mac's sound) that it can't.
+    func format(_ change: (EditorController) -> Void) {
+        guard let host = frontHost else { NSSound.beep(); return }
+        change(host.editor)
+    }
+
     /// Text pasted from another note: each attached file it links to is copied into the open note, and the link is
     /// pointed at the copy. A file that is no longer there keeps its (dead) link, which says so when clicked.
-    func bringAlong(_ doc: Doc, from source: String) -> Doc {
-        guard let note = openNoteNode, note.url.standardizedFileURL.path != source else { return doc }
+    func bringAlong(_ doc: Doc, from source: String, into target: Node? = nil) -> Doc {
+        guard let note = target ?? openNoteNode, note.url.standardizedFileURL.path != source else { return doc }
         let from = URL(fileURLWithPath: source, isDirectory: true)
         var out = doc, copied: [String: String] = [:]
         for i in out.paras.indices {
@@ -415,14 +511,19 @@ final class AppModel: ObservableObject {
         }
         var tabs = library.tabs
         if walk(&tabs) { library.tabs = tabs }
+        // the same note in a window of its own shows what was just written
+        sessions[id]?.refresh()
     }
 
     /// Format › Untick Every Box: the open note's checklist is ready to be used again. Says what happened, and
     /// that Undo puts the ticks back.
     func untickEveryBox() {
         guard openNoteID != nil else { return }
-        let n = editor.untickEveryBox()
-        notice = n == 0 ? "No boxes are ticked in this note." : (n == 1 ? "1 box was unticked. Undo (⌘Z) puts the tick back." : "\(n) boxes were unticked. Undo (⌘Z) puts the ticks back.")
+        notice = AppModel.untickNotice(editor.untickEveryBox())
+    }
+
+    static func untickNotice(_ n: Int) -> String {
+        n == 0 ? "No boxes are ticked in this note." : (n == 1 ? "1 box was unticked. Undo (⌘Z) puts the tick back." : "\(n) boxes were unticked. Undo (⌘Z) puts the ticks back.")
     }
 
     func setShowPictures(_ on: Bool) {
@@ -507,7 +608,7 @@ final class AppModel: ObservableObject {
 
     func rename(_ id: String, to title: String) {
         guard let node = library.node(id), title.trimmingCharacters(in: .whitespacesAndNewlines) != node.title else { return }
-        if id == openNoteID { saveNow() }
+        saveEverything()
         do {
             _ = try store.rename(node.url, to: title)
             reload()
@@ -519,7 +620,7 @@ final class AppModel: ObservableObject {
     /// on (and renamed by typing over its title); a copied directory is selected.
     func duplicate(_ id: String) {
         guard let node = library.node(id), node.kind != .tab else { return }
-        if openNoteID != nil { saveNow() }
+        saveEverything()
         do {
             let url = try store.duplicate(node.url)
             reload()
@@ -530,7 +631,7 @@ final class AppModel: ObservableObject {
 
     func setTags(_ id: String, _ tags: [String]) {
         guard let node = library.node(id) else { return }
-        if id == openNoteID { saveNow() }
+        saveEverything()
         do {
             try store.setTags(tags, of: node.url)
             reload()
@@ -579,7 +680,7 @@ final class AppModel: ObservableObject {
     /// Marks a note with a colour code (nil = none).
     func setColorCode(_ name: String?, note id: String) {
         guard let node = library.node(id), node.kind == .note else { return }
-        if id == openNoteID { saveNow() }
+        saveEverything()
         do {
             try store.setColorCode(name, of: node.url)
             reload()
@@ -596,7 +697,7 @@ final class AppModel: ObservableObject {
     /// Gives a colour code another name; its notes keep their colour. Returns why it could not be done (nil = it was).
     @discardableResult
     func renameColorCode(_ old: String, to new: String) -> String? {
-        if openNoteID != nil { saveNow() }
+        saveEverything()
         do {
             try store.renameColorCode(old, to: new)
             reload()
@@ -618,7 +719,7 @@ final class AppModel: ObservableObject {
             let notes = n == 1 ? "1 note is" : "\(n) notes are"
             guard confirm("Remove the colour code “\(code.name)”?", "\(notes) marked with it. The colour is taken off \(n == 1 ? "that note" : "those notes"); the notes themselves are not changed.", "Remove") else { return }
         }
-        if openNoteID != nil { saveNow() }
+        saveEverything()
         do { try store.removeColorCode(name) } catch { fail(error) }
         reload()
         if let id = openNoteID { openNote?.colorCode = library.node(id)?.colorCode }
@@ -649,7 +750,7 @@ final class AppModel: ObservableObject {
     /// Moves a note or directory into a tab or directory, before one of the things there (nil = at the end).
     func move(_ id: String, into parentID: String, before: String? = nil) {
         guard id != parentID, let node = library.node(id), let parent = library.node(parentID), parent.isContainer, node.kind != .tab else { return }
-        if openNoteID != nil { saveNow() }
+        saveEverything()
         do {
             _ = try store.move(node.url, into: parent.url, before: before.flatMap { library.node($0)?.url.lastPathComponent })
             reload()
@@ -700,30 +801,48 @@ final class AppModel: ObservableObject {
 
     func attach(_ urls: [URL]) {
         guard let note = openNoteNode else { return }
-        var names: [String] = [], skipped = 0
+        let result = attach(urls, to: note, in: editor)
+        if let failed = result.problem { problem = failed }
+        if result.foldersLeftOut { notice = "Folders can't be attached, only files." }
+    }
+
+    /// Copies files into a note and puts their links at the insertion point of the editor showing it (the main
+    /// window's, or the note's own window's). Says what went wrong, and whether folders were left out.
+    func attach(_ urls: [URL], to note: Node, in editor: EditorController) -> (problem: String?, foldersLeftOut: Bool) {
+        var names: [String] = [], skipped = 0, failed: String?
         for url in urls {
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else { skipped += 1; continue }
-            do { names.append(try store.attach(url, to: note.url)) } catch { fail(error) }
+            do { names.append(try store.attach(url, to: note.url)) } catch { failed = error.localizedDescription }
         }
         editor.insertFiles(names)
-        if skipped > 0 { notice = "Folders can't be attached, only files." }
+        return (failed, skipped > 0)
     }
 
     func attachPicture(_ data: Data, ext: String) {
         guard let note = openNoteNode else { return }
+        if let failed = attachPicture(data, ext: ext, to: note, in: editor) { problem = failed }
+    }
+
+    /// A picture pasted into a note: kept as a file of the note, named by when it was pasted. Returns what went wrong.
+    func attachPicture(_ data: Data, ext: String, to note: Node, in editor: EditorController) -> String? {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        do { editor.insertFiles([try store.attach(data, named: "Pasted picture \(f.string(from: Date())).\(ext)", to: note.url)]) } catch { fail(error) }
+        do { editor.insertFiles([try store.attach(data, named: "Pasted picture \(f.string(from: Date())).\(ext)", to: note.url)]); return nil }
+        catch { return error.localizedDescription }
     }
 
     func chooseFilesToAttach() {
-        guard openNoteID != nil else { return }
+        guard openNoteID != nil, let urls = AppModel.chooseFiles() else { return }
+        editor.focus()
+        attach(urls)
+    }
+
+    /// The Mac's panel for choosing files to attach (nil = cancelled).
+    static func chooseFiles() -> [URL]? {
         let p = NSOpenPanel()
         p.allowsMultipleSelection = true; p.canChooseDirectories = false
         p.title = "Attach Files"; p.message = "The files are copied into the note. The originals stay where they are."; p.prompt = "Attach"
-        guard p.runModal() == .OK else { return }
-        editor.focus()
-        attach(p.urls)
+        return p.runModal() == .OK ? p.urls : nil
     }
 
     func attachmentURL(_ name: String, note id: String? = nil) -> URL? {
@@ -749,6 +868,7 @@ final class AppModel: ObservableObject {
     func deleteAttachment(_ name: String, note id: String) -> Bool {
         guard let node = library.node(id) else { return false }
         guard confirm("Delete “\(name)” from this note?", "The file is moved to the Trash and its link is taken out of the note.", "Delete") else { return false }
+        sessions[id]?.saveNow()
         do {
             if id == openNoteID && editor.hasView { editor.removeLinks(toFile: name); saveNow() }
             else {
@@ -782,6 +902,7 @@ final class AppModel: ObservableObject {
     @discardableResult
     func tick(note id: String, paragraph number: Int, done: Bool, words: String) -> Bool {
         guard let node = library.node(id), node.kind == .note else { return false }
+        sessions[id]?.saveNow()
         if id == openNoteID && editor.hasView {
             guard editor.setCheck(paragraph: number, done: done, words: words) else { return false }
             return saveNow()
@@ -803,7 +924,7 @@ final class AppModel: ObservableObject {
     /// A note laid out for paper (what it says on disk now; the open note is saved first).
     func page(of id: String) -> (view: PrintTextView, paper: NSPrintInfo)? {
         guard let node = library.node(id), node.kind == .note else { return nil }
-        if id == openNoteID { saveNow() }
+        saveEverything()
         guard let file = try? store.readNote(node.url) else { return nil }
         let place = library.trail(to: id).dropLast().map(\.title).joined(separator: " › ")
         let store = self.store, url = node.url
@@ -864,7 +985,7 @@ final class AppModel: ObservableObject {
 
     func restore(_ v: NoteVersion) {
         guard let node = openNoteNode else { return }
-        saveNow()
+        saveEverything()
         do {
             try store.restoreVersion(v, of: node.url, keepVersions: settings.versionsToKeep)
             let file = try store.readNote(node.url)
@@ -923,7 +1044,7 @@ final class AppModel: ObservableObject {
 
     /// Backs up one item (nil = everything) to a file the person chooses.
     func backUp(_ id: String?) {
-        saveNow()
+        saveEverything()
         let node = id.flatMap { library.node($0) }
         let p = NSSavePanel()
         p.nameFieldStringValue = Backup.suggestedName(title: node?.title)
@@ -954,7 +1075,7 @@ final class AppModel: ObservableObject {
     }
 
     func restore(_ zip: URL, mode: RestoreMode) {
-        saveNow()
+        saveEverything()
         let root = store.root
         busy = "Restoring…"
         Task.detached {
@@ -1003,7 +1124,7 @@ final class AppModel: ObservableObject {
     func runAutomaticBackupIfDue(force: Bool = false) {
         guard force || Backup.isDue(settings) else { return }
         if let why = backupFolderProblem(backupFolder) { if force || !warnedAboutBackupFolder { problem = why; warnedAboutBackupFolder = true }; return }
-        saveNow()
+        saveEverything()
         let root = store.root, folder = backupFolder, keep = settings.backupsToKeep
         Task.detached {
             let result = Result { try Backup.runAutomatic(root: root, folder: folder, keep: keep) }
@@ -1019,4 +1140,9 @@ final class AppModel: ObservableObject {
     }
 
     var automaticBackups: [URL] { Backup.automatic(in: backupFolder) }
+}
+
+extension AppModel: NoteHost {
+    var hostedNoteID: String? { openNoteID }
+    func present(_ sheet: Sheet) { self.sheet = sheet }
 }

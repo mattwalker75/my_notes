@@ -181,9 +181,17 @@ another note, and the file is copied into that note as well.
 
 ## A note in its own window
 
-Right-click a note › **Open in a New Window** (or Shift-Command-O for the open note). It is for reading beside
+Right-click a note › **Open in a New Window** (or Shift-Command-O for the open note). It opens for reading beside
 something else: links and files in it still open, and checkboxes can be ticked and unticked there (the note is
-saved straight away). Nothing else can be changed in that window.
+saved straight away).
+
+To change the note there, click **Edit** at the top right of that window. The formatting bar appears along the
+top and you can type, as in the main window. There is no Save button: the note saves by itself a moment after you
+stop typing, and when you click another window, close this one or quit. Click **Done** (where Edit was) and the
+window shows the note for reading again.
+
+The same note can be open in the main window at the same time. What you change in one shows in the other as soon
+as it is saved, so it does not matter which one you type in.
 
 ## A note as a PDF, or on paper
 

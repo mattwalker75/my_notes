@@ -4,6 +4,13 @@
 
 Colour codes, numbered lists, links between notes, a note as a PDF, and a faster app as the notes pile up.
 
+- **Edit a note in its own window** (Dec 13 2026). A note opened with Open in a New Window still opens for
+  reading, and now has an **Edit** button at the top right. Click it and you can change the note there: the
+  formatting bar appears along the top, and Edit becomes **Done**, which makes the window a place to read again.
+  There is no Save button: it saves by itself like the main window does — a moment after you stop typing, and
+  when you click another window, close this one or quit. If the same note is also open in the main window, each
+  shows what the other saved straight away, so nothing typed in one is lost to the other. While a note's own
+  window is in front, the Format menu, ⌘K, Print and Export as PDF are for that note.
 - **Colour codes for notes** (Dec 11 2026). In Settings › Colour Codes you make your own: a colour and a name for
   it, such as blue for "Current work". Right-click a note › Colour Code to mark it (or use the menu under the open
   note's title); No Colour takes it off. A marked note's whole row in the folder tree is tinted in its colour.

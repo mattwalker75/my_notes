@@ -1,5 +1,6 @@
-// The separate windows: an attached file's preview (with Download and Delete), and a note opened on its own to read.
-// Each can be moved around freely; opening the same thing twice brings its window forward.
+// The separate windows: an attached file's preview (with Download and Delete), and a note opened on its own — to
+// read, and after Edit to write in. Each can be moved around freely; opening the same thing twice brings its
+// window forward.
 import SwiftUI
 import AppKit
 import Quartz
@@ -10,7 +11,7 @@ enum Windows {
     private static var open: [String: NSWindow] = [:]
     private static var closers: [String: NSObjectProtocol] = [:]
 
-    private static func show(key: String, title: String, size: NSSize, content: () -> AnyView) {
+    private static func show(key: String, title: String, size: NSSize, onClose: (@MainActor () -> Void)? = nil, content: () -> AnyView) {
         if let w = open[key] { w.makeKeyAndOrderFront(nil); return }
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         w.title = title
@@ -24,6 +25,7 @@ enum Windows {
         open[key] = w
         closers[key] = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
             Task { @MainActor in
+                onClose?()
                 open[key] = nil
                 if let c = closers.removeValue(forKey: key) { NotificationCenter.default.removeObserver(c) }
             }
@@ -41,11 +43,38 @@ enum Windows {
         }
     }
 
-    static func showNote(_ id: String, model: AppModel) {
-        guard let node = model.library.node(id), node.kind == .note else { return }
-        show(key: "note:" + id, title: node.title, size: NSSize(width: 680, height: 720)) {
-            AnyView(NoteReader(noteID: id).environmentObject(model)
+    static func noteKey(_ id: String) -> String { "note:" + id }
+
+    /// A note in a window of its own. It opens for reading; `editing` opens it ready to be written in.
+    static func showNote(_ id: String, model: AppModel, editing: Bool = false) {
+        guard let node = model.library.node(id), node.kind == .note, let session = model.session(for: id) else { return }
+        watchWindowsInFront(model)
+        show(key: noteKey(id), title: node.title, size: NSSize(width: 840, height: 720), onClose: { [weak model] in model?.endSession(id) }) {
+            AnyView(NoteWindow(session: session).environmentObject(model)
                 .preferredColorScheme(Theme.scheme(model.settings)).tint(Theme.accent).font(DS.body))
+        }
+        if editing { session.setEditing(true) }
+    }
+
+    /// The note whose own window is in front (a sheet on it counts as that window), nil when another window is.
+    static func sessionInFront(_ model: AppModel) -> NoteSession? {
+        guard let key = NSApplication.shared.keyWindow else { return nil }
+        let window = key.sheetParent ?? key
+        guard let found = open.first(where: { $0.value === window && $0.key.hasPrefix("note:") }) else { return nil }
+        return model.sessions[String(found.key.dropFirst(5))]
+    }
+
+    private static var frontWatcher: NSObjectProtocol?
+    private static weak var watched: AppModel?
+
+    /// From the first note opened in its own window on: a window that stops being the one in front saves what was
+    /// typed in it there and then. Only the window in front can be typed in, so two windows showing the same note
+    /// never both hold words that are not saved yet (see `NoteSession`).
+    static func watchWindowsInFront(_ model: AppModel) {
+        watched = model
+        guard frontWatcher == nil else { return }
+        frontWatcher = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated { _ = watched?.saveEverything() }
         }
     }
 }
@@ -121,52 +150,74 @@ struct FilePreview: View {
     }
 }
 
-/// A note in a window of its own, for reading: its links and files still open, and its checkboxes still tick.
-private struct NoteReader: View {
+/// A note in a window of its own. It opens for reading: its links and files open, and its checkboxes tick. Edit
+/// (top right) makes it a place to write, with the formatting bar; Done makes it a place to read again. It saves
+/// by itself, like the note in the main window.
+struct NoteWindow: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject var session: NoteSession
     @Environment(\.colorScheme) private var scheme
-    let noteID: String
-    @StateObject private var reader = EditorController()
-    @State private var file: NoteFile?
+    private static let time: DateFormatter = { let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short; f.doesRelativeDateFormatting = true; return f }()
 
     var body: some View {
+        let id = session.noteID
         VStack(alignment: .leading, spacing: 0) {
+            // one strip in both states, so the note does not jump when Edit is pressed
+            HStack(spacing: 0) {
+                if session.editing {
+                    FormatBar(host: session, editor: session.editor)
+                } else {
+                    Label("Reading", systemImage: "eye").font(DS.small).foregroundStyle(.secondary).padding(.leading, 14)
+                    Spacer(minLength: 8)
+                }
+                Divider().frame(height: 18).opacity(session.editing ? 1 : 0)
+                Group {
+                    if session.editing {
+                        Button { session.setEditing(false) } label: { Label("Done", systemImage: "checkmark").labelStyle(.titleAndIcon) }
+                            .buttonStyle(.borderedProminent)
+                            .help("Stop editing here. The note is saved, and this window shows it for reading again.")
+                    } else {
+                        Button { if session.setEditing(true) { DispatchQueue.main.async { session.editor.focus() } } } label: { Label("Edit", systemImage: "pencil").labelStyle(.titleAndIcon) }
+                            .disabled(session.file == nil)
+                            .help("Change this note here. It saves by itself as you type, like in the main window.")
+                    }
+                }
+                .controlSize(.small).padding(.horizontal, 12)
+            }
+            .frame(height: 36)
+            .background(DS.bar(scheme))
+            Divider()
             VStack(alignment: .leading, spacing: 6) {
-                Text(model.library.trail(to: noteID).dropLast().map(\.title).joined(separator: " › ")).font(DS.small).foregroundStyle(.secondary)
-                Text(model.library.node(noteID)?.title ?? file?.title ?? "").font(DS.title)
-                if let tags = file?.tags, !tags.isEmpty { HStack(spacing: 6) { ForEach(tags, id: \.self) { TagChip(text: $0) } } }
+                Text(model.library.trail(to: id).dropLast().map(\.title).joined(separator: " › ")).font(DS.small).foregroundStyle(.secondary).lineLimit(1)
+                Text(model.library.node(id)?.title ?? session.file?.title ?? "").font(DS.title)
+                HStack(spacing: 6) {
+                    ForEach(session.file?.tags ?? [], id: \.self) { TagChip(text: $0) }
+                    Spacer()
+                    if session.editing, let saved = session.savedAt {
+                        Text("Saved \(NoteWindow.time.string(from: saved))").font(DS.small).foregroundStyle(.secondary)
+                    }
+                }
             }
             .padding(.horizontal, 28).padding(.top, 22).padding(.bottom, 4)
-            NoteEditorView(controller: reader, editable: false)
+            NoteEditorView(controller: session.editor, editable: session.editing)
         }
         .background(DS.noteGround(scheme))
-        .frame(minWidth: 380, minHeight: 300)
-        .onAppear(perform: load)
-        // the note was saved again in the main window: show what it says now
-        .onChange(of: model.library.node(noteID)?.modified) { _, _ in load() }
-        .onChange(of: model.settings.noteZoom) { _, _ in load() }
-        .onChange(of: model.settings.showEndOfNote) { _, on in reader.showEndOfNote = on }
-    }
-
-    private func load() {
-        guard let node = model.library.node(noteID), let f = try? model.store.readNote(node.url) else { return }
-        let standard = TextStandard(face: model.settings.standardFace, size: model.settings.standardSize, scale: Double(model.settings.noteZoom) / 100)
-        // already showing exactly this (a box was just ticked here): leave it, so the place in the note is kept
-        if file != nil, reader.hasView, reader.standard == standard, reader.showPictures == f.showPictures, reader.pictureWidth == f.pictureWidth,
-           reader.currentDoc() == f.doc { file = f; return }
-        file = f
-        reader.standard = standard
-        reader.showPictures = f.showPictures; reader.pictureWidth = f.pictureWidth
-        reader.showEndOfNote = model.settings.showEndOfNote
-        let store = model.store, url = node.url
-        reader.pictureProvider = { name in RichText.isPicture(name) ? NSImage(contentsOf: store.attachmentURL(name, of: url)) : nil }
-        reader.onOpenFile = { name in model.preview(name, note: noteID) }
-        reader.onOpenLink = { model.follow($0) }
-        reader.noteTitle = { model.noteTitle($0) }
-        // checkboxes tick here too; if the note has changed under this window, show what it says now instead
-        reader.onTick = { number, done, words in
-            if !model.tick(note: noteID, paragraph: number, done: done, words: words) { file = nil; load() }
+        .frame(minWidth: 420, minHeight: 300)
+        .sheet(item: $session.sheet) { SheetView(sheet: $0, host: session) }
+        .alert("My Notes", isPresented: Binding(get: { session.problem != nil }, set: { if !$0 { session.problem = nil } })) {
+            Button("OK") { session.problem = nil }
+        } message: { Text(session.problem ?? "") }
+        .overlay(alignment: .bottom) {
+            if let notice = session.notice {
+                Text(notice).font(DS.secondary)
+                    .padding(.horizontal, 14).padding(.vertical, 8).background(.regularMaterial, in: Capsule())
+                    .onTapGesture { session.notice = nil }
+                    .task(id: notice) {
+                        try? await Task.sleep(nanoseconds: 6_000_000_000)
+                        if session.notice == notice { session.notice = nil }
+                    }
+                    .padding(.bottom, 14)
+            }
         }
-        reader.load(f.doc)
     }
 }

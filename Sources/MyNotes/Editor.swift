@@ -1592,6 +1592,32 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     /// Called once the text has been saved.
     func markSaved(_ doc: Doc) { dirty = false; shadow = doc }
 
+    /// Shows this text in place of what is there and keeps the place in the note: the same note was changed and
+    /// saved somewhere else (its own window, or the main one). Nothing to undo back to, as after `load`.
+    func show(_ doc: Doc) {
+        shadow = doc
+        dirty = false
+        guard let tv = textView, let ts = tv.textStorage else { return }
+        let sel = tv.selectedRange(), visible = tv.visibleRect.origin
+        loading = true
+        ts.setAttributedString(render(doc))
+        tv.undoManager?.removeAllActions()
+        loading = false
+        dirty = false
+        tv.setSelectedRange(NSRange(location: min(sel.location, ts.length), length: 0))
+        if let lm = tv.layoutManager, let tc = tv.textContainer { lm.ensureLayout(for: tc) }
+        tv.scroll(visible)
+        refreshState()
+    }
+
+    /// Reading becomes writing, or writing becomes reading again (a note in a window of its own). What was done
+    /// while writing can't be undone once the note is only read: Undo would change words nobody can type in.
+    func setEditable(_ on: Bool) {
+        guard let tv = textView, tv.isEditable != on else { return }
+        tv.isEditable = on
+        if !on { tv.undoManager?.removeAllActions() }
+    }
+
     /// Draws the same text again (after "show pictures" or their size changed), keeping the place.
     func redraw() {
         guard let tv = textView, let ts = tv.textStorage else { return }

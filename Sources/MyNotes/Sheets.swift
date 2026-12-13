@@ -5,6 +5,8 @@ import MyNotesCore
 struct SheetView: View {
     @EnvironmentObject var model: AppModel
     let sheet: Sheet
+    /// The note the sheet is for, when it is one in a window of its own (nil = the main window's note).
+    var host: (any NoteHost)?
 
     var body: some View {
         switch sheet {
@@ -24,12 +26,12 @@ struct SheetView: View {
                               : model.nameProblem(name, kind: node.kind, in: model.library.parent(of: id)?.id, except: id)
                       }) { model.rename(id, to: $0) }
         case .tags(let id): TagsSheet(id: id)
-        case .link: LinkSheet()
-        case .noteLink: LinkSheet(startAtNote: true)
-        case .editLink(let index): LinkSheet(editing: index)
-        case .versions: VersionsSheet()
-        case .newTable: TableSheet(editing: nil)
-        case .tableSize(let index): TableSheet(editing: index)
+        case .link: LinkSheet(host: host ?? model)
+        case .noteLink: LinkSheet(host: host ?? model, startAtNote: true)
+        case .editLink(let index): LinkSheet(host: host ?? model, editing: index)
+        case .versions: VersionsSheet(host: host ?? model)
+        case .newTable: TableSheet(host: host ?? model, editing: nil)
+        case .tableSize(let index): TableSheet(host: host ?? model, editing: index)
         case .restore(let url, let info): RestoreSheet(zip: url, info: info)
         }
     }
@@ -126,6 +128,8 @@ private struct TagsSheet: View {
 /// attached file's link always goes to its file, so only its name can change.
 private struct LinkSheet: View {
     @EnvironmentObject var model: AppModel
+    /// The note this is for: the main window's, or one in a window of its own.
+    let host: any NoteHost
     @Environment(\.dismiss) private var dismiss
     var editing: Int?
     /// Opened from "Link to Another Note…": the sheet starts at the list of notes.
@@ -140,7 +144,7 @@ private struct LinkSheet: View {
     @FocusState private var focus: Int?
 
     var body: some View {
-        let notes = toNote && fileName == nil ? model.notesToLink(matching: noteWords) : []
+        let notes = toNote && fileName == nil ? model.notesToLink(matching: noteWords, from: host.hostedNoteID) : []
         SheetFrame(title: editing == nil ? "Add a Link" : (fileName == nil ? "Edit Link" : "Edit Name"), width: 460) {
             if fileName == nil {
                 Picker("", selection: $toNote) {
@@ -181,20 +185,20 @@ private struct LinkSheet: View {
             }
         }
         .onAppear {
-            if let editing, let info = model.editor.linkInfo(at: editing) {
+            if let editing, let info = host.editor.linkInfo(at: editing) {
                 name = info.name; fileName = info.fileName
                 if let id = Doc.noteID(info.target) { toNote = true; pickedNote = id } else { address = info.fileName == nil ? info.target : "" }
                 focus = 0
                 return
             }
-            name = model.editor.selectedText.trimmingCharacters(in: .whitespacesAndNewlines)
+            name = host.editor.selectedText.trimmingCharacters(in: .whitespacesAndNewlines)
             toNote = startAtNote
             if let s = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), s.hasPrefix("http://") || s.hasPrefix("https://"), !s.contains(" ") { address = s }
             focus = toNote ? 2 : (name.isEmpty ? 0 : 1)
         }
         .onChange(of: toNote) { _, now in if fileName == nil { focus = now ? 2 : 1 } }
         // typing narrows the list, and the note at the top of it is the one Return takes
-        .onChange(of: noteWords) { _, words in if !Search.words(words).isEmpty { pickedNote = model.notesToLink(matching: words).first?.id } }
+        .onChange(of: noteWords) { _, words in if !Search.words(words).isEmpty { pickedNote = model.notesToLink(matching: words, from: host.hostedNoteID).first?.id } }
     }
 
     /// Where the link will go, as it is kept: "example.com" → "https://example.com", "localhost:3030" →
@@ -206,9 +210,9 @@ private struct LinkSheet: View {
         var shown = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if shown.isEmpty, fileName == nil, toNote, let id = pickedNote { shown = model.noteTitle(id) ?? "" }
         dismiss()
-        model.editor.focus()
-        if let editing { model.editor.changeLink(at: editing, name: shown, target: fileName == nil ? target : nil) }
-        else if let target { model.editor.insertLink(name: shown, target: target) }
+        host.editor.focus()
+        if let editing { host.editor.changeLink(at: editing, name: shown, target: fileName == nil ? target : nil) }
+        else if let target { host.editor.insertLink(name: shown, target: target) }
     }
 }
 
@@ -256,6 +260,8 @@ private struct NoteList: View {
 /// added or taken away at the end. Single rows and columns are added and removed from the table's right-click menu.
 private struct TableSheet: View {
     @EnvironmentObject var model: AppModel
+    /// The note this is for: the main window's, or one in a window of its own.
+    let host: any NoteHost
     @Environment(\.dismiss) private var dismiss
     var editing: Int?
     @State private var rows = 3
@@ -290,20 +296,22 @@ private struct TableSheet: View {
                 Button(editing == nil ? "Add" : "Save") {
                     let r = min(max(rows, 1), NoteTable.maxRows), c = min(max(columns, 1), NoteTable.maxColumns)
                     dismiss()
-                    model.editor.focus()
-                    if let editing { model.editor.resizeTable(at: editing, rows: r, columns: c) } else { model.editor.insertTable(rows: r, columns: c) }
+                    host.editor.focus()
+                    if let editing { host.editor.resizeTable(at: editing, rows: r, columns: c) } else { host.editor.insertTable(rows: r, columns: c) }
                 }
                 .keyboardShortcut(.defaultAction)
             }
         }
         .onAppear {
-            if let editing, let size = model.editor.tableSize(at: editing) { rows = size.rows; columns = size.columns; had = size }
+            if let editing, let size = host.editor.tableSize(at: editing) { rows = size.rows; columns = size.columns; had = size }
         }
     }
 }
 
 private struct VersionsSheet: View {
     @EnvironmentObject var model: AppModel
+    /// The note this is for: the main window's, or one in a window of its own.
+    let host: any NoteHost
     @Environment(\.dismiss) private var dismiss
     /// Read from the disk when the sheet opens and after each restore or delete.
     @State private var versions: [NoteVersion] = []
@@ -353,7 +361,7 @@ private struct VersionsSheet: View {
     }
 
     private func reload(select id: String?) {
-        versions = model.versions
+        versions = host.versions
         picked = versions.first { $0.id == id } ?? versions.first
     }
 
@@ -363,8 +371,8 @@ private struct VersionsSheet: View {
         guard let v = picked else { return }
         let when = VersionsSheet.time.string(from: v.date)
         let before = Set(versions.map(\.id))
-        model.restore(v)
-        versions = model.versions
+        host.restore(v)
+        versions = host.versions
         let added = versions.first { !before.contains($0.id) }
         picked = added ?? versions.first
         said = added == nil ? "The note already said what the version from \(when) says."
@@ -375,7 +383,7 @@ private struct VersionsSheet: View {
         guard let v = picked, let i = versions.firstIndex(of: v) else { return }
         guard model.deleteVersion(v, when: VersionsSheet.time.string(from: v.date)) else { return }
         said = nil
-        versions = model.versions
+        versions = host.versions
         picked = versions.isEmpty ? nil : versions[min(i, versions.count - 1)]
     }
 }
