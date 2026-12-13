@@ -4,6 +4,14 @@
 
 Colour codes, numbered lists, links between notes, a note as a PDF, and a faster app as the notes pile up.
 
+- **Fix: a picture as the last line of a note** (Dec 13 2026). Switching pictures on and off (the picture button
+  in the bar) with a picture at the very end of a note left the window in a muddle: the note stayed scrolled past
+  its own end, with nothing drawn under "End of note" and sometimes part of the picture still showing, until
+  something made the window draw again. The note now takes its new height straight away, stays where you were
+  looking, and is drawn afresh whenever its whole text is put in again (another note opened, pictures switched,
+  another size). Also: the "End of note" line and the shading under it were cut off a little short of the pane's
+  sides in any note with words in it, and ran the whole width only in an empty note; they now run the whole width
+  everywhere, as they were meant to.
 - **Edit a note in its own window** (Dec 13 2026). A note opened with Open in a New Window still opens for
   reading, and now has an **Edit** button at the top right. Click it and you can change the note there: the
   formatting bar appears along the top, and Edit becomes **Done**, which makes the window a place to read again.

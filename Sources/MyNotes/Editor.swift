@@ -57,7 +57,12 @@ final class NoteTextView: NSTextView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        // the text's own drawing narrows what can be drawn on to the text's column and leaves it so: with words in
+        // the note, the mark below was cut off 24 points short of the pane's sides, while in an empty note it ran
+        // the whole width (found Dec 13 2026). What the text narrowed is put back before the mark is drawn.
+        NSGraphicsContext.saveGraphicsState()
         super.draw(dirtyRect)
+        NSGraphicsContext.restoreGraphicsState()
         guard controller?.showEndOfNote ?? false, let r = endMarkRect(), dirtyRect.maxY >= r.minY - 4 else { return }
         // everything below the mark is tinted, down to the bottom of the pane: past here there is no note
         let midLine = (r.minY + r.height / 2).rounded()
@@ -84,6 +89,8 @@ final class NoteTextView: NSTextView {
     /// (there since 1.0; found Dec 12 2026). Until the person does something in the note, a change of size leaves
     /// the text where it was.
     override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize != frame.size
+        defer { if changed { drawAllAgain() } }
         guard controller?.settling == true, let clip = enclosingScrollView?.contentView else { super.setFrameSize(newSize); return }
         let before = clip.bounds.origin
         super.setFrameSize(newSize)
@@ -91,6 +98,30 @@ final class NoteTextView: NSTextView {
             clip.scroll(to: before)
             enclosingScrollView?.reflectScrolledClipView(clip)
         }
+    }
+
+    /// Everything the view shows is drawn again. The text draws only the lines that changed, which is not enough
+    /// here: the end-of-note mark and the shading under it are drawn below the last line, and a picture can be
+    /// taller than the line that takes its place. Whenever the whole text is put in again (another note, pictures
+    /// switched on or off, another size) or the view changes size, what was drawn before must all go — or parts of
+    /// a picture and of the old mark stay on screen (seen by Matt, Dec 13 2026).
+    func drawAllAgain() {
+        needsDisplay = true
+        enclosingScrollView?.contentView.needsDisplay = true
+    }
+
+    /// After the whole text was put in again in place (pictures switched on or off, the same note saved somewhere
+    /// else): the view takes the height of the new text now, not at some later pass, and goes back to the place it
+    /// was at — as near as the new text allows. A note that had just become shorter (a tall picture at its end
+    /// turned into a one-line link) otherwise stayed scrolled past its own end, with nothing drawn under it.
+    func keepPlace(_ origin: NSPoint) {
+        if let lm = layoutManager, let tc = textContainer { lm.ensureLayout(for: tc) }
+        sizeToFit()
+        let pane = enclosingScrollView?.contentView
+        let furthest = max(0, frame.height - (pane?.bounds.height ?? frame.height))
+        scroll(NSPoint(x: origin.x, y: min(max(origin.y, 0), furthest)))
+        if let pane { enclosingScrollView?.reflectScrolledClipView(pane) }
+        drawAllAgain()
     }
 
     override func viewWillStartLiveResize() { controller?.settling = false; super.viewWillStartLiveResize() }
@@ -1574,6 +1605,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         settling = true
         loading = false
         dirty = false
+        tv.drawAllAgain()
         refreshState()
     }
 
@@ -1605,8 +1637,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         loading = false
         dirty = false
         tv.setSelectedRange(NSRange(location: min(sel.location, ts.length), length: 0))
-        if let lm = tv.layoutManager, let tc = tv.textContainer { lm.ensureLayout(for: tc) }
-        tv.scroll(visible)
+        tv.keepPlace(visible)
         refreshState()
     }
 
@@ -1629,7 +1660,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         loading = false
         dirty = wasDirty
         tv.setSelectedRange(NSRange(location: min(sel.location, ts.length), length: 0))
-        tv.scroll(visible)
+        tv.keepPlace(visible)
     }
 
     /// Draws the note larger or smaller (1 = actual size). The text itself, and what is saved, do not change.
@@ -1646,6 +1677,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         tv.typingAttributes = baseTyping()
         tv.setSelectedRange(NSRange(location: min(sel.location, ts.length), length: 0))
         tv.scrollRangeToVisible(tv.selectedRange())
+        tv.drawAllAgain()
         refreshState()
     }
 

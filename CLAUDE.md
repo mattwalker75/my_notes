@@ -106,6 +106,13 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   table / versions sheets and the Format menu act on a `NoteHost` (the model for the main note, a session for a
   window): never reach for `model.editor` from them. Unused attached files go only when the LAST place writing
   the note is done with it.
+- Drawing below the text (Dec 13 2026): the end-of-note mark and its shading are drawn by `NoteTextView.draw`
+  under the last line, outside anything TextKit knows to redraw. So (1) every place that puts the whole text in
+  again ends with `drawAllAgain()` — `apply`, `setScale`, and `keepPlace` for `redraw` / `show`, which also gives
+  the view its new height at once and clamps the scroll (a tall picture turning into a one-line link left the
+  note scrolled past its end); (2) `super.draw` is wrapped in save / restore graphics state, because NSTextView
+  leaves the clip narrowed to the text's column and the mark was cut 24 points short at both sides. `MYNOTES_SNAP`
+  draws afresh and so can NOT show stale drawing; to see what is really on screen, capture the window itself.
 - Links between notes (Dec 12 2026): a link whose target is `note:<id>` (`Doc.noteLink` / `Doc.noteID`); ids
   never change, so nothing is rewritten when a note is renamed or moved, and the link's words are just words.
   Every click on a link goes through `AppModel.follow` (the reading window too): a note link → `reveal`, else the
