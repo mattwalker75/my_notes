@@ -60,7 +60,9 @@ struct MenuBarPanel: View {
         .onAppear { searching = true }
     }
 
-    static let shown = 6
+    /// How many notes (or search results) the panel lists. Five: with six, rows that say where the note is no
+    /// longer fitted the panel's fixed height and the buttons at the bottom were cut off (Matt, Dec 13 2026).
+    static let shown = 5
     static let height: CGFloat = 400
     private var hits: [SearchHit] { Search.run(query, in: model.library, limit: 50) }
     private var recent: [Node] { MenuBarPanel.recent(model.library) }

@@ -208,7 +208,7 @@ Turn on **Settings › General › Show My Notes by the clock in the menu bar** 
 top right of the screen while My Notes is open, also when its window is closed. Click it for a panel with:
 
 - a **search box** (the same search as in the window; Return opens the first result);
-- your six most **recently changed notes** (the main window's clock button shows ten);
+- your five most **recently changed notes** (the main window's clock button shows ten);
 - **New Note…**, **Open My Notes** and **Quit**.
 
 Clicking a note or a result brings My Notes forward with that note open. It is off until you turn it on.

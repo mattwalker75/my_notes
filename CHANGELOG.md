@@ -4,6 +4,9 @@
 
 Colour codes, numbered lists, links between notes, a note as a PDF, and a faster app as the notes pile up.
 
+- **Fix: the panel by the clock** (Dec 13 2026). It lists your five most recently changed notes instead of six
+  (and five search results). With six, the buttons along its bottom — New Note…, Open My Notes, Quit — were cut
+  off. The panel keeps its size.
 - **Fix: a picture as the last line of a note** (Dec 13 2026). Switching pictures on and off (the picture button
   in the bar) with a picture at the very end of a note left the window in a muddle: the note stayed scrolled past
   its own end, with nothing drawn under "End of note" and sometimes part of the picture still showing, until
