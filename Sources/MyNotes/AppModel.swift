@@ -531,6 +531,7 @@ final class AppModel: ObservableObject {
         editor.showPictures = on
         editor.redraw(); saveNow()
         objectWillChange.send()
+        editor.objectWillChange.send()   // the formatting bar watches the editor: its picture button and size control
     }
 
     func setPictureWidth(_ width: Int) {
@@ -538,6 +539,7 @@ final class AppModel: ObservableObject {
         editor.pictureWidth = min(max(width, NoteFile.pictureWidths.lowerBound), NoteFile.pictureWidths.upperBound)
         editor.redraw(); scheduleSaveOfSettings()
         objectWillChange.send()
+        editor.objectWillChange.send()
     }
 
     private func scheduleSaveOfSettings() {

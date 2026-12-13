@@ -3,6 +3,7 @@
 import XCTest
 import AppKit
 import SwiftUI
+import Combine
 @testable import MyNotes
 @testable import MyNotesCore
 
@@ -347,5 +348,24 @@ final class NoteWindowTests: XCTestCase {
         XCTAssertFalse(s.editing, "a click on Done stops it")
         XCTAssertFalse(tv.isEditable)
         XCTAssertEqual(try onDisk(m, id), words("typed first line", "second line"))
+    }
+
+    // MARK: - the formatting bar, now shared by both windows
+
+    func testTheFormattingBarHearsWhenPicturesAreSwitchedOnOrOff() throws {
+        let m = try makeModel()
+        _ = try editor(m.editor)
+        m.createNote("Pictures", in: try XCTUnwrap(m.currentTab).id)
+        // the bar watches the editor (not the whole model): its picture button and size control follow this
+        var heard = 0
+        let watch = m.editor.objectWillChange.sink { heard += 1 }
+        let was = m.editor.showPictures
+        m.setShowPictures(!was)
+        XCTAssertEqual(m.editor.showPictures, !was)
+        XCTAssertGreaterThan(heard, 0)
+        heard = 0
+        m.setPictureWidth(240)
+        XCTAssertGreaterThan(heard, 0)
+        watch.cancel()
     }
 }
