@@ -1,6 +1,9 @@
 # Changelog
 
-## After 1.3.0 (no version number yet)
+## 1.4.0 — Dec 15 2026
+
+A user guide inside the app, a quick note from any app, every note with one colour code or tag in one list, and
+a plain word when the notes folder is not where it was or a note can't be saved.
 
 - **Help › My Notes Help: the user guide in a window of its own, with pictures** (Dec 15 2026). The guide is now 22
   short pages instead of one long document: what My Notes is, the window at a glance, tabs and directories,

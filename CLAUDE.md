@@ -195,7 +195,8 @@ the person sees.
   brings the app or its main window forward; Esc and ⌘Return are caught in `QuickNotePanel.sendEvent`, before
   the text box. Tests set `QuickNoteWindow.orderFront = { _ in }`.
 - The user guide and Help › My Notes Help (Dec 15 2026; Matt asked for "a well formatted user guide with some
-  picture references"): the guide is the pages in `Help/` — plain Markdown, one short page per topic, `index.md`
+  picture references", and on seeing it: "I love the help notes", so keep this form — short pages, pictures from
+  the app): the guide is the pages in `Help/` — plain Markdown, one short page per topic, `index.md`
   their groups and order, `pictures/` their pictures — and there is no other guide: what was Docs/Using.md and
   Docs/Backups.md is these pages. So anything the person can see is written up in a Help page (a new page is
   listed in `index.md`), using only what `HelpMarkdown` draws: headings, paragraphs, lists, `>` notes, code,
@@ -258,9 +259,11 @@ the person sees.
 
 ## Matt's decisions (Dec 7 2026)
 
-- The version is **1.3.0** (Matt, Dec 13 2026: "we need to bump the version", asked together with a deep review; set
-  Dec 15 once the review's 39 fixes were in. It covers editing a note in its own window, the window after a PDF export and
-  those fixes; the number was Claude's reading of that. 1.2.0 was Dec 12: colour codes, numbered lists, links between
+- The version is **1.4.0** (Matt, Dec 15 2026: "bump the version to 1.4.0", his own number, once the five additions he
+  chose from the review's report were in: the user guide under Help, a quick note from any app, notes by colour code
+  or tag, a missing notes folder reported, a failed save tried again. 1.3.0 was set earlier the same day, asked for
+  Dec 13 together with the deep review: editing a note in its own window, the window after a PDF export and the
+  review's 39 fixes; that number was Claude's reading. 1.2.0 was Dec 12: colour codes, numbered lists, links between
   notes, PDF export and the speed fix; 1.1.0 Dec 8, the folders grip and the shorter window; 1.0.0 Dec 7; 0.5.0 while
   the first version was being built). He says when it moves again; don't bump it yourself.
 - Names are unique within one place, capitals ignored: tabs (`NotesStore.tabNamed`), and directories among

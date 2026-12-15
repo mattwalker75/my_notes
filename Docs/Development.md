@@ -117,4 +117,4 @@ minutes; the app's windows flash up while it runs.
 - Nothing is deleted for good: removal goes through `NotesStore.trash` (the Mac's Trash). Files are written whole
   (`.atomic`).
 - A restore never overwrites.
-- One commit per change, with a CHANGELOG entry. The version (1.3.0) changes only when Matt says so.
+- One commit per change, with a CHANGELOG entry. The version (1.4.0) changes only when Matt says so.
