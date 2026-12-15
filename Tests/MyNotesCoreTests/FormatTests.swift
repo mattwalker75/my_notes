@@ -19,12 +19,12 @@ final class YamlTests: XCTestCase {
         XCTAssertTrue(y.text.hasPrefix("body: |2-\n      starts indented\n  not indented\n"), y.text)
     }
 
-    func testTrailingBlankLinesAndControlCharactersAreDropped() {
+    func testTrailingBlankLinesAreKeptAndControlCharactersDropped() {
         var y = YamlDoc(); y["body"] = .block("a\u{0}b\r\nc\n\n   \n")
-        XCTAssertEqual(YamlDoc.parse(y.text).string("body"), "ab\nc")
+        XCTAssertEqual(YamlDoc.parse(y.text).string("body"), "ab\nc\n\n\n")
         var e = YamlDoc(); e["body"] = .block("\n\n")
-        XCTAssertEqual(e.text, "body: \"\"\n")
-        XCTAssertEqual(YamlDoc.parse(e.text).string("body"), "")
+        XCTAssertEqual(e.text, "body: |2+\n\n\n")
+        XCTAssertEqual(YamlDoc.parse(e.text).string("body"), "\n\n")
     }
 
     func testFormsAPersonWouldTypeByHand() {
@@ -143,11 +143,12 @@ final class MarkupTests: XCTestCase {
                 }
             }
             var d = Doc(paras: paras)
-            // a tab inside text is kept; trailing empty paragraphs are not (the file has no trailing blank lines)
-            while let last = d.paras.last, last.runs.allSatisfy({ $0.text.isEmpty }), last.kind == .plain, last.indent == 0, last.align == .left { d.paras.removeLast() }
+            // a tab inside text is kept, and so are empty paragraphs at the end (the file keeps them: Dec 15 2026)
+            if Int.random(in: 0...2, using: &g) == 0 { for _ in 0..<Int.random(in: 1...3, using: &g) { d.paras.append(Para()) } }
             if d.paras.isEmpty { continue }
             let text = d.markup
             XCTAssertEqual(Doc.parse(text), d.tidied, text)
+            XCTAssertEqual(NoteFile(yaml: YamlDoc.parse(NoteFile(title: "t", body: text).yaml.text), fallbackTitle: "").body, Yaml.cleanBlock(text), text)
         }
     }
 

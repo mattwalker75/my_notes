@@ -252,9 +252,9 @@ final class ReviewFixAppTests: XCTestCase {
         // a note that is not open in the main window: its file changes, a version is kept, nothing else is touched
         XCTAssertTrue(m.tick(note: otherID, paragraph: 1, done: true, words: "Back up"))
         XCTAssertTrue(m.tick(note: otherID, paragraph: 3, done: false, words: "Tell the team"))
-        XCTAssertEqual(try m.store.readNote(otherURL).doc.paras.map(\.kind), [.plain, .check(true), .bullet, .check(false)])
+        XCTAssertEqual(try m.store.readNote(otherURL).doc.paras.map(\.kind), [.plain, .check(true), .bullet, .check(false), .plain])
         XCTAssertEqual(try m.store.readNote(otherURL).doc.paras[3].runs, [Run("Tell the "), Run("team", bold: true)])
-        XCTAssertEqual(m.library.node(otherID)?.text, list.plainText.trimmingCharacters(in: .newlines))
+        XCTAssertEqual(m.library.node(otherID)?.text, list.plainText)
         // the wrong words, a paragraph that is not a box, or one that is not there: refused, nothing changes
         let before = try m.store.readNote(otherURL).body
         XCTAssertFalse(m.tick(note: otherID, paragraph: 1, done: false, words: "Something else"))

@@ -94,9 +94,10 @@ final class NoteSession: ObservableObject, NoteHost {
         }
         if editing && editor.dirty && !force { return }
         // Does the window already show what the file says? Compared as the file would hold it: a file keeps no
-        // blank lines at its end and no spaces on a line of their own, so the text on screen can have those and
-        // still be the same note. (Found in the Dec 13 2026 review: compared as typed, an empty line just typed
-        // at the end made the note look "changed somewhere else", and it was taken away again.)
+        // spaces on a line of their own, so the text on screen can have those and still be the same note. (Found
+        // in the Dec 13 2026 review: compared as typed, an empty line just typed at the end made the note look
+        // "changed somewhere else", and it was taken away again. Since Dec 15 2026 the file keeps empty lines at
+        // its end too.)
         let shown = editor.currentDoc()
         let same = editor.showPictures == f.showPictures && editor.pictureWidth == f.pictureWidth
             && (shown == f.doc || NoteSession.asKept(shown) == f.doc)

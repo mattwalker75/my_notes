@@ -1,13 +1,14 @@
 // The small part of YAML the note files use, written and read without any library: one flat list of `key: value`
 // lines where a value is a quoted string, a list of strings, or a block of text (`key: |2-` followed by the text,
-// each line two spaces in). Everything this writes is valid YAML that any YAML tool or text editor can open; the
-// reader also accepts the plain forms a person would type by hand (unquoted values, `[a, b]` lists, comments).
+// each line two spaces in; `key: |2+` when the text ends with empty lines). Everything this writes is valid YAML
+// that any YAML tool or text editor can open; the reader also accepts the plain forms a person would type by hand
+// (unquoted values, `[a, b]` lists, comments).
 import Foundation
 
 public enum YamlValue: Equatable, Sendable {
     case string(String)
     case list([String])
-    /// Text of several lines, kept exactly (no trailing newline).
+    /// Text of several lines, kept exactly (empty lines at its end included).
     case block(String)
 }
 
@@ -64,9 +65,14 @@ public struct YamlDoc: Equatable, Sendable {
                 let clean = Yaml.cleanBlock(s)
                 if clean.isEmpty { out += "\(key): \"\"\n"; continue }
                 // "2" = the text is exactly two spaces in (so a first line that starts with spaces is kept);
-                // "-" = no newline after the last line
-                out += "\(key): |2-\n"
-                for line in clean.components(separatedBy: "\n") { out += line.isEmpty ? "\n" : "  \(line)\n" }
+                // "-" = no newline after the last line. A text that ends with empty lines (Return left at the end
+                // of a note) keeps them with "+": the line break after the last line written is the first of
+                // them, so one fewer empty line follows (that is how any YAML tool reads it, and this reader too).
+                var lines = clean.components(separatedBy: "\n")
+                let keep = lines.last == ""
+                if keep { lines.removeLast() }
+                out += keep ? "\(key): |2+\n" : "\(key): |2-\n"
+                for line in lines { out += line.isEmpty ? "\n" : "  \(line)\n" }
             }
         }
         return out
@@ -101,7 +107,11 @@ public struct YamlDoc: Equatable, Sendable {
                     block.append(String(decoding: l.utf8.dropFirst(indent), as: UTF8.self)); i += 1
                 }
                 if !keep { while block.last == "" { block.removeLast() } }
-                doc.entries.append((key, .block(block.joined(separator: "\n"))))
+                var text = block.joined(separator: "\n")
+                // kept: every line ends with its line break. At the end of the file the empty piece after the file's
+                // last line break already stands for the last one; when another key follows, it is added here.
+                if keep && !block.isEmpty && i < lines.count { text += "\n" }
+                doc.entries.append((key, .block(text)))
             } else if rest.isEmpty {
                 var items: [String] = []
                 while i < lines.count {
@@ -143,15 +153,15 @@ enum Yaml {
         return out + "\""
     }
 
-    /// A block's text as it can be written: no control characters except tab, no trailing blank lines.
+    /// A block's text as it can be written: no control characters except tab, and a line of only spaces is an empty
+    /// line. Empty lines at the end are kept: they are part of the note (Matt, Dec 15 2026).
     static func cleanBlock(_ s: String) -> String {
         var t = s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         t.unicodeScalars.removeAll { ($0.value < 0x20 && $0 != "\n" && $0 != "\t") || $0.value == 0x7F || $0.value == 0x85 || $0.value == 0x2028 || $0.value == 0x2029 }
-        var lines = t.components(separatedBy: "\n").map { line -> String in
+        let lines = t.components(separatedBy: "\n").map { line -> String in
             // a line of only spaces would read back as an empty line anyway
             line.utf8.allSatisfy { $0 == 0x20 } ? "" : line
         }
-        while lines.last == "" { lines.removeLast() }
         return lines.joined(separator: "\n")
     }
 

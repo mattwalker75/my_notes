@@ -80,7 +80,8 @@ Drag a note or directory:
 
 ## Writing
 
-Click in the note and type. It saves itself a moment after you stop, and whenever you leave it.
+Click in the note and type. It saves itself a moment after you stop, and whenever you leave it. Empty lines you
+leave at the end of a note are kept, like everything else.
 
 If a note cannot be saved (the disk it is on has gone away, say), My Notes tells you why. Should you then try to
 leave that note — open another, change tab, close its window, quit — it asks first: **Cancel** keeps the note open

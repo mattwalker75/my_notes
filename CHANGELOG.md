@@ -4,6 +4,12 @@
 
 Editing a note in its own window, a window to check a PDF you export, and the 39 fixes of a full review.
 
+- **A blank line left at the end of a note is kept** (Dec 15 2026). Press Return at the end of a note, go to
+  another note and come back: the empty line used to be gone, unless you had typed at least a space on it. Empty
+  lines at the end are now saved like the rest of the note, in the main window and in a note's own window. In the
+  files this shows only for a note that ends with empty lines: its text starts `body: |2+` in place of
+  `body: |2-`, which is YAML's own mark for "keep the empty lines at the end". Every earlier version of the app
+  reads that form, and no existing note is touched.
 - **Review of Dec 13 2026: 39 findings, all fixed, each with a test.** Six reviewers read everything written since
   the last review. What is different now:
   - **Your words.** An empty line typed at the end of a note in its own window no longer vanishes when the note

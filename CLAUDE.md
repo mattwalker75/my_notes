@@ -15,6 +15,13 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   titles and order live in `_tab.yaml` / `_directory.yaml` / `_my_notes.yaml`. A change to it must keep reading what
   older versions wrote and be written up in Docs/Format.md. The body is Markdown-style text in a YAML block
   (`Markup.swift`); never a binary or app-only form.
+- Empty lines at the end of a note are part of the note (Matt, Dec 15 2026: a Return left at the bottom was gone
+  when he came back). A block that ends with empty lines is written `|2+` (YAML's keep mark), any other `|2-`,
+  byte for byte as before; `Yaml.cleanBlock` keeps them. The writer leaves out the last empty piece, because
+  YAML's own line break after the last written line counts as the first empty line, and `body` must stay the
+  LAST key of note.yaml: the reader of every earlier version is exact only then. `saveNote` takes a stored text
+  that differs only by that last line break as unchanged when it means the same (a note saved before that ends
+  in a table), or every such note would be saved again and given a version for nothing.
 - Never delete for good: removal goes through `NotesStore.trash` (Trash). Writes are whole-file (`.atomic`). A
   restore never overwrites (`Backup.restore`: `.whereItWas` puts back only what is missing; `.copy` brings in beside).
 - A tab or directory with anything in it can't be deleted unless Settings › "Allow deleting…" is on.

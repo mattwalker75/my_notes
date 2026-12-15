@@ -581,7 +581,11 @@ public final class NotesStore: @unchecked Sendable {
         // The same letters are not always the same text: in a file still written an earlier way "1. Milk" is those
         // words, and handed in now it is a numbered item. (Only looked into for such a file; one written the current
         // way is compared letter for letter and nothing is read through.)
-        let textChanged = note.body != clean || (note.format != Doc.currentFormat && Doc.parse(clean, format: note.format) != Doc.parse(clean))
+        var textChanged = note.body != clean || (note.format != Doc.currentFormat && Doc.parse(clean, format: note.format) != Doc.parse(clean))
+        // A file written before Dec 15 2026 has no empty line after a table (or things side by side) at the end of
+        // its text, yet the paragraph after it is always there to click into, so the same note handed in has one
+        // more line break at the end. That is not a change (it would keep an earlier version the same as the note).
+        if textChanged, clean == note.body + "\n", Doc.parse(note.body, format: note.format).markup == clean { textChanged = false }
         guard textChanged || note.showPictures != showPictures || note.pictureWidth != pictureWidth else { return false }
         if !sound {
             try keepAsFound(folder)

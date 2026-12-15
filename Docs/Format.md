@@ -114,6 +114,12 @@ colon, the name. The colour is one of `blue`, `purple`, `pink`, `red`, `orange`,
 One line per paragraph, written Markdown-style. Every line of the body is two spaces in (that is YAML's rule for a
 block of text; `|2-` says so).
 
+A note that ends with empty lines is written `body: |2+` instead. The `+` is YAML's own way of saying "keep the
+empty lines at the end"; with `-` they would be dropped. After the last line of text come the empty lines, one
+fewer than the note has, because the line break that ends the last written line counts as the first. Every
+version of the app reads both forms. Until Dec 15 2026 the app only ever wrote `|2-`, and empty lines left at the
+end of a note were not kept.
+
 | Written | Means |
 |---|---|
 | `plain text` | a paragraph |
