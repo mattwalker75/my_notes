@@ -287,6 +287,13 @@ enum DevHooks {
             default: break
             }
         }
+        // MYNOTES_UNSAVED=1: every save fails (no file is touched), so the open note, and a note's own window opened
+        // with MYNOTES_SHEET=noteWindowEdit, show "Not saved yet" under the title
+        if env["MYNOTES_UNSAVED"] == "1" {
+            model.pretendSavesFail = "The disk said no to this save (a development run that pretends saves fail)."
+            model.saveNow(telling: false)
+            for s in model.sessions.values { s.saveNow(telling: false) }
+        }
         // MYNOTES_SNAP=<folder>: after a moment, each of the app's own windows is drawn into a PNG there (only this
         // app's windows, never the screen), then the app quits
         if let folder = env["MYNOTES_SNAP"], !folder.isEmpty {
@@ -301,6 +308,8 @@ enum DevHooks {
                 // a sheet still showing keeps the app from quitting: put it away first
                 for w in NSApp.windows { if let sheet = w.attachedSheet { w.endSheet(sheet) } }
                 model.sheet = nil
+                // (saves work again, or quitting would ask about a note that can't be saved)
+                model.pretendSavesFail = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NSApp.terminate(nil) }
             }
         }

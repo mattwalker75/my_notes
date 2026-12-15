@@ -1,5 +1,14 @@
 # Changelog
 
+## After 1.3.0 (no version number yet)
+
+- **A note that can't be saved says so, and My Notes keeps trying** (Dec 15 2026). When a note can't be saved (the
+  disk is full, or the notes folder is on a disk that was unplugged), the line under its title now says "Not saved
+  yet. Trying again." in orange, where it said "Saved" and the time; rest the pointer on it for the reason. My
+  Notes tries again by itself every 30 seconds and whenever you come back to it, and the message about the
+  trouble appears once, not at every try. A note being edited in its own window does the same. Leaving such a
+  note still asks first.
+
 ## 1.3.0 — Dec 15 2026
 
 Editing a note in its own window, a window to check a PDF you export, and the 39 fixes of a full review.

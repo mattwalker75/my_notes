@@ -71,6 +71,7 @@ MYNOTES_HOME=/tmp/mn MYNOTES_SAMPLE=1 .build/debug/MyNotes
 | `MYNOTES_SEARCH=<words>` | starts with these words in the search box |
 | `MYNOTES_NOTE=<title>` | opens the note with that title |
 | `MYNOTES_MENUBAR=1\|0` | turns the item by the clock on or off |
+| `MYNOTES_UNSAVED=1` | every save fails as if the disk said no (no file is touched), so the open note shows "Not saved yet. Trying again." |
 | `MYNOTES_PDF=<file>` | exports the open note as a PDF there (what File › Export as PDF… writes); with `MYNOTES_SHEET=pdfPreview` the window that follows an export is shown too |
 | `MYNOTES_SHEET=versions\|link\|noteLink\|newNote\|tags\|find\|recent\|noteWindow\|noteWindowEdit\|menubar\|preview\|previewClose` | opens that sheet or window (`noteLink` = the link sheet at "To another note"; `find` = the find bar over the open note; `recent` = the list of recent notes; `noteWindowEdit` = the open note in its own window with Edit already pressed; `menubar` = the menu bar panel in a plain window; `previewClose` opens a picture's preview and closes it again) |
 | `MYNOTES_SETTINGS=1\|appearance\|colours\|backups` | shows the Settings view (that pane) in a plain window |

@@ -153,6 +153,14 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
     once used the whole allowance and locked him out). Keep such runs small (a handful of helpers, a few at a
     time, narrow parts of the code), have each commit or hand in as it goes, and do the fixing in separate
     copies of the code (`git worktree`) so nothing is lost when a run is cut off.
+- A save that fails (Dec 15 2026): `AppModel.saveProblem` and, for a note in its own window, `NoteSession.saveProblem`
+  are published and not nil exactly while that note holds words that could not be saved; the line under the title
+  (`SavedLine`, shared by both windows) shows it. Every way through `saveNow` that works, or finds nothing to save,
+  sets it back to nil, and opening another note clears it. One timer (`retryTimer`, every `retryEvery` seconds, 30;
+  tests shorten it) runs only while some note has trouble and calls `retryUnsaved()`, the ONE retry function: it
+  saves only the notes whose save failed, and does nothing while the leave question is up (`asking`). The app
+  coming back to the front calls it too. The message window (`problem`) is shown only when there was no trouble
+  before, so retries never repeat it. `pretendSavesFail` is for the `MYNOTES_UNSAVED` hook only.
 - Drawing below the text (Dec 13 2026): the end-of-note mark and its shading are drawn by `NoteTextView.draw`
   under the last line, outside anything TextKit knows to redraw. So (1) every place that puts the whole text in
   again ends with `drawAllAgain()` — `apply`, `setScale`, and `keepPlace` for `redraw` / `show`, which also gives

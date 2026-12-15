@@ -83,10 +83,15 @@ Drag a note or directory:
 Click in the note and type. It saves itself a moment after you stop, and whenever you leave it. Empty lines you
 leave at the end of a note are kept, like everything else.
 
-If a note cannot be saved (the disk it is on has gone away, say), My Notes tells you why. Should you then try to
-leave that note — open another, change tab, close its window, quit — it asks first: **Cancel** keeps the note open
-with your words in it, so you can copy them somewhere safe; **Leave Anyway** gives up what was typed since the
-last save that worked.
+If a note can't be saved, for example because the disk is full or the notes folder is on a disk that was
+unplugged, the line under the note's title says **Not saved yet. Trying again.** in orange, where it normally says
+"Saved" and the time. Rest the pointer on it to see why. A message tells you the first time it happens. After that
+My Notes keeps trying by itself, every 30 seconds and whenever you come back to the app, without showing the
+message again; typing, or File › Save Now, also tries at once. As soon as a save works, the line says "Saved" and
+the time again. Until then your newest words are only in the window, so if you try to leave the note — open
+another, change tab, close its window, quit — My Notes asks first: **Cancel** keeps the note open with your words
+in it, so you can copy them somewhere safe; **Leave Anyway** gives up what was typed since the last save that
+worked. A note being edited in its own window works the same way.
 
 | In the formatting bar | What it does |
 |---|---|

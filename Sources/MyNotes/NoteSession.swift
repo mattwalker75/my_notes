@@ -42,8 +42,9 @@ final class NoteSession: ObservableObject, NoteHost {
     @Published private(set) var savedAt: Date?
     private var saveWork: DispatchWorkItem?
     private var pictures: [String: NSImage] = [:]
-    /// Why the last save that failed did.
-    private var saveProblem: String?
+    /// Why the note could not be saved here, while that lasts (nil once a save works or there is nothing left to
+    /// save): the line under the title says "Not saved yet", and the model tries again (`AppModel.retryUnsaved`).
+    @Published private(set) var saveProblem: String? { didSet { if saveProblem != oldValue { model.retryChanged() } } }
 
     init(noteID: String, model: AppModel) {
         self.noteID = noteID
@@ -206,12 +207,14 @@ final class NoteSession: ObservableObject, NoteHost {
 
     /// Writes the note now if anything was changed here. False when it could not be written; this window then
     /// says why, unless the caller asks the person itself (`telling: false`).
+    /// Like the main window's, the message is shown for the first failure only, while the app keeps trying.
     @discardableResult
     func saveNow(telling: Bool = true) -> Bool {
         saveWork?.cancel(); saveWork = nil
-        guard editing, let node, let f = file else { return true }
+        guard editing, let node, let f = file else { saveProblem = nil; return true }
         let pictureChange = f.showPictures != editor.showPictures || f.pictureWidth != editor.pictureWidth
-        guard editor.dirty || pictureChange else { return true }
+        if let why = model.pretendSavesFail { return failedSave(why, telling: telling) }
+        guard editor.dirty || pictureChange else { saveProblem = nil; return true }
         let doc = editor.currentDoc()
         do {
             if try model.store.saveNote(node.url, body: doc.markup, showPictures: editor.showPictures, pictureWidth: editor.pictureWidth, keepVersions: model.settings.versionsToKeep) {
@@ -220,12 +223,17 @@ final class NoteSession: ObservableObject, NoteHost {
             editor.markSaved(doc)
             if let now = try? model.store.readNote(node.url) { file = now }
             model.saved(inItsOwnWindow: noteID, doc: doc, showPictures: editor.showPictures, pictureWidth: editor.pictureWidth)
+            saveProblem = nil
             return true
         } catch {
-            saveProblem = error.localizedDescription
-            if telling { problem = saveProblem }
-            return false
+            return failedSave(error.localizedDescription, telling: telling)
         }
+    }
+
+    private func failedSave(_ why: String, telling: Bool) -> Bool {
+        if telling && saveProblem == nil { problem = why }
+        saveProblem = why
+        return false
     }
 
     // MARK: - what the formatting bar and the sheets ask for

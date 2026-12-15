@@ -250,7 +250,6 @@ struct NoteWindow: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var session: NoteSession
     @Environment(\.colorScheme) private var scheme
-    private static let time: DateFormatter = { let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short; f.doesRelativeDateFormatting = true; return f }()
 
     var body: some View {
         let id = session.noteID
@@ -286,9 +285,7 @@ struct NoteWindow: View {
                 HStack(spacing: 6) {
                     ForEach(session.file?.tags ?? [], id: \.self) { TagChip(text: $0) }
                     Spacer()
-                    if session.editing, let saved = session.savedAt {
-                        Text("Saved \(NoteWindow.time.string(from: saved))").font(DS.small).foregroundStyle(.secondary)
-                    }
+                    if session.editing { SavedLine(savedAt: session.savedAt, problem: session.saveProblem) }
                 }
             }
             .padding(.horizontal, 28).padding(.top, 22).padding(.bottom, 4)

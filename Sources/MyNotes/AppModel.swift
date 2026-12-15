@@ -65,7 +65,9 @@ final class AppModel: ObservableObject {
     @Published var selectedTab: String?
     /// The row lit in the folder tree (a directory or a note).
     @Published var selected: String?
-    @Published private(set) var openNoteID: String?
+    /// (Another note, or none: whatever could not be saved in the one before was given up by choice, see
+    /// `leaveOpenNote`, so there is nothing left to try again.)
+    @Published private(set) var openNoteID: String? { didSet { if openNoteID != oldValue { saveProblem = nil } } }
     @Published private(set) var openNote: NoteFile?
     @Published var expanded: Set<String> { didSet { if expanded != oldValue { settings.expanded = expanded.sorted() } } }
     @Published var query = "" { didSet { if oldValue.isEmpty && !query.isEmpty { saveNow() } } }
@@ -89,8 +91,19 @@ final class AppModel: ObservableObject {
     /// The notes open in windows of their own, by note id (`session(for:)`). Published, so the menus' note
     /// commands are on whenever a note is open anywhere (`anyNoteOpen`).
     @Published private(set) var sessions: [String: NoteSession] = [:]
-    /// Why the last save that failed did (for the question asked before a note that can't be saved is left).
-    private var saveProblem: String?
+    /// Why the open note could not be saved, while that lasts (nil once a save works, or there is nothing left to
+    /// save). The line under the note's title says "Not saved yet" meanwhile, the app tries again by itself
+    /// (`retryUnsaved`), and the question asked before the note is left gives this reason.
+    @Published private(set) var saveProblem: String? { didSet { if saveProblem != oldValue { retryChanged() } } }
+    /// How often a save that failed is tried again, in seconds (tests make it shorter).
+    var retryEvery: TimeInterval = 30
+    /// Runs while a note somewhere (here or in a window of its own) holds words that could not be saved.
+    private var retryTimer: Timer?
+    /// The app came back to the front: a save that failed is tried again then and there.
+    private var activeWatch: NSObjectProtocol?
+    /// Development hook only (`MYNOTES_UNSAVED`): every save fails with this reason, and no file is touched, so
+    /// the "Not saved yet" line can be pictured.
+    var pretendSavesFail: String?
 
     private var saveWork: DispatchWorkItem?
     private var lastNoteInTab: [String: String] = [:]
@@ -122,6 +135,9 @@ final class AppModel: ObservableObject {
         selectedTab = library.tabs.first { $0.id == s.lastTab }?.id ?? library.tabs.first?.id
         if let last = s.lastNote, library.node(last)?.kind == .note { open(last) }
         if foreign { problem = "The notes folder in Settings (\(store.root.path)) holds other things and is not a My Notes folder, so nothing in it was touched. Choose your notes folder in Settings › General." }
+        activeWatch = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.retryUnsaved() }
+        }
     }
 
     private func wireEditor() {
@@ -448,6 +464,7 @@ final class AppModel: ObservableObject {
     func endSession(_ id: String) {
         sessions[id]?.leave()
         sessions[id] = nil
+        retryChanged()   // what could not be saved there was given up with the window
     }
 
     /// Saves everything typed anywhere: the main window's note and every note being written in its own window.
@@ -547,14 +564,16 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
     }
 
-    /// Writes the open note now if anything changed. False when it could not be written; the person is told why,
-    /// unless the caller asks them itself (`telling: false`, when a note is being left).
+    /// Writes the open note now if anything changed. False when it could not be written; the person is told why
+    /// the first time (not again while the same trouble lasts: the app keeps trying by itself and the line under
+    /// the title says so), unless the caller asks them itself (`telling: false`, when a note is being left).
     @discardableResult
     func saveNow(telling: Bool = true) -> Bool {
         saveWork?.cancel(); saveWork = nil
-        guard let id = openNoteID, let node = library.node(id), var file = openNote else { return true }
+        guard let id = openNoteID, let node = library.node(id), var file = openNote else { saveProblem = nil; return true }
         let pictureChange = file.showPictures != editor.showPictures || file.pictureWidth != editor.pictureWidth
-        guard editor.dirty || pictureChange else { return true }
+        if let why = pretendSavesFail { return failedSave(why, telling: telling) }
+        guard editor.dirty || pictureChange else { saveProblem = nil; return true }
         let doc = editor.currentDoc()
         do {
             let body = doc.markup
@@ -565,11 +584,46 @@ final class AppModel: ObservableObject {
             openNote = file
             editor.markSaved(doc)
             updateNode(id) { $0.text = doc.plainText; $0.modified = self.savedAt }
+            saveProblem = nil
             return true
         } catch {
-            saveProblem = error.localizedDescription
-            if telling { fail(error) }
-            return false
+            return failedSave(error.localizedDescription, telling: telling)
+        }
+    }
+
+    private func failedSave(_ why: String, telling: Bool) -> Bool {
+        // the message window only for the first failure: while the trouble lasts, every retry fails the same way
+        if telling && saveProblem == nil { problem = why }
+        saveProblem = why
+        return false
+    }
+
+    // MARK: - trying again
+
+    /// Tries again to save every note whose last save failed: the main window's and those in windows of their
+    /// own. Nothing else is saved (typing saves by itself). Run every `retryEvery` seconds while such a note is
+    /// open, and when the app comes back to the front. Not while the question about leaving such a note is up.
+    func retryUnsaved() {
+        guard !asking else { return }
+        if saveProblem != nil { saveNow() }
+        for s in sessions.values where s.saveProblem != nil { s.saveNow() }
+    }
+
+    /// The timer for `retryUnsaved` runs exactly while some note could not be saved.
+    var retrying: Bool { retryTimer != nil }
+
+    /// A note here or in a window of its own started or stopped holding words that could not be saved.
+    func retryChanged() {
+        let needed = saveProblem != nil || sessions.values.contains { $0.saveProblem != nil }
+        if needed, retryTimer == nil {
+            retryTimer = Timer.scheduledTimer(withTimeInterval: retryEvery, repeats: true) { [weak self] t in
+                MainActor.assumeIsolated {
+                    guard let self else { t.invalidate(); return }
+                    self.retryUnsaved()
+                }
+            }
+        } else if !needed, let t = retryTimer {
+            t.invalidate(); retryTimer = nil
         }
     }
 

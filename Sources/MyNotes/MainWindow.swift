@@ -915,7 +915,6 @@ private struct NoteHeader: View {
     @EnvironmentObject var model: AppModel
     @State private var title = ""
     @FocusState private var titleFocused: Bool
-    private static let time: DateFormatter = { let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short; f.doesRelativeDateFormatting = true; return f }()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -937,9 +936,7 @@ private struct NoteHeader: View {
                 // a note without a colour code: the quiet way to give it one, after the tags
                 if let id = model.openNoteID, model.library.node(id).flatMap({ model.colorCode(of: $0) }) == nil { NoteColorCode(noteID: id).padding(.leading, 6) }
                 Spacer()
-                if let saved = model.savedAt {
-                    Text("Saved \(NoteHeader.time.string(from: saved))").font(DS.small).foregroundStyle(.secondary)
-                }
+                SavedLine(savedAt: model.savedAt, problem: model.saveProblem)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -957,6 +954,32 @@ private struct NoteHeader: View {
             // refused (another note here has that name): the box shows the note's real title again
             if model.openNote?.title != t { title = model.openNote?.title ?? "" }
         }
+    }
+}
+
+/// When the note was last saved, at the right under its title (the main window's note and a note in its own
+/// window). While the note holds words that could not be saved it says so instead, in orange, with the reason
+/// for the pointer resting on it; the app is trying again by itself meanwhile (`AppModel.retryUnsaved`).
+struct SavedLine: View {
+    let savedAt: Date?
+    let problem: String?
+    static let time: DateFormatter = { let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short; f.doesRelativeDateFormatting = true; return f }()
+
+    var body: some View {
+        if let problem {
+            Label(SavedLine.notSaved, systemImage: "exclamationmark.triangle.fill")
+                .font(DS.small).foregroundStyle(.orange)
+                .help(SavedLine.reason(problem))
+        } else if let savedAt {
+            Text("Saved \(SavedLine.time.string(from: savedAt))").font(DS.small).foregroundStyle(.secondary)
+        }
+    }
+
+    static let notSaved = "Not saved yet. Trying again."
+    /// What resting the pointer on "Not saved yet" says: why, and what happens now.
+    static func reason(_ problem: String) -> String {
+        (problem.hasSuffix(".") ? problem : problem + ".")
+            + " My Notes tries again every 30 seconds, and whenever you come back to it. Until then your newest words are only in this window."
     }
 }
 
