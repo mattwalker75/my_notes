@@ -42,6 +42,8 @@ final class NoteSession: ObservableObject, NoteHost {
     @Published private(set) var savedAt: Date?
     private var saveWork: DispatchWorkItem?
     private var pictures: [String: NSImage] = [:]
+    /// Why the last save that failed did.
+    private var saveProblem: String?
 
     init(noteID: String, model: AppModel) {
         self.noteID = noteID
@@ -91,7 +93,13 @@ final class NoteSession: ObservableObject, NoteHost {
             return
         }
         if editing && editor.dirty && !force { return }
-        let same = editor.showPictures == f.showPictures && editor.pictureWidth == f.pictureWidth && editor.currentDoc() == f.doc
+        // Does the window already show what the file says? Compared as the file would hold it: a file keeps no
+        // blank lines at its end and no spaces on a line of their own, so the text on screen can have those and
+        // still be the same note. (Found in the Dec 13 2026 review: compared as typed, an empty line just typed
+        // at the end made the note look "changed somewhere else", and it was taken away again.)
+        let shown = editor.currentDoc()
+        let same = editor.showPictures == f.showPictures && editor.pictureWidth == f.pictureWidth
+            && (shown == f.doc || NoteSession.asKept(shown) == f.doc)
         if same && !(force && editor.dirty) { return }
         if editor.showPictures != f.showPictures || editor.pictureWidth != f.pictureWidth { pictures.removeAll() }
         editor.showPictures = f.showPictures; editor.pictureWidth = f.pictureWidth
@@ -99,15 +107,21 @@ final class NoteSession: ObservableObject, NoteHost {
         savedAt = f.modified
     }
 
+    /// A note's text as its file would hold it.
+    static func asKept(_ doc: Doc) -> Doc {
+        var y = YamlDoc()
+        y["body"] = .block(doc.markup)
+        return Doc.parse(YamlDoc.parse(y.text).string("body") ?? "", format: Doc.currentFormat)
+    }
+
     /// Settings changed: the standard typeface and size, how large the note is drawn, the "End of note" line, the
     /// colours. The same four cases as the note in the main window.
     func settingsChanged(from old: AppSettings) {
         let s = model.settings
         if old.standardFace != s.standardFace || old.standardSize != s.standardSize {
-            saveNow()   // read at the old standard, then shown again at the new one
-            let doc = editor.currentDoc()
-            editor.standard = standard
-            editor.show(doc)
+            saveNow()
+            // the same text shown by the new standard; what a failed save left unsaved is still to be saved
+            editor.setStandard(standard)
         }
         if old.showEndOfNote != s.showEndOfNote { editor.showEndOfNote = s.showEndOfNote }
         if old.noteZoom != s.noteZoom { editor.setScale(Double(s.noteZoom) / 100) }
@@ -152,7 +166,19 @@ final class NoteSession: ObservableObject, NoteHost {
     /// The window is closing (or the app is quitting): what was typed is saved.
     func leave() {
         guard editing else { return }
-        if saveNow() { tidy() }
+        if saveNow(telling: false) { tidy() }
+    }
+
+    /// May this window close (or its note be left behind, when the app quits or the notes folder changes)? What
+    /// was typed is saved first. When it can't be saved the words exist only in this window, so the person is
+    /// asked: false = they chose to keep it open. (Found in the Dec 13 2026 review: the window closed and the
+    /// words were gone, with the message shown on nothing.)
+    func mayClose() -> Bool {
+        guard editing else { return true }
+        if saveNow(telling: false) { return true }
+        let title = model.library.node(noteID)?.title ?? file?.title
+        // (true: given up by choice)
+        return model.askToLeave(title, saveProblem)
     }
 
     /// Writing here is over: attached files the text no longer links to are removed, as when a note is left in
@@ -177,9 +203,10 @@ final class NoteSession: ObservableObject, NoteHost {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    /// Writes the note now if anything was changed here. False when it could not be written.
+    /// Writes the note now if anything was changed here. False when it could not be written; this window then
+    /// says why, unless the caller asks the person itself (`telling: false`).
     @discardableResult
-    func saveNow() -> Bool {
+    func saveNow(telling: Bool = true) -> Bool {
         saveWork?.cancel(); saveWork = nil
         guard editing, let node, let f = file else { return true }
         let pictureChange = f.showPictures != editor.showPictures || f.pictureWidth != editor.pictureWidth
@@ -194,7 +221,8 @@ final class NoteSession: ObservableObject, NoteHost {
             model.saved(inItsOwnWindow: noteID, doc: doc, showPictures: editor.showPictures, pictureWidth: editor.pictureWidth)
             return true
         } catch {
-            problem = error.localizedDescription
+            saveProblem = error.localizedDescription
+            if telling { problem = saveProblem }
             return false
         }
     }

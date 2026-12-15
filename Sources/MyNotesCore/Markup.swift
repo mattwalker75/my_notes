@@ -322,6 +322,35 @@ public struct Doc: Equatable, Sendable {
         return out
     }
 
+    /// Takes every link to the attached file `name` out of the text, capitals ignored — wherever it is: in a
+    /// paragraph, in a table's cell, in a column of things side by side (their words are not in the paragraph's
+    /// own runs). True when there was one.
+    @discardableResult
+    public mutating func removeLinks(toFile name: String) -> Bool {
+        Doc.removeLinks(toFile: name.lowercased(), in: &paras)
+    }
+
+    private static func removeLinks(toFile name: String, in paras: inout [Para]) -> Bool {
+        var found = false
+        for i in paras.indices {
+            switch paras[i].kind {
+            case .table(var t):
+                var hit = false
+                for r in t.rows.indices { for c in t.rows[r].indices where removeLinks(toFile: name, in: &t.rows[r][c].paras) { hit = true } }
+                if hit { paras[i].kind = .table(t); found = true }
+            case .columns(var cols):
+                var hit = false
+                for c in cols.columns.indices where removeLinks(toFile: name, in: &cols.columns[c]) { hit = true }
+                if hit { paras[i].kind = .columns(cols); found = true }
+            default:
+                let before = paras[i].runs.count
+                paras[i].runs.removeAll { attachmentName($0.link)?.lowercased() == name }
+                if paras[i].runs.count != before { found = true }
+            }
+        }
+        return found
+    }
+
     /// `attachments/file.png` → `file.png`; nil for a web link.
     public static func attachmentName(_ link: String?) -> String? {
         guard let link, link.hasPrefix(attachmentsPrefix) else { return nil }
@@ -455,9 +484,13 @@ public struct Doc: Equatable, Sendable {
         // marks in braces ({center}, {right}, {table…}, {/table}, {bg=…})
         if p.kind == .plain {
             let u = Array(body.unicodeScalars)
-            if (u.count >= 2 && u[0] == "-" && u[1] == " ") || body == "-" || body == "---" { body = "\\" + body }
-            if u.first == "{" { body = "\\" + body }
-            if let first = body.unicodeScalars.first, first == " " || first == "\t" { body = "\\" + body }
+            // The reader takes every kind of blank off both ends of a line before it asks whether the line is one
+            // across the page or the start of a table (a non-breaking space before, a tab after), so the same is
+            // done here. One backslash at the very start is enough: the line then starts with neither "-" nor "{"
+            // however many blanks come first, and the reader gives back the blank after the backslash as it is.
+            let seen = body.trimmingCharacters(in: Doc.blanks)
+            if (u.count >= 2 && u[0] == "-" && u[1] == " ") || body == "-" || seen == "---" || seen.unicodeScalars.first == "{"
+                || u.first == " " || u.first == "\t" { body = "\\" + body }
             // …nor as a numbered item: "1. " at the start is written "1\. " (the usual Markdown way)
             if let mark = numberMark(u) {
                 var v = String.UnicodeScalarView(); v.append(contentsOf: u[..<(mark.digits)]); v.append("\\"); v.append(contentsOf: u[mark.digits...])
@@ -467,7 +500,13 @@ public struct Doc: Equatable, Sendable {
         return out + body
     }
 
-    static func number(_ d: Double) -> String { d == d.rounded() ? String(Int(d)) : String(d) }
+    /// A number as the note file has it: "18", not "18.0". (Only a number that fits is written as a whole one:
+    /// making a whole number of one that is too large, or of infinity, stops the app.)
+    static func number(_ d: Double) -> String { d.isFinite && abs(d) < 1e15 && d == d.rounded() ? String(Int(d)) : String(d) }
+
+    /// The sizes a note's text can have, in points. A size outside it — only a file changed or damaged outside
+    /// the app can hold one — is left out when the file is read: the text then has the standard size.
+    static let sizeRange = 1.0...2000.0
 
     /// The mark of a numbered item at the start of a line's words: one to nine digits, a full stop, then a space
     /// or the end of the line ("12. " / "3."). How many digits, and how many characters the mark takes.
@@ -510,7 +549,7 @@ public struct Doc: Equatable, Sendable {
             // reading the text of every note is most of what loading a big notes folder costs (measured Dec 12 2026).
             let first = lines[i].unicodeScalars.first { !blanks.contains($0) }
             guard first == "{" || first == "-" else { paras.append(parseLine(lines[i], numbered: numbered)); i += 1; continue }
-            let t = lines[i].trimmingCharacters(in: .whitespaces)
+            let t = lines[i].trimmingCharacters(in: blanks)
             let low = t.lowercased()
             if low.hasPrefix("{side-by-side") && low.hasSuffix("}") && (low == "{side-by-side}" || low.hasPrefix("{side-by-side ")) {
                 // things side by side: after each {column} line come that column's own lines, up to {/side-by-side}
@@ -566,7 +605,13 @@ public struct Doc: Equatable, Sendable {
         // exactly one space each side belongs to the | marks; any more is the cell's own (an indented paragraph)
         var u = raw
         if u.first == " " { u.removeFirst() }
-        if u.last == " ", !(u.count >= 2 && u[u.count - 2] == "\\") { u.removeLast() }
+        // (a last space with a backslash before it is the cell's own, kept by that backslash — unless the backslash
+        // is itself one kept by another, as at the end of "C:\\Temp\\": an even number of them keeps nothing)
+        if u.last == " " {
+            var slashes = 0
+            while slashes < u.count - 1, u[u.count - 2 - slashes] == "\\" { slashes += 1 }
+            if slashes % 2 == 0 { u.removeLast() }
+        }
         var cell = TableCell()
         var text = String(String.UnicodeScalarView(u))
         if text.lowercased().hasPrefix("{bg="), let end = text.firstIndex(of: "}") {
@@ -649,7 +694,7 @@ public struct Doc: Equatable, Sendable {
                     let tag = str(chars[k..<end])
                     flush()
                     cur.face = Doc.attribute("face", in: tag)
-                    cur.size = Doc.attribute("size", in: tag).flatMap(Double.init)
+                    cur.size = Doc.attribute("size", in: tag).flatMap(Double.init).flatMap { Doc.sizeRange.contains($0) ? $0 : nil }
                     k = end + 1; continue
                 }
             }

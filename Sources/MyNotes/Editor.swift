@@ -131,9 +131,18 @@ final class NoteTextView: NSTextView {
     override func didChangeText() {
         renumber()
         super.didChangeText()
+        // a line joined onto the list item below it (its line break deleted or typed over) leaves that item's
+        // marker in the middle of the line, where it means nothing and is not saved: it goes, in the same step
+        // for Undo. Never while Undo or Redo is at work: they put back exactly what was there. And not while a
+        // letter that takes two keys is half typed (an accent waiting for its letter): a change to the text then
+        // loses the words after it; the marker goes when the letter is complete.
+        if !holdTidying, !hasMarkedText(), !(undoManager?.isUndoing ?? false), !(undoManager?.isRedoing ?? false) { tidyMarkers() }
         // the mark moves with the last line: what is under the text is drawn again
         if controller?.showEndOfNote ?? false { needsDisplay = true }
     }
+
+    /// True while markers are being tidied, or while a change is still being made that tidies them itself at its end.
+    private var holdTidying = false
 
     /// Puts the number of every numbered item right for where it is now. Only what is drawn changes, never the
     /// text, so it is safe after any change at all (typing, Tab, paste, Undo): a list can't be left wrongly numbered.
@@ -141,6 +150,10 @@ final class NoteTextView: NSTextView {
         guard let ts = textStorage, let lm = layoutManager else { return }
         for at in RichText.renumber(ts, scale: standard.scale) where at < ts.length {
             let one = NSRange(location: at, length: 1)
+            // a long number is drawn out to the left of its cell: the start of its line is drawn again too, so no
+            // piece of the number it showed before is left behind (where the line was laid out: no new layout)
+            let line = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: at), effectiveRange: nil, withoutAdditionalLayout: true)
+            if !line.isEmpty { setNeedsDisplay(line.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)) }
             lm.invalidateLayout(forCharacterRange: one, actualCharacterRange: nil)
             lm.invalidateDisplay(forCharacterRange: one)
         }
@@ -207,7 +220,7 @@ final class NoteTextView: NSTextView {
             style = m
         }
         let oldLength = marker(in: para)?.length ?? 0
-        let new = RichText.marker(kind: kind, indent: indent, standard: standard)
+        let new = RichText.marker(kind: kind, indent: indent, standard: standard, in: style)
         let sel = selectedRange()
         let markerRange = NSRange(location: para.location, length: oldLength)
         // Two steps, each announced for what it is, so Undo puts back exactly what was there: first the marker
@@ -259,8 +272,9 @@ final class NoteTextView: NSTextView {
     }
 
     func toggleList(_ wanted: ParaKind) {
-        // all of them already that kind of list: back to plain text
-        let same = selectedParagraphs().allSatisfy { p in
+        // all of them already that kind of list: back to plain text (a line across the page among them is never a
+        // list item and is left as it is, so it does not count)
+        let same = selectedParagraphs().filter { kind(of: $0) != .rule }.allSatisfy { p in
             switch (kind(of: p), wanted) { case (.bullet, .bullet), (.check, .check), (.number, .number): return true; default: return false }
         }
         changeParagraphs { p in
@@ -381,12 +395,41 @@ final class NoteTextView: NSTextView {
         shiftIndent(-1)
     }
 
-    /// What is typed on a line across the page goes into a new paragraph after it.
-    override func insertText(_ string: Any, replacementRange: NSRange) {
+    /// A list item's marker is not a place for words. The insertion point can stand in front of it or inside it
+    /// (the start of the line is in front of the bullet); what is typed, pasted or dropped there goes to the start
+    /// of the item's words, so the item stays an item. On a line across the page it goes into a new paragraph
+    /// after the line. Whole lines (what goes in ends with a line break) put in front of the marker go in above the
+    /// line instead, which stays as it was: moved after the marker, they took the item's marker for their first line
+    /// and left the item's own words without it.
+    private func keepOutOfTheMarker(before incoming: String? = nil) {
         let sel = selectedRange()
+        guard isEditable, sel.length == 0 else { return }
+        let para = paragraph(at: sel.location)
+        guard let m = marker(in: para) else { return }
+        if let last = incoming?.unicodeScalars.last, CharacterSet.newlines.contains(last), sel.location < para.location + m.length {
+            setSelectedRange(NSRange(location: para.location, length: 0))
+            return
+        }
+        if m.name == "rule" { insertNewline(nil) }
+        else if sel.location < para.location + m.length { setSelectedRange(NSRange(location: para.location + m.length, length: 0)) }
+    }
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
         keepTypingOutOfTheTable()
-        if replacementRange.location == NSNotFound, sel.length == 0, isEditable, kind(of: paragraph(at: sel.location)) == .rule { insertNewline(nil) }
+        if replacementRange.location == NSNotFound { keepOutOfTheMarker(before: (string as? String) ?? (string as? NSAttributedString)?.string) }
         super.insertText(string, replacementRange: replacementRange)
+    }
+
+    /// The first key of a letter that takes two (an accent, or a way of writing that builds each letter up).
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        if replacementRange.location == NSNotFound, !hasMarkedText() { keepOutOfTheMarker() }
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+    }
+
+    /// Words read in from somewhere else (dropped from another app, or pasted as plain words).
+    override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        keepOutOfTheMarker(before: pboard.string(forType: .string))
+        return super.readSelection(from: pboard, type: type)
     }
 
     override func deleteForward(_ sender: Any?) {
@@ -1173,10 +1216,11 @@ final class NoteTextView: NSTextView {
 
     func linkInfo(at index: Int) -> LinkInfo? {
         guard let ts = textStorage, let range = linkRange(at: index) else { return nil }
-        let link = ts.attribute(.link, at: range.location, effectiveRange: nil)
-        let file = RichText.fileName(link)
+        let attributes = ts.attributes(at: range.location, effectiveRange: nil)
+        let file = RichText.fileName(attributes[.link])
         let runs = RichText.doc(from: ts.attributedSubstring(from: range), standard: standard).paras.first?.runs ?? []
-        let target = file.map { Doc.attachmentLink($0) } ?? (link as? URL)?.absoluteString ?? (link as? String) ?? ""
+        // (a web address as it was written, not as the Mac spells it to open it)
+        let target = RichText.target(of: attributes) ?? ""
         return LinkInfo(range: range, name: runs.map(\.text).joined(), target: target, fileName: file)
     }
 
@@ -1420,6 +1464,7 @@ final class NoteTextView: NSTextView {
     /// link, so it can be clicked (Matt, Dec 12 2026). An address pasted over some chosen words makes those words
     /// the link instead. One step for Undo either way.
     private func pasteWords(_ words: String, _ sender: Any?) {
+        keepOutOfTheMarker(before: words)
         guard let ts = textStorage, !Links.webAddresses(in: words).isEmpty else { pasteAsPlainText(sender); return }
         let sel = selectedRange()
         if let address = Links.loneWebAddress(words), let url = URL(string: address), canBecomeLink(sel), shouldChangeText(in: sel, replacementString: nil) {
@@ -1456,30 +1501,124 @@ final class NoteTextView: NSTextView {
         return plain
     }
 
-    /// Puts styled text in place of the selection, as one step that can be undone.
+    /// Puts styled text in place of the selection, as one step that can be undone. With the insertion point in
+    /// front of a list item's marker (where a drop on the bullet lands, or ⌘←) it goes to the start of the item's
+    /// words, and on a line across the page into a new paragraph after the line: put in front of the marker it
+    /// made the marker a stray one, which was then tidied away.
     func insertStyled(_ text: NSAttributedString) {
         guard let ts = textStorage else { return }
+        undoManager?.beginUndoGrouping()
+        defer { undoManager?.endUndoGrouping() }
+        keepOutOfTheMarker(before: text.string)
         let sel = selectedRange()
+        let text = fitted(text, at: sel.location)
         guard shouldChangeText(in: sel, replacementString: text.string) else { return }
         ts.replaceCharacters(in: sel, with: text)
+        // (the markers are tidied once the insertion point is in its place)
+        holdTidying = true
         didChangeText()
+        holdTidying = false
         setSelectedRange(NSRange(location: sel.location + text.length, length: 0))
         tidyMarkers()
     }
 
-    /// After a paste: a list marker that ended up in the middle of a line is taken out (a marker only means
-    /// something at the start of its paragraph).
+    /// Text with no line break in it (a link, an attached file, a dropped note, pasted words) joins the paragraph it
+    /// goes into, so it takes that paragraph's look. The first character of a paragraph decides the look of all of
+    /// it: put in at the start of a table cell with a look of its own, it took the cell out of its table (and a
+    /// column's words out of the columns, or a centred line off the centre). A list item put in at the start of a
+    /// line still makes the line an item, in the same cell or column.
+    private func fitted(_ text: NSAttributedString, at location: Int) -> NSAttributedString {
+        guard let ts = textStorage, text.length > 0, !text.string.contains("\n") else { return text }
+        let para = paragraph(at: location)
+        let style = para.location < ts.length ? ts.attribute(.paragraphStyle, at: para.location, effectiveRange: nil) as? NSParagraphStyle
+                                              : typingAttributes[.paragraphStyle] as? NSParagraphStyle
+        guard let here = style else { return text }
+        let out = NSMutableAttributedString(attributedString: text)
+        let whole = NSRange(location: 0, length: out.length)
+        if location == para.location, text.attribute(.noteMarker, at: 0, effectiveRange: nil) != nil {
+            out.enumerateAttribute(.paragraphStyle, in: whole) { value, range, _ in
+                let m = ((value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+                m.textBlocks = here.textBlocks
+                out.addAttribute(.paragraphStyle, value: m, range: range)
+            }
+        } else {
+            out.addAttribute(.paragraphStyle, value: here, range: whole)
+        }
+        return out
+    }
+
+    /// After any change to the text: a list marker that ended up in the middle of a line is taken out (a marker
+    /// only means something at the start of its paragraph). So is a second marker right behind a paragraph's own:
+    /// two of the same kind, one after the other, look like one long marker and were missed. And words that came
+    /// in looking like more of the marker — words read in right after a marker take on the look of the character
+    /// before them — are made ordinary words: as part of the marker they were drawn grey and left out when the
+    /// note was saved.
     func tidyMarkers() {
-        guard let ts = textStorage else { return }
-        var stray: [NSRange] = []
+        guard let ts = textStorage, !holdTidying else { return }
+        holdTidying = true
+        defer { holdTidying = false }
+        var stray: [NSRange] = [], words: [NSRange] = []
         ts.enumerateAttribute(.noteMarker, in: NSRange(location: 0, length: ts.length)) { value, range, _ in
             guard value != nil else { return }
-            let para = self.ns.paragraphRange(for: NSRange(location: range.location, length: 0))
-            if range.location != para.location { stray.append(range) }
+            // paragraph by paragraph (what looks like one marker can run on past a line break)
+            var at = range.location
+            while at < NSMaxRange(range) {
+                var start = 0, next = 0, contentsEnd = 0
+                self.ns.getParagraphStart(&start, end: &next, contentsEnd: &contentsEnd, for: NSRange(location: at, length: 0))
+                // the part in this paragraph; a line break is never taken out here
+                let end = min(NSMaxRange(range), contentsEnd)
+                let piece = NSRange(location: at, length: max(0, end - at))
+                at = max(next, at + 1)
+                guard piece.length > 0 else { continue }
+                guard piece.location == start else { stray.append(piece); continue }
+                // the paragraph's own marker stays; what follows it is another marker (out) or words (kept)
+                let own = self.markerLength(at: start, before: end)
+                // a line of words read in with the marker's look (the second line of words dropped right behind a
+                // marker): not a marker at all, but words, which were shown and not saved. (A bullet alone, its gap
+                // taken away, is still the bullet.)
+                if own == 0, piece.length > 1 || !self.isMarkerSign(at: start) { words.append(piece); continue }
+                guard own > 0 else { continue }
+                var i = start + own, from = start + own
+                while i < end {
+                    let second = self.markerLength(at: i, before: end)
+                    if second == 0 { i += 1; continue }
+                    if i > from { words.append(NSRange(location: from, length: i - from)) }
+                    stray.append(NSRange(location: i, length: second))
+                    i += second; from = i
+                }
+                if i > from { words.append(NSRange(location: from, length: i - from)) }
+            }
+        }
+        for r in words where shouldChangeText(in: r, replacementString: nil) {
+            ts.removeAttribute(.noteMarker, range: r)
+            ts.addAttribute(.foregroundColor, value: NSColor.labelColor, range: r)
+            didChangeText()
         }
         for r in stray.reversed() where shouldChangeText(in: r, replacementString: "") {
             ts.replaceCharacters(in: r, with: ""); didChangeText()
         }
+    }
+
+    /// The bullets a bullet item can start with (one for each depth).
+    private static let bulletSigns: Set<unichar> = Set((0...2).map { (RichText.marker(kind: .bullet, indent: $0, standard: TextStandard()).string as NSString).character(at: 0) })
+
+    /// How many characters at `at` (and before `end`) are a list marker: its sign — a bullet, or a drawn box, number
+    /// or line — and the gap after it. 0 when what is there is not a marker.
+    private func markerLength(at: Int, before end: Int) -> Int {
+        guard let ts = textStorage, at < end, end <= ts.length else { return 0 }
+        let gap = at + 1 < end && ns.character(at: at + 1) == 9
+        let cell = (ts.attribute(.attachment, at: at, effectiveRange: nil) as? NSTextAttachment)?.attachmentCell
+        if cell is RuleCell { return 1 }
+        if cell is CheckboxCell || cell is NumberCell { return gap ? 2 : 1 }
+        return gap && NoteTextView.bulletSigns.contains(ns.character(at: at)) ? 2 : 0
+    }
+
+    /// Whether the character at `at` is the sign of a list marker (a bullet, or a drawn box, number or line), with
+    /// or without the gap after it.
+    private func isMarkerSign(at: Int) -> Bool {
+        guard let ts = textStorage, at < ts.length else { return false }
+        let cell = (ts.attribute(.attachment, at: at, effectiveRange: nil) as? NSTextAttachment)?.attachmentCell
+        return cell is RuleCell || cell is CheckboxCell || cell is NumberCell || NoteTextView.bulletSigns.contains(ns.character(at: at))
     }
 
     /// A row dragged out of the folder tree carries its item's id as words (a tab's with "tab:" in front). Dropped on
@@ -1490,6 +1629,44 @@ final class NoteTextView: NSTextView {
         let id = words.hasPrefix("tab:") ? String(words.dropFirst(4)) : words
         guard let kind = controller?.itemKind?(id) else { return nil }
         return (id, kind)
+    }
+
+    /// Chosen text dragged to another place in the same note moves there as what it is, the way Cut and Paste move
+    /// it: list items stay list items, and a word taken from an item leaves the item's number or box behind. (What a
+    /// drag carries is written for other apps, with numbers and boxes spelled out as characters; read back here they
+    /// became typed characters.) With Option held it is copied instead. One step for Undo. Dropped on itself, nothing
+    /// happens.
+    func moveSelection(to index: Int, copying: Bool) -> Bool {
+        guard isEditable, let ts = textStorage, selectedRanges.count == 1 else { return false }
+        let sel = selectedRange()
+        guard sel.length > 0, NSMaxRange(sel) <= ts.length, index >= 0, index <= ts.length,
+              index < sel.location || index > NSMaxRange(sel) else { return false }
+        let doc = RichText.doc(from: ts.attributedSubstring(from: sel), standard: standard)
+        undoManager?.beginUndoGrouping()
+        defer { undoManager?.endUndoGrouping() }
+        var at = index
+        if !copying {
+            let before = ts.length
+            guard shouldChangeText(in: sel, replacementString: "") else { return false }
+            ts.replaceCharacters(in: sel, with: "")
+            didChangeText()
+            // (taking it out can take a list item's mark with it, where two lines are joined)
+            if at > sel.location { at = max(sel.location, at - (before - ts.length)) }
+        }
+        setSelectedRange(NSRange(location: min(at, ts.length), length: 0))
+        let before = ts.length
+        pasteDoc(doc)
+        // what was moved is chosen where it landed, as after any drag of text
+        let added = ts.length - before, end = selectedRange().location
+        if added > 0, end >= added { setSelectedRange(NSRange(location: end - added, length: added)) }
+        return true
+    }
+
+    /// Where something dropped at the pointer goes: in a table cell, the cell under the pointer, as for a click
+    /// (AppKit's own reading of the point is wrong in much of a cell, and a note dropped there landed in another).
+    private func placeForDrop(_ sender: NSDraggingInfo) -> Int {
+        let point = convert(sender.draggingLocation, from: nil)
+        return cellHit(at: point) ?? characterIndexForInsertion(at: point)
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
@@ -1503,23 +1680,29 @@ final class NoteTextView: NSTextView {
         if let item = treeItem(on: sender.draggingPasteboard) {
             guard isEditable, item.kind == .note else { return [] }
             // the insertion point shows where the link would land
-            setSelectedRange(NSRange(location: characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil)), length: 0))
+            setSelectedRange(NSRange(location: placeForDrop(sender), length: 0))
             return .link
         }
         return super.draggingUpdated(sender)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if isEditable, let source = sender.draggingSource as? NoteTextView, source === self {
+            window?.makeFirstResponder(self)
+            let index = placeForDrop(sender)
+            // (as the drag's source the text view offers Copy and "Generic", which within one text means Move;
+            // Option held leaves only Copy)
+            return moveSelection(to: index, copying: sender.draggingSourceOperationMask.isDisjoint(with: [.move, .generic]))
+        }
         if let item = treeItem(on: sender.draggingPasteboard) {
             guard isEditable, item.kind == .note, let c = controller else { return false }
             window?.makeFirstResponder(self)
-            setSelectedRange(NSRange(location: characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil)), length: 0))
+            setSelectedRange(NSRange(location: placeForDrop(sender), length: 0))
             c.insertNoteLink(item.id)
             return true
         }
         if isEditable, let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
-            let p = convert(sender.draggingLocation, from: nil)
-            setSelectedRange(NSRange(location: characterIndexForInsertion(at: p), length: 0))
+            setSelectedRange(NSRange(location: placeForDrop(sender), length: 0))
             controller?.onAttachFiles?(urls)
             return true
         }
@@ -1654,31 +1837,119 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         guard let tv = textView, let ts = tv.textStorage else { return }
         let doc = currentDoc()
         let sel = tv.selectedRange(), visible = tv.visibleRect.origin
-        let wasDirty = dirty
+        let wasDirty = dirty, before = ts.string, picturesBefore = shownPictures(in: ts)
         loading = true
         ts.setAttributedString(render(doc))
+        // a shown picture is one character and the same picture as a link is its whole name: once pictures were
+        // switched, the steps Undo has kept name places that now hold other words, so they are let go (as after
+        // `load`). Another colour or picture size leaves every character where it was, and Undo with it.
+        if ts.string != before { tv.undoManager?.removeAllActions() }
         loading = false
         dirty = wasDirty
-        tv.setSelectedRange(NSRange(location: min(sel.location, ts.length), length: 0))
+        // for the same reason the selection is carried across by its words, not by its number: with a picture
+        // above it the insertion point otherwise landed inside the picture's file name, or at the end of the note
+        let picturesNow = shownPictures(in: ts)
+        func carried(_ place: Int) -> Int { EditorController.carry(place, from: picturesBefore, to: picturesNow, length: ts.length) }
+        let start = carried(sel.location), end = carried(NSMaxRange(sel))
+        tv.setSelectedRange(NSRange(location: start, length: max(0, end - start)))
         tv.keepPlace(visible)
+    }
+
+    /// Every picture a text shows, in order: where its one character is, and how long its link's words are (what
+    /// stands in its place when pictures are shown as links).
+    private func shownPictures(in text: NSAttributedString) -> [(at: Int, words: Int)] {
+        var found: [(at: Int, words: Int)] = []
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            guard value != nil else { return }
+            for at in range.location..<NSMaxRange(range) {
+                let a = text.attributes(at: at, effectiveRange: nil)
+                guard let name = RichText.fileName(a[.link]) else { continue }   // (a checkbox or a number, not a picture)
+                found.append((at, ((a[.noteLinkText] as? String) ?? name).utf16.count))
+            }
+        }
+        return found
+    }
+
+    /// Where a place in the text is once pictures were switched on or off: every picture that became its link's
+    /// words, or the other way round, moves what comes after it. A place inside words that became one picture is
+    /// just after that picture.
+    private static func carry(_ place: Int, from before: [(at: Int, words: Int)], to now: [(at: Int, words: Int)], length: Int) -> Int {
+        var old = 0, new = 0   // the same place, in the text as it was and as it is
+        var b = before[...], n = now[...]
+        while old < place {
+            if let pb = b.first, pb.at == old {
+                // a picture before: still a picture, or now its words
+                if let pn = n.first, pn.at == new { n.removeFirst(); new += 1 } else { new += pb.words }
+                b.removeFirst(); old += 1
+            } else if let pn = n.first, pn.at == new {
+                // words before, one picture now
+                n.removeFirst()
+                old += pn.words; new += 1
+                if old > place { break }
+            } else {
+                // the same characters in both, up to the next picture in either
+                let step = min(place - old, (b.first?.at ?? Int.max) - old, (n.first?.at ?? Int.max) - new)
+                guard step > 0 else { break }
+                old += step; new += step
+            }
+        }
+        return min(max(new, 0), length)
     }
 
     /// Draws the note larger or smaller (1 = actual size). The text itself, and what is saved, do not change.
     func setScale(_ scale: Double) {
         guard abs(scale - standard.scale) > 0.001 else { return }
-        guard let tv = textView, let ts = tv.textStorage else { standard.scale = scale; return }
-        let doc = RichText.doc(from: ts, standard: standard)   // read at the old scale
+        var scaled = standard
+        scaled.scale = scale
+        setStandard(scaled)
+    }
+
+    /// Shows the same text by another standard: another standard typeface or size (Settings), or the note drawn
+    /// larger or smaller. Only what is drawn changes: the text, whether it is still to be saved, what is selected
+    /// and the place in the note all stay. (`load` here once said "nothing to save" after a save that had failed,
+    /// and what was typed was never written.)
+    func setStandard(_ new: TextStandard) {
+        guard new != standard else { return }
+        guard let tv = textView, let ts = tv.textStorage else { standard = new; return }
+        let doc = RichText.doc(from: ts, standard: standard)   // read by the old standard
         let sel = tv.selectedRange(), wasDirty = dirty
-        standard.scale = scale
+        let visible = tv.visibleRect.origin, reading = topLine(of: tv)
+        standard = new
         loading = true
         ts.setAttributedString(render(doc))
+        // the steps Undo has kept hold the letters and indents as they were drawn before: put back now, they
+        // would read as a typeface or size nobody chose and be saved as one. So there is nothing to undo back to.
+        tv.undoManager?.removeAllActions()
         loading = false
         dirty = wasDirty
         tv.typingAttributes = baseTyping()
-        tv.setSelectedRange(NSRange(location: min(sel.location, ts.length), length: 0))
-        tv.scrollRangeToVisible(tv.selectedRange())
-        tv.drawAllAgain()
+        // the characters are the same ones, so what was selected still is; and the pane stays on the part being
+        // read (it used to go to the insertion point: the top of the note, for one that was opened and only read)
+        tv.setSelectedRange(NSRange(location: min(sel.location, ts.length), length: min(sel.length, ts.length - min(sel.location, ts.length))))
+        keepTopLine(reading, or: visible, in: tv)
         refreshState()
+    }
+
+    /// The line the top edge of the pane is in: the character that line starts with, and how far down the line the
+    /// edge is (0 = at its top, 1 = at its bottom). Nothing while the very top of the note is showing.
+    private func topLine(of tv: NoteTextView) -> (start: Int, part: CGFloat)? {
+        guard let lm = tv.layoutManager, let tc = tv.textContainer, tv.textStorage?.length ?? 0 > 0 else { return nil }
+        let edge = tv.visibleRect.minY - tv.textContainerOrigin.y
+        guard edge > 0 else { return nil }
+        var line = NSRange()
+        let rect = lm.lineFragmentRect(forGlyphAt: lm.glyphIndex(for: NSPoint(x: tc.lineFragmentPadding, y: edge), in: tc), effectiveRange: &line)
+        guard rect.height > 0 else { return nil }
+        return (lm.characterIndexForGlyph(at: line.location), min(max((edge - rect.minY) / rect.height, 0), 1))
+    }
+
+    /// After the whole text was put in again at another size: the line that was at the top of the pane is at its
+    /// top again, as far down the line as before. With no such line (the top of the note was showing) the pane
+    /// stays where it was.
+    private func keepTopLine(_ top: (start: Int, part: CGFloat)?, or origin: NSPoint, in tv: NoteTextView) {
+        guard let top, let lm = tv.layoutManager, let tc = tv.textContainer, let length = tv.textStorage?.length, length > 0 else { tv.keepPlace(origin); return }
+        lm.ensureLayout(for: tc)
+        let rect = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: min(top.start, length - 1)), effectiveRange: nil)
+        tv.keepPlace(NSPoint(x: origin.x, y: tv.textContainerOrigin.y + rect.minY + top.part * rect.height))
     }
 
     /// The text view is being taken away (its pane was closed): what it shows is kept, so nothing typed is lost and
@@ -1693,15 +1964,22 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
 
     // MARK: styles
 
-    private func changeFont(_ change: (NSFont, [NSAttributedString.Key: Any]) -> (NSFont, String?)) {
+    /// What the bar's typeface, size, Bold and Italic say about some text: `face` "" = the standard typeface,
+    /// `size` as drawn, bold and italic as the person chose them (also where the typeface cannot show them).
+    private struct Look { var face: String; var size: Double; var bold: Bool; var italic: Bool }
+
+    private func changeFont(_ change: (inout Look) -> Void) {
         guard let tv = textView, let ts = tv.textStorage else { return }
         let sel = tv.selectedRange()
         func applied(_ a: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any] {
             var out = a
             let font = (a[.font] as? NSFont) ?? RichText.font(face: standard.face, size: standard.shown, bold: false, italic: false)
-            let (f, face) = change(font, a)
-            out[.font] = f
-            if let face { if face.isEmpty { out.removeValue(forKey: .noteFace) } else { out[.noteFace] = face } }
+            var look = Look(face: (a[.noteFace] as? String) ?? "", size: Double(font.pointSize), bold: RichText.isBold(a, font), italic: RichText.isItalic(a, font))
+            change(&look)
+            out[.font] = RichText.font(face: look.face.isEmpty ? standard.face : look.face, size: look.size, bold: look.bold, italic: look.italic)
+            if look.face.isEmpty { out.removeValue(forKey: .noteFace) } else { out[.noteFace] = look.face }
+            // bold or italic the new font cannot show is kept beside it, so it is not lost
+            RichText.keepStyle(bold: look.bold, italic: look.italic, in: &out)
             return out
         }
         if sel.length == 0 { tv.typingAttributes = applied(tv.typingAttributes); refreshState(); return }
@@ -1710,33 +1988,32 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         ts.enumerateAttributes(in: sel) { a, range, _ in
             if a[.noteMarker] != nil || a[.attachment] != nil { return }
             let new = applied(a)
-            ts.addAttribute(.font, value: new[.font]!, range: range)
-            if let face = new[.noteFace] { ts.addAttribute(.noteFace, value: face, range: range) } else { ts.removeAttribute(.noteFace, range: range) }
+            for key in [NSAttributedString.Key.font, .noteFace, .noteBold, .noteItalic] {
+                if let value = new[key] { ts.addAttribute(key, value: value, range: range) } else { ts.removeAttribute(key, range: range) }
+            }
         }
         ts.endEditing()
         tv.didChangeText()
         refreshState()
     }
 
-    private func face(of a: [NSAttributedString.Key: Any]) -> String { (a[.noteFace] as? String) ?? standard.face }
-
     func toggleBold() {
         let on = !state.bold
-        changeFont { f, a in (RichText.font(face: self.face(of: a), size: Double(f.pointSize), bold: on, italic: RichText.isItalic(f)), nil) }
+        changeFont { $0.bold = on }
     }
 
     func toggleItalic() {
         let on = !state.italic
-        changeFont { f, a in (RichText.font(face: self.face(of: a), size: Double(f.pointSize), bold: RichText.isBold(f), italic: on), nil) }
+        changeFont { $0.italic = on }
     }
 
     func setFace(_ face: String) {
-        changeFont { f, _ in (RichText.font(face: face.isEmpty ? self.standard.face : face, size: Double(f.pointSize), bold: RichText.isBold(f), italic: RichText.isItalic(f)), face) }
+        changeFont { $0.face = face }
     }
 
     func setSize(_ size: Double) {
         let s = standard.draw(min(max(size, 8), 96))
-        changeFont { f, a in (RichText.font(face: self.face(of: a), size: s, bold: RichText.isBold(f), italic: RichText.isItalic(f)), nil) }
+        changeFont { $0.size = s }
     }
 
     func toggleUnderline() {
@@ -1749,7 +2026,16 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
             tv.typingAttributes = a; refreshState(); return
         }
         guard tv.shouldChangeText(in: sel, replacementString: nil) else { return }
-        if on { ts.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: sel) } else { ts.removeAttribute(.underlineStyle, range: sel) }
+        if on {
+            // only the words: a list's bullets, numbers and boxes (and the gap after them), a line across the
+            // page and pictures are left alone, as Bold and Italic leave them
+            ts.beginEditing()
+            ts.enumerateAttributes(in: sel) { a, range, _ in
+                if a[.noteMarker] != nil || a[.attachment] != nil { return }
+                ts.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+            }
+            ts.endEditing()
+        } else { ts.removeAttribute(.underlineStyle, range: sel) }
         tv.didChangeText()
         refreshState()
     }
@@ -1838,8 +2124,9 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
 
     private func typingWithoutLink(_ a: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any] {
         var out = a
-        for k in [NSAttributedString.Key.link, .attachment, .noteMarker, .noteLinkText] { out.removeValue(forKey: k) }
-        out[.foregroundColor] = NSColor.labelColor
+        for k in [NSAttributedString.Key.link, .attachment, .noteMarker, .noteLinkText, .noteLinkTarget] { out.removeValue(forKey: k) }
+        // the look's own text colour — or, in a coloured table cell, the dark colour that cell's words have
+        out[.foregroundColor] = RichText.wordColor(in: out[.paragraphStyle] as? NSParagraphStyle)
         return out
     }
 
@@ -1857,7 +2144,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         }
         let font = (a[.font] as? NSFont) ?? RichText.font(face: standard.face, size: standard.shown, bold: false, italic: false)
         var s = FormatState()
-        s.bold = RichText.isBold(font); s.italic = RichText.isItalic(font)
+        s.bold = RichText.isBold(a, font); s.italic = RichText.isItalic(a, font)
         s.underline = ((a[.underlineStyle] as? Int) ?? 0) != 0
         s.face = (a[.noteFace] as? String) ?? ""
         s.size = standard.real(Double(font.pointSize))
@@ -1884,8 +2171,24 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     }
 
     func textView(_ textView: NSTextView, shouldChangeTypingAttributes old: [String: Any] = [:], toAttributes new: [NSAttributedString.Key: Any] = [:]) -> [NSAttributedString.Key: Any] {
-        // what is typed next is never part of a marker, a link or a picture
-        typingWithoutLink(new)
+        // What is typed next is never part of a marker or a picture, and at a link's two ends it stays outside the
+        // link. Typed inside a link's words (the same link just before and just after) it belongs to the link:
+        // left out, the letter split the link into two links with an ordinary letter between them.
+        var out = typingWithoutLink(new)
+        if let ts = textView.textStorage {
+            let sel = textView.selectedRange()
+            let before = sel.location - 1, after = NSMaxRange(sel)
+            if before >= 0, after < ts.length {
+                let left = ts.attributes(at: before, effectiveRange: nil), right = ts.attributes(at: after, effectiveRange: nil)
+                if let link = left[.link], let other = right[.link], (link as AnyObject).isEqual(other), left[.attachment] == nil, right[.attachment] == nil {
+                    out[.link] = link
+                    if let written = left[.noteLinkTarget] { out[.noteLinkTarget] = written }
+                    // (in the colour the link's own words have, so it stays one piece in a coloured table cell too)
+                    if let color = left[.foregroundColor] { out[.foregroundColor] = color }
+                }
+            }
+        }
+        return out
     }
 
     /// What resting the pointer on a link says. The Mac would show the link's own address, which for a link to a
@@ -1934,7 +2237,12 @@ enum FindInNote {
 
     /// Shows the find bar (or finds the next / previous match…) in that note's text.
     static func run(_ action: NSTextFinder.Action, in tv: NoteTextView) {
-        if tv.window?.firstResponder !== tv { tv.window?.makeFirstResponder(tv) }
+        // the note takes the keys — unless they are in this note's own find bar (which sits in the note's scroll
+        // view): Find Next pressed there must leave them there, or the next letters typed, meant for the word to
+        // look for, would replace the word just found in the note
+        let keys = tv.window?.firstResponder
+        let inFindBar = tv.enclosingScrollView.map { bar in (keys as? NSView)?.isDescendant(of: bar) ?? false } ?? false
+        if keys !== tv, !inFindBar { tv.window?.makeFirstResponder(tv) }
         let item = NSMenuItem()
         item.tag = action.rawValue
         tv.performTextFinderAction(item)

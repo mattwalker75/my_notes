@@ -12,6 +12,13 @@ extension NSAttributedString.Key {
     static let noteFace = NSAttributedString.Key("MyNotesFace")
     /// On a picture shown in the note: the words its link has when pictures are shown as links.
     static let noteLinkText = NSAttributedString.Key("MyNotesLinkText")
+    /// On a link's words, when the link's address is not written the way the Mac spells an address it can open
+    /// (a space, a letter such as ü): the address exactly as the note has it, so it is saved as it was written.
+    static let noteLinkTarget = NSAttributedString.Key("MyNotesLinkTarget")
+    /// On text the person made bold or italic in a typeface that has no such letters (Marker Felt has no italic):
+    /// the font cannot say it, so it is kept here, beside the font, and is still there when the note is saved.
+    static let noteBold = NSAttributedString.Key("MyNotesBold")
+    static let noteItalic = NSAttributedString.Key("MyNotesItalic")
 }
 
 /// The typeface and size text has until another is chosen.
@@ -61,20 +68,36 @@ final class CheckboxCell: NSTextAttachmentCell {
 final class NumberCell: NSTextAttachmentCell {
     var label: String
     let labelFont: NSFont
-    /// The room the number has (as wide as this at least; a very long number takes what it needs).
+    /// The room the number has. The cell is exactly this wide whatever it shows, so the tab after it always lands
+    /// on its item's own stop and the words of every item in a list start at the same place. A number too long
+    /// for its room ("100.", or "viii." in a wide typeface) runs out to the left, its full stop still in line
+    /// with the others. (A cell as wide as a long number reached past the stop, and that item's words then
+    /// started a whole step further right.)
     let room: CGFloat
 
     init(label: String, font: NSFont, room: CGFloat) { self.label = label; self.labelFont = font; self.room = room; super.init() }
     required init(coder: NSCoder) { label = "1."; labelFont = NSFont.systemFont(ofSize: 15); room = 22; super.init(coder: coder) }
 
     private func words(_ color: NSColor) -> NSAttributedString { NSAttributedString(string: label, attributes: [.font: labelFont, .foregroundColor: color]) }
-    override func cellSize() -> NSSize { NSSize(width: max(room, ceil(words(.labelColor).size().width)), height: ceil(labelFont.ascender - labelFont.descender)) }
+    override func cellSize() -> NSSize { NSSize(width: room, height: ceil(labelFont.ascender - labelFont.descender)) }
     // the number sits on the line the words sit on
     override func cellBaselineOffset() -> NSPoint { NSPoint(x: 0, y: labelFont.descender) }
 
-    /// Drawn by its baseline, against the right-hand edge of the cell.
-    private func drawLabel(in frame: NSRect, baseline: CGFloat, color: NSColor) {
-        let s = words(color)
+    /// Drawn by its baseline, against the right-hand edge of the cell (and out past its left-hand edge when long) —
+    /// but never further left than where its line starts (`lineStart`, when known): out there it was cut off on
+    /// paper ("10." in Menlo 18 printed as half a "1" and a "0.") and crossed the edge of a table cell. A number
+    /// too long even for that is drawn a little smaller, so all of it shows and its full stop stays in line.
+    private func drawLabel(in frame: NSRect, baseline: CGFloat, color: NSColor, lineStart: CGFloat? = nil) {
+        var s = words(color)
+        if let lineStart, frame.maxX - lineStart > 1 {
+            let space = frame.maxX - lineStart
+            var size = labelFont.pointSize, tries = 0
+            while s.size().width > space, size > 4, tries < 4 {
+                size = max(4, size * space / s.size().width * 0.98); tries += 1
+                let smaller = NSFont(descriptor: labelFont.fontDescriptor, size: size) ?? labelFont
+                s = NSAttributedString(string: label, attributes: [.font: smaller, .foregroundColor: color])
+            }
+        }
         s.draw(with: NSRect(x: frame.maxX - s.size().width, y: baseline, width: 0, height: 0), options: [])
     }
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
@@ -87,6 +110,12 @@ final class NumberCell: NSTextAttachmentCell {
         var color = NSColor.secondaryLabelColor
         if let ts = layoutManager.textStorage, charIndex < ts.length, let c = ts.attribute(.foregroundColor, at: charIndex, effectiveRange: nil) as? NSColor { color = c }
         var baseline = cellFrame.maxY + labelFont.descender
+        // where the number's line starts (in a table cell: inside the cell), which a long number may not pass
+        var lineStart: CGFloat?
+        if let tv = controlView as? NSTextView {
+            let own = layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: charIndex), effectiveRange: nil)
+            lineStart = own.minX + tv.textContainerOrigin.x
+        }
         // the tab that follows the number is an ordinary character of the same line: where it sits is the line
         if let tv = controlView as? NSTextView, charIndex + 1 < layoutManager.textStorage?.length ?? 0 {
             let tab = layoutManager.glyphIndexForCharacter(at: charIndex + 1)
@@ -96,7 +125,7 @@ final class NumberCell: NSTextAttachmentCell {
                 baseline = fragment.minY + layoutManager.location(forGlyphAt: tab).y + tv.textContainerOrigin.y
             }
         }
-        drawLabel(in: cellFrame, baseline: baseline, color: color)
+        drawLabel(in: cellFrame, baseline: baseline, color: color, lineStart: lineStart)
     }
 }
 
@@ -150,6 +179,20 @@ enum RichText {
     static func isBold(_ f: NSFont) -> Bool { f.fontDescriptor.symbolicTraits.contains(.bold) }
     static func isItalic(_ f: NSFont) -> Bool { f.fontDescriptor.symbolicTraits.contains(.italic) }
 
+    /// Whether some text is bold (or italic) as the person chose it: its font says so, or it is kept beside the
+    /// font because the typeface has no such letters. Text that carries only a font is read from the font.
+    static func isBold(_ a: [NSAttributedString.Key: Any], _ font: NSFont) -> Bool { isBold(font) || a[.noteBold] != nil }
+    static func isItalic(_ a: [NSAttributedString.Key: Any], _ font: NSFont) -> Bool { isItalic(font) || a[.noteItalic] != nil }
+
+    /// Keeps beside the font in `a` the bold or italic it was asked for and cannot show, and takes away what is
+    /// kept there once the font shows it (or it is no longer wanted). Without this, italic words in a typeface
+    /// with no italic letters came back from the editor as not italic and lost their marks in the note file.
+    static func keepStyle(bold: Bool, italic: Bool, in a: inout [NSAttributedString.Key: Any]) {
+        let font = a[.font] as? NSFont
+        if bold, font.map(isBold) != true { a[.noteBold] = true } else { a.removeValue(forKey: .noteBold) }
+        if italic, font.map(isItalic) != true { a[.noteItalic] = true } else { a.removeValue(forKey: .noteItalic) }
+    }
+
     /// The attributes of ordinary text in this style.
     static func attributes(_ r: Run, standard: TextStandard) -> [NSAttributedString.Key: Any] {
         var a: [NSAttributedString.Key: Any] = [
@@ -158,6 +201,7 @@ enum RichText {
         ]
         if let face = r.face, !face.isEmpty { a[.noteFace] = face }
         if r.underline { a[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+        keepStyle(bold: r.bold, italic: r.italic, in: &a)
         return a
     }
 
@@ -171,7 +215,12 @@ enum RichText {
         p.firstLineHeadIndent = left
         p.lineSpacing = 3 * k
         p.paragraphSpacing = 3 * k
-        if kind == .plain { p.headIndent = left } else {
+        if kind == .plain {
+            p.headIndent = left
+            // a new style comes with the Mac's own tab stops, every 28 points whatever the size of the note:
+            // without them every stop comes from the interval below, which is drawn at the note's size
+            p.tabStops = []
+        } else {
             let room = (kind == .number ? numberWidth : markerWidth) * k
             p.headIndent = left + room
             p.tabStops = [NSTextTab(textAlignment: .left, location: left + room)]
@@ -277,11 +326,14 @@ enum RichText {
     }
 
     /// The marker characters of a list paragraph (the bullet or checkbox, then a tab). Empty for a plain paragraph.
-    static func marker(kind: ParaKind, indent: Int, standard: TextStandard) -> NSAttributedString {
+    /// - style: the paragraph the marker is made for, when there is one: in a coloured table cell a marker is as
+    ///   dark as the cell's words, not the look's grey (which is pale in the dark look, on a pale cell).
+    static func marker(kind: ParaKind, indent: Int, standard: TextStandard, in style: NSParagraphStyle? = nil) -> NSAttributedString {
         guard let name = markerName(kind) else { return NSAttributedString() }
+        let coloured = block(of: style)?.backgroundColor
         let base: [NSAttributedString.Key: Any] = [
             .font: font(face: standard.face, size: standard.shown, bold: false, italic: false),
-            .foregroundColor: NSColor.secondaryLabelColor, .noteMarker: name,
+            .foregroundColor: coloured.map { wordColor(on: $0) } ?? NSColor.secondaryLabelColor, .noteMarker: name,
         ]
         let out = NSMutableAttributedString()
         if kind == .rule {
@@ -328,13 +380,31 @@ enum RichText {
         return name.isEmpty || name == "/" ? nil : name
     }
 
+    /// What the editor's text holds for a link that is not to an attached file (a web address, another note): an
+    /// address the Mac can open, when one can be made of it.
+    static func linkValue(_ target: String) -> Any {
+        URL(string: target) ?? URL(string: target.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "") ?? target as Any
+    }
+
+    /// Where the link on some text goes, as the note writes it (nil = no link): an attached file's link, or the
+    /// address — as it was written, while the text still carries the link made from it. Words given another link
+    /// since (an address pasted over them) go by that link.
+    static func target(of a: [NSAttributedString.Key: Any]) -> String? {
+        guard let link = a[.link] else { return nil }
+        if let name = fileName(link) { return Doc.attachmentLink(name) }
+        if let written = a[.noteLinkTarget] as? String, (linkValue(written) as AnyObject).isEqual(link) { return written }
+        return (link as? URL)?.absoluteString ?? (link as? String)
+    }
+
     static let pictureTypes: Set<String> = ["png", "jpg", "jpeg", "gif", "tiff", "tif", "heic", "heif", "bmp", "webp"]
     static func isPicture(_ name: String) -> Bool { pictureTypes.contains((name as NSString).pathExtension.lowercased()) }
 
-    /// A picture shown in the note: `width` points wide at most, never larger than the picture itself.
-    static func pictureAttachment(_ image: NSImage, width: Int) -> NSTextAttachment {
+    /// A picture shown in the note: `width` points wide at most (as drawn), never larger than the picture itself —
+    /// which, like everything else, is as large as the note is drawn (`scale`): at 200% a small picture is twice
+    /// its size too, beside text twice the size.
+    static func pictureAttachment(_ image: NSImage, width: Int, scale: Double = 1) -> NSTextAttachment {
         let att = NSTextAttachment()
-        let w = min(CGFloat(width), max(1, image.size.width))
+        let w = min(CGFloat(width), max(1, image.size.width) * CGFloat(scale))
         let h = image.size.width > 0 ? w * image.size.height / image.size.width : w
         att.image = image
         att.bounds = NSRect(x: 0, y: 0, width: w, height: h)
@@ -387,6 +457,15 @@ enum RichText {
         return String(format: "#%02X%02X%02X", part(c.redComponent), part(c.greenComponent), part(c.blueComponent))
     }
 
+    /// The colour of words on a table cell's colour: always dark on the light colours offered (light on a dark one
+    /// from a note file), in both looks. With no cell colour, the look's own text colour.
+    static func wordColor(on background: NSColor?) -> NSColor {
+        guard let bg = background?.usingColorSpace(.sRGB) else { return .labelColor }
+        return (0.299 * bg.redComponent + 0.587 * bg.greenComponent + 0.114 * bg.blueComponent) > 0.55 ? .black : .white
+    }
+    /// The colour words have in a paragraph of this style (it says which table cell the paragraph is in).
+    static func wordColor(in style: NSParagraphStyle?) -> NSColor { wordColor(on: block(of: style)?.backgroundColor) }
+
     /// One cell's block: its place in the table, its width and (when set) least height, its border and colour.
     static func block(in table: NSTextTable, row: Int, column: Int, width: Double, height: Double, background: String?, scale: Double) -> NSTextTableBlock {
         let b = NSTextTableBlock(table: table, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
@@ -424,11 +503,12 @@ enum RichText {
                     para.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: para.length))
                     cellText.append(para)
                 }
-                // on a coloured cell the words are always dark (the colours offered are light, in both looks)
+                // on a coloured cell the words are always dark (the colours offered are light, in both looks);
+                // what is typed there later gets the same colour from the editor's typing attributes
                 if let bg = cell.background.flatMap(color(hex:)) {
-                    let dark = (0.299 * bg.redComponent + 0.587 * bg.greenComponent + 0.114 * bg.blueComponent) > 0.55
+                    let words = wordColor(on: bg)
                     cellText.enumerateAttribute(.link, in: NSRange(location: 0, length: cellText.length)) { link, range, _ in
-                        if link == nil { cellText.addAttribute(.foregroundColor, value: dark ? NSColor.black : NSColor.white, range: range) }
+                        if link == nil { cellText.addAttribute(.foregroundColor, value: words, range: range) }
                     }
                 }
                 out.append(cellText)
@@ -493,19 +573,22 @@ enum RichText {
     /// The innermost thing a paragraph is in: a table cell, else a column, else nothing.
     static func innermost(of style: NSParagraphStyle?) -> NSTextTableBlock? { tableBlocks(of: style).last }
 
+    /// - pictureWidth: the widest a picture is drawn (the note's picture width already at the scale of `standard`).
     static func run(_ r: Run, standard: TextStandard, pictureWidth: Int, pictures: ((String) -> NSImage?)?) -> NSAttributedString {
         var a = attributes(r, standard: standard)
         guard let link = r.link else { return NSAttributedString(string: r.text, attributes: a) }
         if let name = Doc.attachmentName(link) {
             a[.link] = fileURL(name)
             if let image = pictures?(name) {
-                let s = NSMutableAttributedString(attachment: pictureAttachment(image, width: pictureWidth))
+                let s = NSMutableAttributedString(attachment: pictureAttachment(image, width: pictureWidth, scale: standard.scale))
                 a[.noteLinkText] = r.text
                 s.addAttributes(a, range: NSRange(location: 0, length: s.length))
                 return s
             }
         } else {
-            a[.link] = URL(string: link) ?? URL(string: link.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "") ?? link as Any
+            a[.link] = linkValue(link)
+            // an address the Mac spells another way than the note does is kept beside it as written
+            if target(of: a) != link { a[.noteLinkTarget] = link }
         }
         return NSAttributedString(string: r.text, attributes: a)
     }
@@ -536,16 +619,18 @@ enum RichText {
                 text.enumerateAttributes(in: content) { a, range, _ in
                     if a[.noteMarker] != nil { return }   // a marker that strayed from the start of its paragraph
                     let font = (a[.font] as? NSFont) ?? RichText.font(face: standard.face, size: standard.shown, bold: false, italic: false)
-                    var r = Run(ns.substring(with: range), bold: isBold(font), italic: isItalic(font))
+                    var r = Run(ns.substring(with: range), bold: isBold(a, font), italic: isItalic(a, font))
                     r.underline = ((a[.underlineStyle] as? Int) ?? 0) != 0
                     if let face = a[.noteFace] as? String, !face.isEmpty, face != standard.face { r.face = face }
                     let real = standard.real(Double(font.pointSize))
                     if abs(real - standard.size) > 0.01 { r.size = real }
                     if let name = fileName(a[.link]) {
                         r.link = Doc.attachmentLink(name)
-                        if a[.attachment] != nil { r.text = (a[.noteLinkText] as? String) ?? name; r.size = nil }
-                    } else if let l = a[.link] {
-                        r.link = (l as? URL)?.absoluteString ?? (l as? String)
+                        // a picture stands for its link's words; it carries the font those words have (`run`), so
+                        // their size is read from it like their bold, italic and typeface
+                        if a[.attachment] != nil { r.text = (a[.noteLinkText] as? String) ?? name }
+                    } else if a[.link] != nil {
+                        r.link = target(of: a)
                     }
                     // a stray attachment character that stands for nothing
                     if r.link == nil { r.text = r.text.replacingOccurrences(of: "\u{FFFC}", with: "") }

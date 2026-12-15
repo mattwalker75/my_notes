@@ -106,6 +106,46 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   table / versions sheets and the Format menu act on a `NoteHost` (the model for the main note, a session for a
   window): never reach for `model.editor` from them. Unused attached files go only when the LAST place writing
   the note is done with it.
+- Rules from the Dec 13 2026 review (39 findings, all fixed; tests in the ReviewDec13… files of both test targets):
+  - A note that cannot be saved is never left without asking. `leaveOpenNote()` answers false when the save failed
+    and the person chose Cancel, and everything that leaves the open note stops then (`open`, `closeNote`,
+    `selectTab`, `useNotesFolder`, quitting through `AppDelegate.mayQuit` → `leaveEverything`). A note's own window
+    asks the same through `NoteSession.mayClose` (its window's delegate in `Windows`). Where the caller asks
+    itself, save with `saveNow(telling: false)`: one question, never a question and a message. The question goes
+    through `AppModel.askToLeave`, which sets `asking`: its alert takes the front, and the watcher that saves
+    when a window stops being in front must not save (and fail, and say so) behind it. When quitting or changing
+    the notes folder, the notes' own windows are asked BEFORE the main window's note is left, so a Cancel leaves
+    that note's attached files alone. `reveal` closes the open note before it shows another tab.
+  - A note's own window compares what it shows with its file AS THE FILE WOULD HOLD IT (`NoteSession.asKept`: a
+    file keeps no blank lines at its end), and is not told to look at its file after its own save
+    (`updateNode(tellingItsWindow:)`). Compared as typed, an empty line just typed at the end was taken away
+    again by the note's own save.
+  - `useNotesFolder` saves and closes the notes' own windows first. `Windows.closed` clears what a closing window
+    leaves behind at once (never in a Task: the same note opened again straight away lost its session). Tests
+    keep these windows off the screen with `Windows.orderFront = { _ in }`.
+  - Whatever puts the whole text in again must think about Undo, whose steps hold places in the OLD text:
+    `redraw` empties Undo when the characters changed (pictures switched), `setScale` / `setStandard` always (a
+    kept step brings back text drawn at the old size, which is then read back as a size nobody chose). A change
+    of look goes through `setScale` / `setStandard`, which keep `dirty`, the selection and the line at the top of
+    the pane; never through `load`.
+  - List markers: words are never put in front of or inside a marker (`keepOutOfTheMarker`, in `insertText` and
+    `insertStyled`; whole lines, text that ends with a line break, do go in above the item); a marker left in the middle of a line by a join is tidied after the change, never during
+    Undo or Redo; text with no line break takes the look of the paragraph it goes into (`fitted`), or a link at
+    the start of a table cell takes the cell out of its table; the note's own text dragged inside the note moves
+    as a Doc (`moveSelection`), because what a drag carries is written for other apps; a drop in a table cell
+    finds its place like a click (`placeForDrop`).
+  - What the person chose is kept beside what AppKit can show, as `.noteFace` does for the typeface:
+    `.noteBold` / `.noteItalic` (a typeface with no such letters), `.noteLinkTarget` (an address AppKit would
+    spell another way). Text made before these existed carries none, so reading falls back to the font and the URL.
+  - Store: EVERY writer of a file that did not read as UTF-8 keeps it as found first (`change`, used by rename
+    and tags, and `restoreVersion`, not only `saveNote`; a settings file's copy goes beside it), and an
+    `_as-found` copy is never removed by the thinning of versions. `saveNote` and `restoreVersion` compare
+    meaning, not only letters, when the file's format is older: the letters `1. Milk` are words in format 1 and
+    an item in format 2.
+  - Reviews with helpers: Matt's plan has usage limits that a large run exhausts (Dec 13 2026: 16 reviewers at
+    once used the whole allowance and locked him out). Keep such runs small (a handful of helpers, a few at a
+    time, narrow parts of the code), have each commit or hand in as it goes, and do the fixing in separate
+    copies of the code (`git worktree`) so nothing is lost when a run is cut off.
 - Drawing below the text (Dec 13 2026): the end-of-note mark and its shading are drawn by `NoteTextView.draw`
   under the last line, outside anything TextKit knows to redraw. So (1) every place that puts the whole text in
   again ends with `drawAllAgain()` — `apply`, `setScale`, and `keepPlace` for `redraw` / `show`, which also gives

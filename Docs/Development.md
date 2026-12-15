@@ -11,6 +11,7 @@ Sources/MyNotesCore/     no UI — everything about the notes on disk
   Models.swift           Node, Library, NoteFile, Tags
   Store.swift            NotesStore: load, create, rename, delete, move, save, versions, attached files
   Search.swift           search across the library
+  Links.swift            web addresses: finding one in pasted words, tidying a typed one
   Backup.swift           zip backups, the restore modes, automatic backups
   Settings.swift         the app's own folder, AppSettings, settings.json
   Version.swift          the version (BUILD_APP.sh reads it)
@@ -21,7 +22,9 @@ Sources/MyNotes/         the app (SwiftUI, with AppKit for the editor)
   Editor.swift           NoteTextView (lists, checkboxes, paste and drop), EditorController, NoteEditorView
   RichText.swift         Doc ⇄ the attributed text the editor shows
   Sheets.swift           name, tags, link, versions, restore
-  Windows.swift          the file preview window and the read-only note window
+  NoteSession.swift      a note in a window of its own (read, and after Edit written there too), and NoteHost
+  Windows.swift          the separate windows: a file's preview, a PDF just exported, a note on its own
+  Printing.swift         a note laid out for paper: Export as PDF and Print
   MenuBarPanel.swift     the optional item by the clock (search, recent notes, new note)
   SettingsView.swift     Settings
   Design.swift, Themes.swift   colours, sizes, the look

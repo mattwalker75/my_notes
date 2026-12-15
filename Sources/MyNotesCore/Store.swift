@@ -283,9 +283,23 @@ public final class NotesStore: @unchecked Sendable {
 
     private func change(_ folder: URL, _ edit: (inout YamlDoc) -> Void) throws {
         let file = metaFile(folder)
-        var y = readYaml(file)
+        var (y, sound) = read(file)
         edit(&y)
+        // a file that did not read as ordinary text is kept as it was found before it is written, as when saving
+        if !sound {
+            if file.lastPathComponent == Naming.noteFile { try keepAsFound(folder) } else { try keepSettingsAsFound(file) }
+        }
         try write(y, to: file)
+    }
+
+    /// Keeps a tab's or a directory's own settings file (or the notes folder's) as it was found, byte for byte,
+    /// before a file that did not read as ordinary text is written again as ordinary text. There is no versions
+    /// folder here, so the copy goes beside the file (`_tab_…_as-found.yaml`). The change itself is still made:
+    /// leaving the file alone would mean a new name, colour or order that silently does not stay.
+    private func keepSettingsAsFound(_ file: URL) throws {
+        let name = file.deletingPathExtension().lastPathComponent + "_" + NotesStore.versionStamp.string(from: now()) + NotesStore.asFoundEnding
+        let keep = file.deletingLastPathComponent().appendingPathComponent(name)
+        if !fm.fileExists(atPath: keep.path) { try fm.copyItem(at: file, to: keep) }
     }
 
     private func order(of folder: URL) -> [String] {
@@ -564,13 +578,17 @@ public final class NotesStore: @unchecked Sendable {
         guard fm.fileExists(atPath: file.path) else { throw StoreError.missing(folder.lastPathComponent) }
         var note = NoteFile(yaml: y, fallbackTitle: Naming.title(fromFolder: folder.lastPathComponent, suffix: Naming.noteSuffix))
         let clean = Yaml.cleanBlock(body)
-        guard note.body != clean || note.showPictures != showPictures || note.pictureWidth != pictureWidth else { return false }
+        // The same letters are not always the same text: in a file still written an earlier way "1. Milk" is those
+        // words, and handed in now it is a numbered item. (Only looked into for such a file; one written the current
+        // way is compared letter for letter and nothing is read through.)
+        let textChanged = note.body != clean || (note.format != Doc.currentFormat && Doc.parse(clean, format: note.format) != Doc.parse(clean))
+        guard textChanged || note.showPictures != showPictures || note.pictureWidth != pictureWidth else { return false }
         if !sound {
             try keepAsFound(folder)
             if y.string("id") == nil { note.id = UUID().uuidString }
             y = YamlDoc()
         }
-        if note.body != clean { try keepVersion(of: folder, current: note, keep: keepVersions, force: false) }
+        if textChanged { try keepVersion(of: folder, current: note, keep: keepVersions, force: false) }
         // (the text handed in is always written the current way: the file says so from now on)
         note.body = clean; note.format = Doc.currentFormat
         note.showPictures = showPictures; note.pictureWidth = pictureWidth; note.modified = now()
@@ -579,12 +597,14 @@ public final class NotesStore: @unchecked Sendable {
         return true
     }
 
+    private static let asFoundEnding = "_as-found.yaml"
+
     /// Keeps a note's file as it was found, byte for byte (`versions/…_as-found.yaml`), before a file that did not
     /// read as ordinary text is written again as ordinary text.
     private func keepAsFound(_ folder: URL) throws {
         let dir = folder.appendingPathComponent(Naming.versions)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let keep = dir.appendingPathComponent(NotesStore.versionStamp.string(from: now()) + "_as-found.yaml")
+        let keep = dir.appendingPathComponent(NotesStore.versionStamp.string(from: now()) + NotesStore.asFoundEnding)
         if !fm.fileExists(atPath: keep.path) { try fm.copyItem(at: folder.appendingPathComponent(Naming.noteFile), to: keep) }
     }
 
@@ -711,7 +731,14 @@ public final class NotesStore: @unchecked Sendable {
             existing = versions(of: folder)
         }
         // the oldest go first; a version is a copy of something already saved, so these are removed outright
-        for old in existing.dropFirst(max(0, keep)) { try? fm.removeItem(at: old.url) }
+        for old in beyond(keep, of: existing) { try? fm.removeItem(at: old.url) }
+    }
+
+    /// The earlier copies there are too many of (`versions` newest first). A file kept as found is never one of
+    /// them and does not count toward the number: it is the only copy of what was in the note's file before the
+    /// app wrote it as ordinary text, so it goes only when the person deletes it.
+    private func beyond(_ keep: Int, of versions: [NoteVersion]) -> [NoteVersion] {
+        Array(versions.filter { !$0.url.lastPathComponent.hasSuffix(NotesStore.asFoundEnding) }.dropFirst(max(0, keep)))
     }
 
     /// Removes one earlier copy the person chose to delete (to the Trash, like everything a person deletes).
@@ -723,17 +750,23 @@ public final class NotesStore: @unchecked Sendable {
 
     /// Removes earlier copies beyond `keep` (after the number in Settings was lowered).
     public func pruneVersions(of folder: URL, keep: Int) {
-        for old in versions(of: folder).dropFirst(max(0, keep)) { try? fm.removeItem(at: old.url) }
+        for old in beyond(keep, of: versions(of: folder)) { try? fm.removeItem(at: old.url) }
     }
 
     /// Makes an earlier copy the note's text again. What the note says now is kept as a version first.
     public func restoreVersion(_ v: NoteVersion, of folder: URL, keepVersions: Int) throws {
         let old = readVersion(v)
-        var note = try readNote(folder)
-        guard note.body != old.body else { return }
+        let file = folder.appendingPathComponent(Naming.noteFile)
+        guard fm.fileExists(atPath: file.path) else { throw StoreError.missing(folder.lastPathComponent) }
+        let (y, sound) = read(file)
+        var note = NoteFile(yaml: y, fallbackTitle: Naming.title(fromFolder: folder.lastPathComponent, suffix: Naming.noteSuffix))
+        // (the same letters written another way can be another text: see `saveNote`)
+        guard note.body != old.body || (note.format != old.format && note.doc != old.doc) else { return }
+        // a file that did not read as ordinary text is kept as it was found before it is written, as when saving
+        if !sound { try keepAsFound(folder) }
         try keepVersion(of: folder, current: note, keep: max(keepVersions, 1), force: true)
         note.body = old.body; note.format = old.format; note.modified = now()   // the text comes back as it was written
-        try write(note.yaml, to: folder.appendingPathComponent(Naming.noteFile))
+        try write(note.yaml, to: file)
     }
 
     // MARK: - attached files

@@ -86,8 +86,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var visited: [String] = []
     @Published private(set) var visitedAt = -1
     private var retracing = false
-    /// The notes open in windows of their own, by note id (`session(for:)`).
-    private(set) var sessions: [String: NoteSession] = [:]
+    /// The notes open in windows of their own, by note id (`session(for:)`). Published, so the menus' note
+    /// commands are on whenever a note is open anywhere (`anyNoteOpen`).
+    @Published private(set) var sessions: [String: NoteSession] = [:]
+    /// Why the last save that failed did (for the question asked before a note that can't be saved is left).
+    private var saveProblem: String?
 
     private var saveWork: DispatchWorkItem?
     private var lastNoteInTab: [String: String] = [:]
@@ -142,10 +145,9 @@ final class AppModel: ObservableObject {
         try? settingsStore.save(settings)
         Theme.apply(settings)
         if old.standardFace != settings.standardFace || old.standardSize != settings.standardSize {
-            saveNow()   // read at the old standard, then shown again at the new one
-            let doc = editor.currentDoc()
-            editor.standard = TextStandard(face: settings.standardFace, size: settings.standardSize, scale: Double(settings.noteZoom) / 100)
-            if openNoteID != nil { editor.load(doc) }
+            saveNow()
+            // the same text shown by the new standard; what a failed save left unsaved is still to be saved
+            editor.setStandard(TextStandard(face: settings.standardFace, size: settings.standardSize, scale: Double(settings.noteZoom) / 100))
         }
         if old.showEndOfNote != settings.showEndOfNote { editor.showEndOfNote = settings.showEndOfNote }
         if old.noteZoom != settings.noteZoom { editor.setScale(Double(settings.noteZoom) / 100) }
@@ -189,16 +191,30 @@ final class AppModel: ObservableObject {
         expanded = expanded.intersection(Set(library.all.map(\.id)))
         // notes in windows of their own: a note that is gone takes its window with it, the others show what
         // their files say now (tags, and text changed from outside)
-        for (id, s) in sessions { if library.node(id)?.kind == .note { s.refresh() } else { Windows.close(key: Windows.noteKey(id)); sessions[id] = nil } }
+        for (id, s) in sessions {
+            if let node = library.node(id), node.kind == .note {
+                s.refresh()
+                Windows.retitle(key: Windows.noteKey(id), node.title)   // (it may just have been renamed)
+            } else {
+                Windows.close(key: Windows.noteKey(id)); sessions[id] = nil
+            }
+        }
     }
 
     func selectTab(_ id: String) {
         guard id != selectedTab else { return }
-        if let tab = selectedTab, let open = openNoteID { lastNoteInTab[tab] = open }
+        // the open note is remembered for the tab it is IN: it may have been moved to another one since it was
+        // opened, and a tab must not go on reopening a note that is no longer its own
+        if let open = openNoteID, let home = library.tab(containing: open)?.id { lastNoteInTab[home] = open }
+        let last = lastNoteInTab[id].flatMap { library.tab(containing: $0)?.id == id ? $0 : nil }
+        if last == nil || last != openNoteID {
+            // (the note can refuse to be left: it could not be saved, and the person chose to stay on it)
+            guard closeNote() else { return }
+        }
         selectedTab = id
         settings.lastTab = id
         query = ""
-        if let last = lastNoteInTab[id], library.node(last) != nil { open(last) } else { closeNote(); selected = nil }
+        if let last { open(last) } else { selected = nil }
     }
 
     func toggle(_ id: String) { if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) } }
@@ -246,6 +262,10 @@ final class AppModel: ObservableObject {
     func reveal(_ id: String) {
         let trail = library.trail(to: id)
         guard let tab = trail.first, let node = trail.last else { return }
+        // a note in another tab: the open note is left before that tab is shown, so a note that can't be saved and
+        // stays open (the person chose Cancel) stays under its own tab. (Checked in the Dec 13 2026 review: the
+        // other tab was shown with the note still open in it.)
+        if node.kind == .note, node.id != openNoteID, tab.id != selectedTab { guard closeNote() else { return } }
         query = ""
         if tab.id != selectedTab { if let t = selectedTab, let o = openNoteID { lastNoteInTab[t] = o }; selectedTab = tab.id; settings.lastTab = tab.id }
         for n in trail.dropFirst().dropLast() { expanded.insert(n.id) }
@@ -255,9 +275,12 @@ final class AppModel: ObservableObject {
     // MARK: - the open note
 
     func open(_ id: String) {
+        // a note opened while search results show is shown: the results would hide it, and typing would go into
+        // a note nobody can see
+        if !query.isEmpty, library.node(id)?.kind == .note { query = "" }
         guard id != openNoteID else { selected = id; return }
         guard let node = library.node(id), node.kind == .note else { return }
-        leaveOpenNote()
+        guard leaveOpenNote() else { return }
         sessions[id]?.saveNow()   // what its own window has typed is in the file before it is read here
         do {
             let file = try store.readNote(node.url)
@@ -349,21 +372,55 @@ final class AppModel: ObservableObject {
         if openNoteID == visited[i] { visitedAt = i }
     }
 
-    func closeNote() {
-        leaveOpenNote()
+    /// Closes the open note. False when it could not be saved and the person chose to stay on it (see
+    /// `leaveOpenNote`); a note that is being deleted is closed without asking.
+    @discardableResult
+    func closeNote(asking: Bool = true) -> Bool {
+        guard leaveOpenNote(asking: asking) else { return false }
         openNoteID = nil; openNote = nil; settings.lastNote = nil
+        return true
     }
 
     /// Saves the open note and removes attached files its text no longer points to (done on leaving a note, not while
     /// typing, so an undo can still bring a link back).
-    func leaveOpenNote() {
-        // only after a save that worked: after a failed one the file on disk doesn't know the newest links yet, and
-        // the files just attached would look unused
-        guard saveNow(), let id = openNoteID else { return }
+    ///
+    /// When the note cannot be saved, the words exist only in the window, so the person is asked before it is
+    /// left: false = they chose to stay on it (nothing typed is given up without being asked; found in the
+    /// Dec 13 2026 review: another note was simply opened over them). Everything that leaves the open note
+    /// stops when this says false.
+    @discardableResult
+    func leaveOpenNote(asking: Bool = true) -> Bool {
+        guard let id = openNoteID else { return true }
+        guard saveNow(telling: false) else {
+            guard asking else { return true }
+            guard askToLeave(openNote?.title, saveProblem) else { return false }
+            // given up by choice. Its attached files are left alone: after a failed save the file on disk doesn't
+            // know the newest links, and the files just attached would look unused
+            return true
+        }
         // still being written in a window of its own: an undo there can bring a link back, so its files stay
         // until that window is done with it
-        if sessions[id]?.editing == true { return }
+        if sessions[id]?.editing == true { return true }
         removeUnusedAttachments(ofNote: id)
+        return true
+    }
+
+    /// The question asked before a note that could not be saved is left (the main window's note, or one in a
+    /// window of its own). Cancel is the safe answer: the note stays open with the words in it.
+    func askToLeave(_ title: String?, _ reason: String?) -> Bool {
+        // While the question is up, its own window is the one in front, so the window it asks about stops being
+        // that and would save at once (`Windows.watchWindowsInFront`): a save that fails again and would say so
+        // after the question. Checked in the Dec 13 2026 review: a question, then a message about the same thing.
+        asking = true
+        defer { asking = false }
+        return confirm(AppModel.unsavedTitle(title), AppModel.unsavedText(reason), "Leave Anyway")
+    }
+    /// The question about a note that can't be saved is on the screen (`askToLeave`).
+    private(set) var asking = false
+    static func unsavedTitle(_ title: String?) -> String { "“\(title ?? "This note")” could not be saved" }
+    static func unsavedText(_ reason: String?) -> String {
+        (reason.map { $0.hasSuffix(".") ? $0 + " " : $0 + ". " } ?? "")
+            + "If you leave it now, what you typed since it was last saved is lost. Cancel keeps it open, so you can copy your words somewhere safe."
     }
 
     /// Removes the attached files a note's text (as saved) no longer links to. Only for a note that has just been
@@ -402,11 +459,20 @@ final class AppModel: ObservableObject {
         return ok
     }
 
-    /// The app is quitting: every note is left as when its window is closed.
-    func leaveEverything() {
-        leaveOpenNote()
+    /// The app is quitting: every note is left as when its window is closed. False when a note could not be
+    /// saved and the person chose to stay (the app then does not quit).
+    @discardableResult
+    func leaveEverything() -> Bool {
+        // the windows of their own are asked first: leaving the main window's note removes its unused attached files,
+        // so it is left only once nothing can call the quitting off (checked in the Dec 13 2026 review)
+        for s in sessions.values { guard s.mayClose() else { return false } }
+        guard leaveOpenNote() else { return false }
         for s in sessions.values { s.leave() }
+        return true
     }
+
+    /// A note is open somewhere: in the main window or in a window of its own (the File menu's note commands).
+    var anyNoteOpen: Bool { openNoteID != nil || !sessions.isEmpty }
 
     /// A note was saved in its own window: the tree and search know its new text, and when the same note is open
     /// in the main window, that shows it too, at the place it was at. (Nothing typed there can be waiting: a
@@ -422,7 +488,8 @@ final class AppModel: ObservableObject {
             }
             savedAt = when
         }
-        updateNode(id) { $0.text = doc.plainText; $0.modified = when }
+        // (that window is not told to look at its file again: it has just written it)
+        updateNode(id, tellingItsWindow: false) { $0.text = doc.plainText; $0.modified = when }
     }
 
     /// A note's file was written without an editor (an earlier version put back from the note's own window): the
@@ -480,9 +547,10 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
     }
 
-    /// Writes the open note now if anything changed. False when it could not be written.
+    /// Writes the open note now if anything changed. False when it could not be written; the person is told why,
+    /// unless the caller asks them itself (`telling: false`, when a note is being left).
     @discardableResult
-    func saveNow() -> Bool {
+    func saveNow(telling: Bool = true) -> Bool {
         saveWork?.cancel(); saveWork = nil
         guard let id = openNoteID, let node = library.node(id), var file = openNote else { return true }
         let pictureChange = file.showPictures != editor.showPictures || file.pictureWidth != editor.pictureWidth
@@ -498,10 +566,14 @@ final class AppModel: ObservableObject {
             editor.markSaved(doc)
             updateNode(id) { $0.text = doc.plainText; $0.modified = self.savedAt }
             return true
-        } catch { fail(error); return false }
+        } catch {
+            saveProblem = error.localizedDescription
+            if telling { fail(error) }
+            return false
+        }
     }
 
-    private func updateNode(_ id: String, _ change: (inout Node) -> Void) {
+    private func updateNode(_ id: String, tellingItsWindow: Bool = true, _ change: (inout Node) -> Void) {
         func walk(_ nodes: inout [Node]) -> Bool {
             for i in nodes.indices {
                 if nodes[i].id == id { change(&nodes[i]); return true }
@@ -512,7 +584,7 @@ final class AppModel: ObservableObject {
         var tabs = library.tabs
         if walk(&tabs) { library.tabs = tabs }
         // the same note in a window of its own shows what was just written
-        sessions[id]?.refresh()
+        if tellingItsWindow { sessions[id]?.refresh() }
     }
 
     /// Format › Untick Every Box: the open note's checklist is ready to be used again. Says what happened, and
@@ -745,7 +817,9 @@ final class AppModel: ObservableObject {
             text = "It holds \(parts.joined(separator: " and ")), which go with it. " + text
         }
         guard confirm("Delete the \(what) “\(node.title)”?", text, "Delete") else { return }
-        if let open = openNoteID, node.all.contains(where: { $0.id == open }) { closeNote() }
+        // what goes to the Trash holds the latest words, also those typed in a note's own window
+        for s in sessions.values where node.all.contains(where: { $0.id == s.noteID }) { s.saveNow() }
+        if let open = openNoteID, node.all.contains(where: { $0.id == open }) { closeNote(asking: false) }
         do { try store.delete(node.url, allowNonEmpty: settings.allowDeletingWithData); reload() } catch { fail(error); reload() }
     }
 
@@ -883,10 +957,10 @@ final class AppModel: ObservableObject {
         do {
             if id == openNoteID && editor.hasView { editor.removeLinks(toFile: name); saveNow() }
             else {
-                // a note that isn't open: its links are taken out of the file itself
+                // a note that isn't open: its links are taken out of the file itself (those in tables and columns too)
                 let file = try store.readNote(node.url)
                 var doc = file.doc
-                for i in doc.paras.indices { doc.paras[i].runs.removeAll { Doc.attachmentName($0.link)?.lowercased() == name.lowercased() } }
+                doc.removeLinks(toFile: name)
                 try store.saveNote(node.url, body: doc.markup, showPictures: file.showPictures, pictureWidth: file.pictureWidth, keepVersions: settings.versionsToKeep)
                 updateNode(id) { $0.text = doc.plainText }
                 if id == openNoteID { openNote?.body = doc.markup; editor.load(doc) }
@@ -1050,7 +1124,15 @@ final class AppModel: ObservableObject {
     }
 
     func useNotesFolder(_ url: URL) {
-        leaveOpenNote()
+        // everything typed goes into the folder that is being left (asked first if something can't be saved), and
+        // the windows of its notes close: they belong to that folder. Found in the Dec 13 2026 review: such a
+        // window stayed open, and what was typed in it afterwards was dropped without a word.
+        // (the windows of their own first, as in `leaveEverything`)
+        for s in sessions.values { guard s.mayClose() else { return } }
+        guard leaveOpenNote() else { return }
+        for (id, s) in sessions { s.leave(); Windows.close(key: Windows.noteKey(id)) }
+        sessions = [:]
+        visited = []; visitedAt = -1   // the way back led through notes of the old folder
         openNoteID = nil; openNote = nil; selected = nil; lastNoteInTab = [:]
         let trash = store.trash
         store = NotesStore(root: url)

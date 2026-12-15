@@ -82,6 +82,11 @@ Drag a note or directory:
 
 Click in the note and type. It saves itself a moment after you stop, and whenever you leave it.
 
+If a note cannot be saved (the disk it is on has gone away, say), My Notes tells you why. Should you then try to
+leave that note — open another, change tab, close its window, quit — it asks first: **Cancel** keeps the note open
+with your words in it, so you can copy them somewhere safe; **Leave Anyway** gives up what was typed since the
+last save that worked.
+
 | In the formatting bar | What it does |
 |---|---|
 | Typeface and size menus | Change the selected text, or what you type next |
@@ -223,7 +228,8 @@ Clicking a note or a result brings My Notes forward with that note open. It is o
 
 Type in the search box. Every word must be found in the item's title, tags or text; capitals and accents don't
 matter. Put `#` in front of a word to look only at tags (`#deploy`). Results show where each item is; click one to go
-there. Press Esc or the ✕ to leave the search.
+there. Press Esc or the ✕ to leave the search. Opening a note any other way (a click in the folder tree, a new
+note) puts the search away too, so the note is never hidden behind the results.
 
 ## Earlier versions
 
@@ -269,11 +275,12 @@ keys other apps use for it: Make the Note Larger (⌘+), Make the Note Smaller (
 |---|---|
 | ⌘N / ⇧⌘N / ⌘T | New note / directory / tab |
 | ⌘1 … ⌘9 | Show that tab |
-| ↑ ↓ ← → / Return / ⌫ | In the folder tree (after a click in it): move through the rows / open / delete the row |
+| ↑ ↓ ← → / Return / ⌫ or ⌘⌫ | In the folder tree (after a click in it): move through the rows / open / delete the row |
 | ⇧⌘F | Search |
 | ⌃⌘S | Hide / show the folders, so the note has the whole window |
 | ⌘F / ⌥⌘F | Find inside the open note / find and replace |
 | ⌘G / ⇧⌘G | The next match / the one before |
+| ⌘E | Look for the selected words (puts them in the find bar) |
 | ⌘B / ⌘I / ⌘U | Bold / italic / underline |
 | ⌘+ / ⌘− / ⌘0 | Draw the note larger / smaller / at actual size (changes only the view) |
 | ⌥⌘+ / ⌥⌘− | Bigger / smaller text for the selection (changes the note) |

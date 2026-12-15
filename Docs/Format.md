@@ -126,7 +126,7 @@ block of text; `|2-` says so).
 | `{table widths="200,120"}` … `{/table}` | a table (see below) |
 | `{side-by-side widths="220,220"}` … `{/side-by-side}` | things side by side (see below) |
 | `**bold**`, `*italic*`, `<u>underline</u>` | styles |
-| `<font face="Georgia" size="18">text</font>` | another typeface and / or size (either part may be left out) |
+| `<font face="Georgia" size="18">text</font>` | another typeface and / or size (either part may be left out; a size that is not between 1 and 2000 is ignored) |
 | `[name](https://example.com)` | a link |
 | `[name](attachments/file.png)` | an attached file (in the note's `attachments` folder) |
 | `[name](note:6F2C…)` | a link to another note: `note:` and that note's `id` |
@@ -215,7 +215,11 @@ The app is meant to be the only thing that changes the notes folder, but it cope
   quotes, `[a, b]` lists and `#` comments are understood.
 - **Save hand-edited files as UTF-8** (what TextEdit and most editors do). A file in another encoding is still read
   as well as it can be, and the app never writes over it on its own; the first time you change that note in the
-  app, the file as it was found is kept in the note's `versions` folder (its name ends in `_as-found.yaml`).
+  app, the file as it was found is kept in the note's `versions` folder (its name ends in `_as-found.yaml`). That
+  copy stays until you delete it yourself: it is never thinned out with the earlier versions. The same goes for a
+  tab's or directory's own settings file: before the app writes it again, the file as found is kept beside it
+  (`_tab_2026-12-13_10-00-00_as-found.yaml`, likewise `_directory_…` and `_my_notes_…`); the app ignores such
+  files when it reads the folder.
 - **A folder that isn't a notes folder is never taken over.** The app writes a small settings file into every folder
   of the notes folder, so it only uses a folder that is empty or already holds notes.
 - Quit the app before changing things by hand, so it does not save over your change.

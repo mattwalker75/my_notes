@@ -4,6 +4,40 @@
 
 Colour codes, numbered lists, links between notes, a note as a PDF, and a faster app as the notes pile up.
 
+- **Review of Dec 13 2026: 39 findings, all fixed, each with a test.** Six reviewers read everything written since
+  the last review. What is different now:
+  - **Your words.** An empty line typed at the end of a note in its own window no longer vanishes when the note
+    saves itself. A note that cannot be saved is no longer left without asking: open another note, change tab,
+    close its window, change the notes folder or quit, and My Notes asks first (Cancel keeps the note open with
+    your words in it; Leave Anyway gives up what was typed since the last save that worked). Changing the notes
+    folder saves and closes the notes' own windows of the folder you leave. Undo after pictures are switched, or
+    after the note is made larger or smaller, can no longer change the wrong words or write a wrong size into
+    the note: there is then nothing to undo back to, as after opening a note.
+  - **Lists.** A line joined onto the item below it no longer leaves that item's bullet in the middle of the
+    line. What is typed, pasted or dropped in front of a bullet, box or number goes to the start of the item's
+    words, and the item stays an item. Text dragged to another place in the same note keeps its list form. An
+    item pasted into an empty item no longer shows two bullets. The list buttons switch a list off again when a
+    line across the page is among the chosen lines. Underline leaves bullets, numbers and boxes alone.
+  - **Tables, links and attached files.** A link, a file or a note put in at the start of a table cell, or
+    dropped on a cell, stays in that cell and the table stays whole. Words typed in a coloured cell are dark in
+    the dark look too. A letter typed inside a link's words belongs to the link. A web address with a space or
+    an accented letter is kept exactly as you wrote it. Deleting an attached file of a note that is not open
+    takes its links out of tables and side-by-side columns as well.
+  - **Looking at a note.** Making the note larger or smaller, or changing the standard typeface, keeps the place
+    you were reading. Pictures narrower than the picture width, and text lined up with Tab, grow and shrink
+    with the note. A long number (100.) no longer pushes its item to the right. Bold and italic stay in a
+    typeface that has no such letters (italic in Marker Felt). The insertion point stays at the same words when
+    pictures are switched on or off. Find Next leaves the keys in the find bar.
+  - **Windows, tabs and search.** Opening a note while search results show puts the search away, so the note is
+    never opened out of sight. A tab no longer reopens a note that was moved to another tab. A note's own window
+    is named after the note also after a rename, and closes cleanly when opened again straight away. Duplicate,
+    Export as PDF and Print in the File menu go by the note in the window in front.
+  - **The note files.** A file that is not ordinary text is kept as it was found before a rename, a tag or a
+    restored version writes over it, and that copy is never thinned out with the earlier versions. A line
+    numbered by hand that you turn into a real numbered item in an older note is now saved as one. Words that
+    only look like a line across the page (three dashes and a space) come back as words. A table cell ending in
+    a backslash no longer gains a space. A size no text can have, in a file edited by hand, no longer stops the
+    app.
 - **No more "Tags" box when saving a file** (Dec 13 2026). The panel that asks where to save an exported PDF had a
   Tags box in it. Those were the Finder's own tags, nothing to do with a note's tags, and there was no reason to
   be asked. It is gone, there and in the two other places the app saves a file (a copy of an attached file, a

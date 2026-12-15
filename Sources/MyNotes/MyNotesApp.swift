@@ -24,7 +24,7 @@ struct MyNotesApp: App {
                 .font(DS.body)
                 .frame(minWidth: 900, minHeight: 280)
                 .onAppear {
-                    AppDelegate.beforeQuit = { model.leaveEverything() }
+                    AppDelegate.mayQuit = { model.leaveEverything() }
                     AppDelegate.save = { model.saveEverything() }
                     model.startAutomaticBackups()
                     DevHooks.run(model)
@@ -62,7 +62,7 @@ struct AppCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) { FileItems(model: model) }
         CommandGroup(replacing: .saveItem) {
-            Button("Save Now") { model.saveEverything() }.keyboardShortcut("s").disabled(model.openNoteID == nil && model.sessions.isEmpty)
+            Button("Save Now") { model.saveEverything() }.keyboardShortcut("s").disabled(!model.anyNoteOpen)
         }
         CommandGroup(after: .pasteboard) { FindItems(model: model) }
         CommandMenu("Format") {
@@ -85,12 +85,12 @@ private struct FileItems: View {
                 Button("New Tab…") { model.sheet = .newTab }.keyboardShortcut("t")
                 Divider()
                 Button("Open Note in a New Window") { if let id = model.openNoteID { model.saveNow(); Windows.showNote(id, model: model) } }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(model.openNoteID == nil)
-                Button("Duplicate This Note") { if let id = model.openNoteID { model.duplicate(id) } }.keyboardShortcut("d").disabled(model.openNoteID == nil)
+                Button("Duplicate This Note") { if let id = model.frontNoteID { model.duplicate(id) } }.keyboardShortcut("d").disabled(!model.anyNoteOpen)
                 // the row selected in the folder tree, while the tree has the keys (asked first, to the Trash)
                 Button("Delete…") { if let id = model.selected { model.delete(id) } }.keyboardShortcut(.delete, modifiers: .command).disabled(!(model.treeHasKeys && model.selected != nil))
                 Divider()
-                Button("Export as PDF…") { if let id = model.frontNoteID { model.exportPDF(id) } }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.openNoteID == nil)
-                Button("Print…") { if let id = model.frontNoteID { model.printNote(id) } }.keyboardShortcut("p").disabled(model.openNoteID == nil)
+                Button("Export as PDF…") { if let id = model.frontNoteID { model.exportPDF(id) } }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(!model.anyNoteOpen)
+                Button("Print…") { if let id = model.frontNoteID { model.printNote(id) } }.keyboardShortcut("p").disabled(!model.anyNoteOpen)
                 Divider()
                 Button("Back Up Everything…") { model.backUp(nil) }
                 Button("Restore From a Backup…") { model.chooseBackupToRestore() }
@@ -183,9 +183,10 @@ private struct FormatInsertItems: View {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// Saves the open note; set by the main window.
-    @MainActor static var beforeQuit: (() -> Void)?
-    /// Saves the open note and nothing else (the app lost focus). Not `beforeQuit`: that also removes attached files
+    /// Leaves every open note as when its window is closed (saved; unused attached files removed); set by the main
+    /// window. False: a note could not be saved and the person chose to stay with it, so the app does not quit.
+    @MainActor static var mayQuit: (() -> Bool)?
+    /// Saves what is typed and nothing else (the app lost focus). Not `mayQuit`: that also removes attached files
     /// the text no longer links to, which must wait until the note is really left (review, Dec 7 2026).
     @MainActor static var save: (() -> Void)?
 
@@ -200,8 +201,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        MainActor.assumeIsolated { AppDelegate.beforeQuit?() }
-        return .terminateNow
+        // (false: a note could not be saved and the person chose to stay with it)
+        MainActor.assumeIsolated { AppDelegate.mayQuit?() ?? true } ? .terminateNow : .terminateCancel
     }
 
     func applicationDidResignActive(_ n: Notification) { MainActor.assumeIsolated { AppDelegate.save?() } }
@@ -213,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 /// For development runs on a scratch folder (never with the real one): `MYNOTES_SAMPLE=1` fills an empty notes folder
-/// with an example, `MYNOTES_OPEN=<search words>` types into the search box.
+/// with an example, `MYNOTES_SEARCH=<words>` types into the search box (the full list is in Docs/Development.md).
 @MainActor
 enum DevHooks {
     private static var ran = false

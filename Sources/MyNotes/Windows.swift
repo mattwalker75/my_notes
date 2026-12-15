@@ -11,13 +11,25 @@ enum Windows {
     private static var open: [String: NSWindow] = [:]
     private static var closers: [String: NSObjectProtocol] = [:]
 
+    /// Asked before one of these windows closes by its red button (a note's own window that can't save its words).
+    private final class Asker: NSObject, NSWindowDelegate {
+        let ask: @MainActor () -> Bool
+        init(_ ask: @escaping @MainActor () -> Bool) { self.ask = ask }
+        func windowShouldClose(_ sender: NSWindow) -> Bool { MainActor.assumeIsolated { ask() } }
+    }
+    private static var askers: [String: Asker] = [:]
+    private static var whenClosed: [String: @MainActor () -> Void] = [:]
+
+    /// How a new window is put on the screen. Tests change this, so no window flashes up while they run.
+    static var orderFront: (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
+
     /// `fresh`: a window already showing this is replaced, not brought forward (the file behind it was written again).
-    private static func show(key: String, title: String, size: NSSize, fresh: Bool = false, onClose: (@MainActor () -> Void)? = nil, content: () -> AnyView) {
+    /// `mayClose`: asked when the person closes the window; false keeps it open.
+    private static func show(key: String, title: String, size: NSSize, fresh: Bool = false, mayClose: (@MainActor () -> Bool)? = nil,
+                             onClose: (@MainActor () -> Void)? = nil, content: () -> AnyView) {
         if let w = open[key] {
-            if !fresh { w.makeKeyAndOrderFront(nil); return }
-            open[key] = nil
-            if let c = closers.removeValue(forKey: key) { NotificationCenter.default.removeObserver(c) }
-            w.close()
+            if !fresh { orderFront(w); return }
+            w.close()   // (its own closing clears everything kept for it, at once)
         }
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         w.title = title
@@ -29,15 +41,30 @@ enum Windows {
         let n = CGFloat(open.count % 6) * 24
         w.setFrameOrigin(NSPoint(x: w.frame.origin.x + n, y: w.frame.origin.y - n))
         open[key] = w
-        closers[key] = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
-            Task { @MainActor in
-                onClose?()
-                open[key] = nil
-                if let c = closers.removeValue(forKey: key) { NotificationCenter.default.removeObserver(c) }
-            }
+        if let mayClose { let asker = Asker(mayClose); askers[key] = asker; w.delegate = asker }
+        if let onClose { whenClosed[key] = onClose }
+        // What a closing window leaves behind is cleared at once, not a moment later: the same note opened again
+        // straight away must get a new window, and its new session must not be ended by the old window's
+        // leftovers (found in the Dec 13 2026 review, when this ran a turn later).
+        closers[key] = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: nil) { [weak w] _ in
+            MainActor.assumeIsolated { if let w { closed(key, w) } }
         }
-        w.makeKeyAndOrderFront(nil)
+        orderFront(w)
     }
+
+    private static func closed(_ key: String, _ window: NSWindow) {
+        guard open[key] === window else { return }
+        open[key] = nil
+        askers[key] = nil
+        if let c = closers.removeValue(forKey: key) { NotificationCenter.default.removeObserver(c) }
+        whenClosed.removeValue(forKey: key)?()
+    }
+
+    /// The window showing this, if there is one.
+    static func window(key: String) -> NSWindow? { open[key] }
+
+    /// A note was renamed: its own window is named after it.
+    static func retitle(key: String, _ title: String) { if let w = open[key], w.title != title { w.title = title } }
 
     static func close(key: String) { open[key]?.close() }
 
@@ -65,7 +92,8 @@ enum Windows {
     static func showNote(_ id: String, model: AppModel, editing: Bool = false) {
         guard let node = model.library.node(id), node.kind == .note, let session = model.session(for: id) else { return }
         watchWindowsInFront(model)
-        show(key: noteKey(id), title: node.title, size: NSSize(width: 840, height: 720), onClose: { [weak model] in model?.endSession(id) }) {
+        show(key: noteKey(id), title: node.title, size: NSSize(width: 840, height: 720),
+             mayClose: { [weak session] in session?.mayClose() ?? true }, onClose: { [weak model] in model?.endSession(id) }) {
             AnyView(NoteWindow(session: session).environmentObject(model)
                 .preferredColorScheme(Theme.scheme(model.settings)).tint(Theme.accent).font(DS.body))
         }
@@ -90,7 +118,9 @@ enum Windows {
         watched = model
         guard frontWatcher == nil else { return }
         frontWatcher = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: nil) { _ in
-            MainActor.assumeIsolated { _ = watched?.saveEverything() }
+            // (not while the app asks about a note that can't be saved: the question took the front, and that save
+            // would only fail again and say so)
+            MainActor.assumeIsolated { if let m = watched, !m.asking { _ = m.saveEverything() } }
         }
     }
 }
