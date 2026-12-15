@@ -7,7 +7,8 @@ folder is plain folders + YAML that mirror the window one for one. Same family a
 app_starter, web_app_admin and bolt_llm (look, scripts, docs, habits).
 
 Read Docs/Development.md for the layout, build / test commands and development hooks; Docs/Format.md for the on-disk
-format; Docs/Using.md and Docs/Backups.md for what the person sees.
+format; Help/ (the user guide the app shows under Help › My Notes Help; Help/index.md lists its pages) for what
+the person sees.
 
 ## Rules that exist for a reason
 
@@ -193,6 +194,26 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   its own (the window would open twice). The window is a `.nonactivatingPanel` at `.floating` level that never
   brings the app or its main window forward; Esc and ⌘Return are caught in `QuickNotePanel.sendEvent`, before
   the text box. Tests set `QuickNoteWindow.orderFront = { _ in }`.
+- The user guide and Help › My Notes Help (Dec 15 2026; Matt asked for "a well formatted user guide with some
+  picture references"): the guide is the pages in `Help/` — plain Markdown, one short page per topic, `index.md`
+  their groups and order, `pictures/` their pictures — and there is no other guide: what was Docs/Using.md and
+  Docs/Backups.md is these pages. So anything the person can see is written up in a Help page (a new page is
+  listed in `index.md`), using only what `HelpMarkdown` draws: headings, paragraphs, lists, `>` notes, code,
+  tables, a picture on a line of its own, and links to other pages written `topic.md`. That is also ordinary
+  Markdown on GitHub. `testTheRealHelpPagesAreSound` fails on a link that goes nowhere, a picture that is missing
+  or not used, or a page the contents miss. The window (`HelpWindow.swift`, `HelpBook` in the core; modelled on
+  Web App Admin's Help) is one of `Windows`' own windows, not a scene. Three things it must keep: (1) SwiftUI
+  drops "?" as a menu key without a word, so `HelpMenuKey` puts ⌘? on the item by hand, again whenever the menus
+  are rebuilt, and catches the press itself; (2) while it is in front no menu command may reach the note behind
+  it: `AppModel.frontHost` is nil then (the Format menu beeps) and `FindInNote.runInHelp` sends Find to its search
+  box; (3) opened again it keeps its page but not last time's search or Back (`HelpState.startAfresh`). The
+  pictures are made by `tools/guide_pictures/make.sh` from the debug build on the example notes. The numbers on
+  `the-window.png` and `formatting-bar.png` are drawn on afterwards and match a list and a table on their pages:
+  change both together. A picture in the guide shows only the app, never a word or a path from Matt's Mac: the
+  find bar shows the word last searched for anywhere on the Mac (so it has no picture), and a scratch run names
+  its scratch folder (so the missing-folder picture is made from settings that name `/Volumes/Work disk/My Notes`).
+  The guide's facts were checked against the code by two readers before it went in (8 of about 395 statements
+  were wrong); do the same after a large rewrite.
 - Drawing below the text (Dec 13 2026): the end-of-note mark and its shading are drawn by `NoteTextView.draw`
   under the last line, outside anything TextKit knows to redraw. So (1) every place that puts the whole text in
   again ends with `drawAllAgain()` — `apply`, `setScale`, and `keepPlace` for `redraw` / `show`, which also gives
@@ -233,7 +254,7 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   finishes and the test fails at "a second click opened them". Run it as `caffeinate -u -t 120 swift test`.
 - Tests and development runs never touch real notes: `Home.isTesting`, scratch `MYNOTES_HOME`. Never start the app
   for a check without `MYNOTES_HOME`. Pictures of the app come from `MYNOTES_SNAP` (it draws only its own windows).
-- One commit per change with a CHANGELOG entry; never push (Matt pushes). README stays high level and points into Docs/.
+- One commit per change with a CHANGELOG entry; never push (Matt pushes). README stays high level and points into Docs/ and Help/.
 
 ## Matt's decisions (Dec 7 2026)
 

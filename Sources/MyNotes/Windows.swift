@@ -20,19 +20,26 @@ enum Windows {
     private static var askers: [String: Asker] = [:]
     private static var whenClosed: [String: @MainActor () -> Void] = [:]
 
+    /// The window in front (the key window). Tests change this: their windows are never really in front.
+    static var front: () -> NSWindow? = { NSApplication.shared.keyWindow }
+
     /// How a new window is put on the screen. Tests change this, so no window flashes up while they run.
     static var orderFront: (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
 
     /// `fresh`: a window already showing this is replaced, not brought forward (the file behind it was written again).
     /// `mayClose`: asked when the person closes the window; false keeps it open.
-    private static func show(key: String, title: String, size: NSSize, fresh: Bool = false, mayClose: (@MainActor () -> Bool)? = nil,
-                             onClose: (@MainActor () -> Void)? = nil, content: () -> AnyView) {
+    /// `minSize`: the window goes no smaller. `make`: a window of a class of its own (the Help window's catches keys).
+    static func show(key: String, title: String, size: NSSize, fresh: Bool = false, mayClose: (@MainActor () -> Bool)? = nil,
+                     onClose: (@MainActor () -> Void)? = nil, minSize: NSSize? = nil,
+                     make: ((NSRect, NSWindow.StyleMask) -> NSWindow)? = nil, content: () -> AnyView) {
         if let w = open[key] {
             if !fresh { orderFront(w); return }
             w.close()   // (its own closing clears everything kept for it, at once)
         }
-        let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        let rect = NSRect(origin: .zero, size: size), style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+        let w = make?(rect, style) ?? NSWindow(contentRect: rect, styleMask: style, backing: .buffered, defer: false)
         w.title = title
+        if let minSize { w.contentMinSize = minSize }
         w.isReleasedWhenClosed = false
         w.contentView = NSHostingView(rootView: content())
         w.setContentSize(size)
@@ -102,7 +109,7 @@ enum Windows {
 
     /// The note whose own window is in front (a sheet on it counts as that window), nil when another window is.
     static func sessionInFront(_ model: AppModel) -> NoteSession? {
-        guard let key = NSApplication.shared.keyWindow else { return nil }
+        guard let key = front() else { return nil }
         let window = key.sheetParent ?? key
         guard let found = open.first(where: { $0.value === window && $0.key.hasPrefix("note:") }) else { return nil }
         return model.sessions[String(found.key.dropFirst(5))]

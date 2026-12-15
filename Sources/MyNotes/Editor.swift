@@ -2251,6 +2251,8 @@ enum FindInNote {
     /// From the menus: the note in the window in front. While the search results cover the open note there is no
     /// note to look in.
     static func run(_ action: NSTextFinder.Action, model: AppModel) {
+        // (the Help window in front: its own search box, never the find bar of a note behind it)
+        if runInHelp(action, front: NSApp.keyWindow) { return }
         // (no window in front at all, as when the app is behind another one: the main window's note)
         guard let tv = textView(in: NSApp.keyWindow ?? NSApp.mainWindow ?? model.editor.textView?.window), !(tv === model.editor.textView && model.isSearching) else { NSSound.beep(); return }
         run(action, in: tv)

@@ -2,6 +2,25 @@
 
 ## After 1.3.0 (no version number yet)
 
+- **Help › My Notes Help: the user guide in a window of its own, with pictures** (Dec 15 2026). The guide is now 22
+  short pages instead of one long document: what My Notes is, the window at a glance, tabs and directories,
+  writing, lists, tables, files and pictures, links, searching, tags, colour codes, quick notes, a note in its own
+  window, the item by the clock, PDF and print, saving and earlier versions, deleting, backups, where your notes
+  are kept, a notes folder that is not where it was, Settings, and the keys. It has 22 pictures taken from the app
+  on example notes. The picture of the window has a number on each part, and the formatting bar a number under
+  each control, matching the list and the table beside them. Open it with Help › My Notes Help or ⌘?; **Help ›
+  Keyboard Shortcuts** goes straight to the keys. The pages are listed on the left in six groups, **Search the
+  help** shows only the pages that mention a word, a link in a page opens that page and **Back** returns, ⌘F
+  goes to the search box, and Esc clears a search and then closes the window. The window follows your colour theme, and the guide comes with
+  the app, so it works with no internet. While it is in front, the Format menu and the other note commands leave
+  the note behind it alone.
+  The pages are plain Markdown in `Help/` (`index.md` lists them) and read the same on GitHub; BUILD_APP.sh copies
+  them into the app. `Docs/Using.md` and `Docs/Backups.md` are gone: their words are these pages now, so there is
+  one guide, not two. While it was rewritten, two readers checked about 395 of its statements against the code
+  and 8 were wrong or misleading; they are corrected (the List menu's items are Bulleted List and Numbered List;
+  a new note goes beside the selected note, not inside it; a quick note put away with Esc is kept only while My
+  Notes stays open; on a new Mac set up by hand, copy the notes over before opening the app).
+  `tools/guide_pictures/make.sh` takes the pictures again when a screen changes.
 - **A quick note from any app** (Dec 15 2026). While you are working in another app, press ⌃⌥⌘N and a small Quick
   Note window opens in front. Type the thought and press ⌘Return: it is saved as an ordinary note in a tab called
   "Quick Notes", named after its first line, and the window goes away. Esc puts the window away and keeps what

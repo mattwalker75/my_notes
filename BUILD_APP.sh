@@ -8,8 +8,8 @@
 # (BUILD_APP.sh on its own is for development: quick builds while the code is being changed.)
 # ────────────────────────────────────────────────────────────────────────────────────────────────────
 #
-# What it does: compiles the app with SwiftPM (release), then puts the program, its icon and its Info.plist together
-# as build/My Notes.app and signs it so it opens on this Mac.
+# What it does: compiles the app with SwiftPM (release), then puts the program, its icon, its help pages (Help/) and
+# its Info.plist together as build/My Notes.app and signs it so it opens on this Mac.
 #
 # Usage:  ./BUILD_APP.sh [options…]
 #
@@ -38,6 +38,7 @@ done
 command -v swift >/dev/null 2>&1 || { err "Swift is not installed (install Xcode, or run: xcode-select --install)."; exit 1; }
 APP_NAME="My Notes"; BUNDLE_ID="com.mattwalker.mynotes"; PRODUCT="MyNotes"
 VERSION="$(sed -n 's/.*version = "\([^"]*\)".*/\1/p' Sources/MyNotesCore/Version.swift)"; [[ -n "$VERSION" ]] || VERSION="0.0.0"
+[[ -f Help/index.md ]] || { err "The help pages are missing (Help/index.md): the app would have nothing to show in Help › My Notes Help."; exit 1; }
 mkdir -p build
 # the app is assembled in a fresh folder and swapped in at the end: a failed compile never leaves an older
 # app looking like a new one, and nothing outside build/ is ever removed
@@ -69,6 +70,8 @@ BIN="$(swift build -c "$CONFIG" --show-bin-path)/$PRODUCT"
 info "Assembling the app…"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$APP_NAME"
+# the help pages travel inside the app (Help › My Notes Help reads them from Contents/Resources/Help)
+cp -R Help "$APP/Contents/Resources/Help"
 if [[ -f icon/MyNotes.icns ]]; then cp icon/MyNotes.icns "$APP/Contents/Resources/MyNotes.icns"; else err "The icon is missing (icon/MyNotes.icns; make it with icon/make_icns.sh)."; exit 1; fi
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

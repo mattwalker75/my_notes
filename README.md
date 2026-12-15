@@ -33,7 +33,10 @@ My Notes/                                   the notes folder you choose in Setti
 - **Colour codes.** Give a colour a name of your own ("Current work") and mark notes with it: the note's row takes
   the colour, and every directory above it shows a small dot, so you can see where those notes are.
 - **Search everything.** One box searches titles, text and tags across every tab and shows where each result is.
-  Notes, directories and tabs can all have tags.
+  Notes, directories and tabs can all have tags, chosen from the ones you already use. A button beside the box
+  lists every note with one colour code or one tag.
+- **A quick note from any app.** One shortcut opens a small window in front of whatever you are doing. Type the
+  thought, press Command-Return, and it is a note.
 - **Nothing is lost by accident.** Notes save themselves. Earlier versions of each note are kept (you choose how
   many). A tab or directory must be empty before it can be deleted, unless you turn that rule off. Whatever is
   deleted goes to the Mac's Trash.
@@ -42,7 +45,10 @@ My Notes/                                   the notes folder you choose in Setti
   on a schedule. Restoring never replaces anything: put back only what is missing, or bring the backup in as a copy.
 - **Light and dark looks**, an accent colour, a size control for reading notes larger or smaller, and a note open in
   a window of its own when you want two side by side.
-- **An optional item by the clock** in the menu bar: search your notes, reopen a recent one or start a new one.
+- **An optional item by the clock** in the menu bar: search your notes, reopen a recent one, start a new one or
+  jot a quick note.
+- **A guide inside the app.** Help › My Notes Help opens the user guide, with pictures, in a window of its own.
+  It comes with the app, so it works with no internet.
 
 ## Install
 
@@ -63,8 +69,7 @@ any time in Settings › General.
 
 | Document | What is in it |
 |---|---|
-| [Docs/Using.md](Docs/Using.md) | How to use the app: tabs, the tree, the editor, files, search, versions, keys |
+| [Help/index.md](Help/index.md) | The user guide, with pictures: every part of the app, from the window and the editor to search, backups and the keys. The same pages open in the app with Help › My Notes Help |
 | [Docs/Format.md](Docs/Format.md) | Exactly how notes are kept on disk, and how to read or repair them by hand |
-| [Docs/Backups.md](Docs/Backups.md) | Backups, automatic backups and the ways to restore |
 | [Docs/Development.md](Docs/Development.md) | How the code is laid out, how to build and test it, the scripts |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version |

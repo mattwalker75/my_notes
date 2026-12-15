@@ -16,6 +16,7 @@ Sources/MyNotesCore/     no UI — everything about the notes on disk
   Backup.swift           zip backups, the restore modes, automatic backups
   Settings.swift         the app's own folder, AppSettings, settings.json
   Version.swift          the version (BUILD_APP.sh reads it)
+  HelpBook.swift         the help pages: reading Help/index.md, splitting a page into blocks, search, problems()
 Sources/MyNotes/         the app (SwiftUI, with AppKit for the editor)
   MyNotesApp.swift       scenes, menus, the app delegate, development hooks
   AppModel.swift         the app's state and every action the windows ask for
@@ -31,8 +32,12 @@ Sources/MyNotes/         the app (SwiftUI, with AppKit for the editor)
   Design.swift, Themes.swift   colours, sizes, the look
   QuickNoteWindow.swift  the small Quick Note window that opens in front of any app
   GlobalShortcut.swift   the one keyboard shortcut that works in every app (for the quick note)
+  HelpWindow.swift       Help › My Notes Help: the help pages in a window of their own (HelpLibrary, HelpState)
   Sample.swift           an example library for development runs
 Tests/                   MyNotesCoreTests (the core), MyNotesTests (editor + app logic)
+Help/                    the user guide: index.md (the contents), one <topic>.md per page, pictures/ (PNG at 2x);
+                         plain Markdown, also readable on GitHub; BUILD_APP.sh copies it into the app
+tools/guide_pictures/    make.sh takes the guide's pictures again from the debug build (see The help pages)
 icon/                    icon.svg → MyNotes.icns (make_icns.sh)
 BUILD_APP.sh             builds build/My Notes.app
 INSTALL_APP.sh           checks, tests, builds, installs to /Applications
@@ -79,8 +84,31 @@ MYNOTES_HOME=/tmp/mn MYNOTES_SAMPLE=1 .build/debug/MyNotes
 | `MYNOTES_UNSAVED=1` | every save fails as if the disk said no (no file is touched), so the open note shows "Not saved yet. Trying again." |
 | `MYNOTES_PDF=<file>` | exports the open note as a PDF there (what File › Export as PDF… writes); with `MYNOTES_SHEET=pdfPreview` the window that follows an export is shown too |
 | `MYNOTES_SHEET=versions\|link\|noteLink\|newNote\|tags\|find\|recent\|noteWindow\|noteWindowEdit\|missingFolder\|quickNote\|menubar\|preview\|previewClose` | opens that sheet or window (`noteLink` = the link sheet at "To another note"; `find` = the find bar over the open note; `recent` = the list of recent notes; `noteWindowEdit` = the open note in its own window with Edit already pressed; `missingFolder` = the window as it is when the notes folder is not where it was (no file is touched); `quickNote` = the Quick Note window; `menubar` = the menu bar panel in a plain window; `previewClose` opens a picture's preview and closes it again) |
+| `MYNOTES_SHEET=help` | opens the Help window (Help › My Notes Help) |
+| `MYNOTES_HELP=<folder>` | reads the help pages from that folder (for example the repo's `Help`) instead of the app's own |
+| `MYNOTES_HELP_TOPIC=<topic>` | with `MYNOTES_SHEET=help`: opens at that page (`keys`, `the-window`, …) |
+| `MYNOTES_HELP_SEARCH=<words>` | with `MYNOTES_SHEET=help`: those words typed in its search box |
+| `MYNOTES_HELP_WINDOW=<width>x<height>` | with `MYNOTES_SHEET=help`: the Help window's size; it may be taller than the screen, so a whole long page fits in one picture |
 | `MYNOTES_SETTINGS=1\|quickNotes\|appearance\|colours\|backups` | shows the Settings view (that pane) in a plain window |
 | `MYNOTES_SNAP=<folder>` | after a moment draws each of the app's own windows into a PNG there, then quits (`MYNOTES_SNAP_WAIT=<seconds>`) |
+
+## The help pages
+
+`Help/index.md` lists the pages: a `# ` title and any paragraphs (shown on GitHub only), then for each group a
+`## Group title` heading and a list in which every item is one link, `- [Page title](topic.md)`. A page may hold
+`#`/`##`/`###` headings, paragraphs, `- ` lists (one level under), `1. ` lists, `> ` notes, fenced code, tables
+(`| a | b |` then `|---|---|`) and pictures on a line of their own (`![caption](pictures/name.png)`, taken at 2x:
+drawn at half their pixels). A link to another page is `[words](topic.md)`. The test `testTheRealHelpPagesAreSound`
+fails on a page the contents miss, a broken link or a picture that is not there (`HelpBook.problems()`). To look at
+the pages as the app draws them: `MYNOTES_SHEET=help MYNOTES_HELP=$PWD/Help` (with `MYNOTES_HOME`, as always).
+
+The pictures in `Help/pictures` come from the app itself: `tools/guide_pictures/make.sh` (after `swift build`)
+starts the debug build on a scratch home with the example notes once per picture, lets it draw its windows
+(`MYNOTES_SNAP`) and cuts out the part the guide shows. Two pictures carry numbers that are drawn on afterwards,
+`the-window.png` and `formatting-bar.png`; the numbers match the list in `Help/the-window.md` and the table in
+`Help/writing.md`, and their places are written in `make.sh`, so when the window's layout changes, move them
+there and look at the result. The script needs a screen of at least 1180 × 1000 points and takes about two
+minutes; the app's windows flash up while it runs.
 
 ## Rules
 

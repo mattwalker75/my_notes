@@ -26,6 +26,7 @@ struct MyNotesApp: App {
                 .onAppear {
                     AppDelegate.mayQuit = { model.leaveEverything() }
                     AppDelegate.save = { model.saveEverything() }
+                    HelpMenuKey.install { model.showHelp() }
                     model.startAutomaticBackups()
                     DevHooks.run(model)
                 }
@@ -74,6 +75,18 @@ struct AppCommands: Commands {
         }
         CommandGroup(after: .toolbar) { ViewItems(model: model) }
         CommandMenu("Go") { GoItems(model: model) }
+        // (the Help menu itself stays the Mac's, with its search field on top)
+        CommandGroup(replacing: .help) { HelpItems(model: model) }
+    }
+}
+
+private struct HelpItems: View {
+    let model: AppModel
+    var body: some View {
+        // ⌘? (SwiftUI drops "?" as a menu key: `HelpMenuKey` puts it on this item and catches the press)
+        Button(HelpMenuKey.title) { model.showHelp() }
+        Divider()
+        Button("Keyboard Shortcuts") { model.showHelp(HelpPages.keys) }
     }
 }
 
@@ -287,6 +300,17 @@ enum DevHooks {
                     QuickNoteWindow.draft.text = "Ask the garage about winter tyres\nThey said to ring after Thursday."
                 }
                 model.showQuickNote()
+            // the Help window (MYNOTES_HELP=<folder> reads the pages from there), at MYNOTES_HELP_TOPIC, with
+            // MYNOTES_HELP_SEARCH typed in its search box, at MYNOTES_HELP_WINDOW=<width>x<height> (it may then be
+            // taller than the screen, so a whole page can be pictured)
+            case "help":
+                model.showHelp(env["MYNOTES_HELP_TOPIC"].flatMap { $0.isEmpty ? nil : $0 })
+                if let words = env["MYNOTES_HELP_SEARCH"], !words.isEmpty { HelpState.shared.query = words }
+                if let size = env["MYNOTES_HELP_WINDOW"]?.split(separator: "x").compactMap({ Double($0) }), size.count == 2,
+                   let w = Windows.window(key: Windows.helpKey) as? HelpNSWindow {
+                    w.anySize = true
+                    w.setContentSize(NSSize(width: max(size[0], Windows.helpMinimum.width), height: max(size[1], Windows.helpMinimum.height)))
+                }
             case "noteWindow": if let id = model.openNoteID { Windows.showNote(id, model: model) }
             case "noteWindowEdit": if let id = model.openNoteID { Windows.showNote(id, model: model, editing: true) }
             case "menubar":

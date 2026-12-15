@@ -642,8 +642,10 @@ final class AppModel: ObservableObject {
     var frontNoteID: String? { Windows.sessionInFront(self)?.noteID ?? openNoteID }
 
     /// Where the menus' writing commands go (Format ›, Add a Link…): the note being written in the window in
-    /// front. nil while the window in front is a note that is only being read: there is nothing to change there.
+    /// front. nil while the window in front is a note that is only being read: there is nothing to change there;
+    /// nil too while the Help window is in front, so a key pressed there never changes the note behind it.
     var frontHost: (any NoteHost)? {
+        if Windows.front() is HelpNSWindow { return nil }
         guard let s = Windows.sessionInFront(self) else { return self }
         return s.editing ? s : nil
     }
