@@ -121,6 +121,11 @@ final class AppModel: ObservableObject {
     /// Development hook only (`MYNOTES_TAG_TYPED`): words the tags sheet starts with, as if typed and Return pressed,
     /// so the question about a tag that is nearly one there already can be pictured.
     var typedForPicture: String?
+    /// The Mac refused the quick note shortcut (another app has it): Settings › General says so under its row.
+    @Published private(set) var shortcutRefused = false
+    /// Whether this copy of the app takes the quick note shortcut for the whole system. Never in a test, and never
+    /// in a run that only takes pictures (it quits by itself and must not take the shortcut from the copy in use).
+    let takesShortcut: Bool = !Home.isTesting && (ProcessInfo.processInfo.environment["MYNOTES_SNAP"] ?? "").isEmpty
 
     private var saveWork: DispatchWorkItem?
     private var lastNoteInTab: [String: String] = [:]
@@ -152,6 +157,7 @@ final class AppModel: ObservableObject {
         activeWatch = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.retryUnsaved() }
         }
+        useQuickNoteShortcut()
     }
 
     /// The notes folder in the settings is the one the app knew, and it is not there now. (Not known — the first
@@ -219,6 +225,50 @@ final class AppModel: ObservableObject {
         if old.noteZoom != settings.noteZoom { editor.setScale(Double(settings.noteZoom) / 100) }
         if old.accent != settings.accent || old.theme != settings.theme { editor.redraw() }
         for s in sessions.values { s.settingsChanged(from: old) }
+        if old.quickNoteShortcut != settings.quickNoteShortcut { useQuickNoteShortcut() }
+    }
+
+    // MARK: - quick notes
+
+    /// Puts the quick note shortcut of the settings in place for the whole system (the one before is let go).
+    private func useQuickNoteShortcut() {
+        guard takesShortcut else { return }
+        GlobalShortcut.shared.action = { [weak self] in if let self { QuickNoteWindow.show(model: self) } }
+        shortcutRefused = !GlobalShortcut.shared.use(settings.quickNoteShortcut)
+    }
+
+    /// Development hook only (`MYNOTES_SHORTCUT_TAKEN=1`): Settings shows the line said when another app has the
+    /// shortcut, so it can be pictured.
+    func pretendShortcutTaken() { shortcutRefused = true }
+
+    /// Opens the Quick Note window in front of whatever app is in use.
+    func showQuickNote() { QuickNoteWindow.show(model: self) }
+
+    /// Where a quick note goes, as the window says it: the tab's name (from what the window already holds).
+    var quickNotePlace: String { QuickNote.placeName(chosen: settings.quickNoteTab, in: library) }
+
+    /// Saves what was typed in the Quick Note window as an ordinary note in its tab (Settings › General; the tab
+    /// named Quick Notes is made when needed). Returns why it could not be saved, in plain words, or nil when it was
+    /// (or nothing was typed: then nothing is made). What is typed in an open note is saved first, as before
+    /// anything else that writes notes; the note open in the main window stays as it is, and the folder tree shows
+    /// the new note.
+    func saveQuickNote(_ text: String) -> String? {
+        guard QuickNote.split(text) != nil else { return nil }
+        // (also when it went away after launch, which the window has not noticed yet: loading the tree again then
+        // would empty it and close the open note, so nothing is touched)
+        if missingFolder != nil || !AppModel.isFolder(store.root) { return "Your notes folder is not where it was, so the note was not saved. Open My Notes to look for it." }
+        if !store.writesIDs { return "The notes folder in Settings holds other things and is not a My Notes folder, so nothing was written there. Choose your notes folder in Settings › General." }
+        saveEverything()
+        do {
+            try store.addQuickNote(text, toTab: settings.quickNoteTab, showPictures: settings.showPicturesInNewNotes)
+            reload()
+            return nil
+        } catch {
+            // (the tab may have been made before the note failed; but a folder that went away half-way is not
+            // loaded again, or the tree would empty and the open note close)
+            if AppModel.isFolder(store.root) { reload() }
+            return "The note could not be saved. \(error.localizedDescription)"
+        }
     }
 
     private func fail(_ error: Error) { problem = error.localizedDescription }

@@ -393,8 +393,10 @@ public final class NotesStore: @unchecked Sendable {
         return folder
     }
 
+    /// A new note. `body` (its text, in the note file's own form) and `showPictures` are written with it in the same
+    /// file, so a note made with words (a quick note) is never left behind empty.
     @discardableResult
-    public func createNote(title: String, in parent: URL) throws -> URL {
+    public func createNote(title: String, in parent: URL, body: String = "", showPictures: Bool = false) throws -> URL {
         try check(parent)
         guard !isRoot(parent), !isNote(parent) else { throw StoreError.wrongPlace("A note goes in a tab or in a directory.") }
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -403,7 +405,7 @@ public final class NotesStore: @unchecked Sendable {
         let folder = parent.appendingPathComponent(name, isDirectory: true)
         let existing = order(of: parent)
         try fm.createDirectory(at: folder.appendingPathComponent(Naming.attachments), withIntermediateDirectories: true)
-        let note = NoteFile(title: t.isEmpty ? "Untitled" : t, created: now(), modified: now())
+        let note = NoteFile(title: t.isEmpty ? "Untitled" : t, created: now(), modified: now(), showPictures: showPictures, body: Yaml.cleanBlock(body))
         try write(note.yaml, to: folder.appendingPathComponent(Naming.noteFile))
         try setOrder(existing + [name], of: parent)
         return folder

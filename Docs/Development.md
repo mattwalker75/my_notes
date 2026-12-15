@@ -10,7 +10,8 @@ Sources/MyNotesCore/     no UI — everything about the notes on disk
   Naming.swift           titles → folder names
   Models.swift           Node, Library, NoteFile, Tags
   Store.swift            NotesStore: load, create, rename, delete, move, save, versions, attached files
-  Search.swift           search across the library
+  Search.swift           search across the library, and the notes with one colour code or tag
+  QuickNote.swift        a quick note's name and words, and the tab it goes in
   Links.swift            web addresses: finding one in pasted words, tidying a typed one
   Backup.swift           zip backups, the restore modes, automatic backups
   Settings.swift         the app's own folder, AppSettings, settings.json
@@ -28,6 +29,8 @@ Sources/MyNotes/         the app (SwiftUI, with AppKit for the editor)
   MenuBarPanel.swift     the optional item by the clock (search, recent notes, new note)
   SettingsView.swift     Settings
   Design.swift, Themes.swift   colours, sizes, the look
+  QuickNoteWindow.swift  the small Quick Note window that opens in front of any app
+  GlobalShortcut.swift   the one keyboard shortcut that works in every app (for the quick note)
   Sample.swift           an example library for development runs
 Tests/                   MyNotesCoreTests (the core), MyNotesTests (editor + app logic)
 icon/                    icon.svg → MyNotes.icns (make_icns.sh)
@@ -75,8 +78,8 @@ MYNOTES_HOME=/tmp/mn MYNOTES_SAMPLE=1 .build/debug/MyNotes
 | `MYNOTES_TAG_TYPED=<words>` | with `MYNOTES_SHEET=tags`: the tags sheet as if those words had been typed and Return pressed |
 | `MYNOTES_UNSAVED=1` | every save fails as if the disk said no (no file is touched), so the open note shows "Not saved yet. Trying again." |
 | `MYNOTES_PDF=<file>` | exports the open note as a PDF there (what File › Export as PDF… writes); with `MYNOTES_SHEET=pdfPreview` the window that follows an export is shown too |
-| `MYNOTES_SHEET=versions\|link\|noteLink\|newNote\|tags\|find\|recent\|noteWindow\|noteWindowEdit\|missingFolder\|menubar\|preview\|previewClose` | opens that sheet or window (`noteLink` = the link sheet at "To another note"; `find` = the find bar over the open note; `recent` = the list of recent notes; `noteWindowEdit` = the open note in its own window with Edit already pressed; `missingFolder` = the window as it is when the notes folder is not where it was (no file is touched); `menubar` = the menu bar panel in a plain window; `previewClose` opens a picture's preview and closes it again) |
-| `MYNOTES_SETTINGS=1\|appearance\|colours\|backups` | shows the Settings view (that pane) in a plain window |
+| `MYNOTES_SHEET=versions\|link\|noteLink\|newNote\|tags\|find\|recent\|noteWindow\|noteWindowEdit\|missingFolder\|quickNote\|menubar\|preview\|previewClose` | opens that sheet or window (`noteLink` = the link sheet at "To another note"; `find` = the find bar over the open note; `recent` = the list of recent notes; `noteWindowEdit` = the open note in its own window with Edit already pressed; `missingFolder` = the window as it is when the notes folder is not where it was (no file is touched); `quickNote` = the Quick Note window; `menubar` = the menu bar panel in a plain window; `previewClose` opens a picture's preview and closes it again) |
+| `MYNOTES_SETTINGS=1\|quickNotes\|appearance\|colours\|backups` | shows the Settings view (that pane) in a plain window |
 | `MYNOTES_SNAP=<folder>` | after a moment draws each of the app's own windows into a PNG there, then quits (`MYNOTES_SNAP_WAIT=<seconds>`) |
 
 ## Rules

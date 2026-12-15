@@ -2,6 +2,12 @@
 
 ## After 1.3.0 (no version number yet)
 
+- **A quick note from any app** (Dec 15 2026). While you are working in another app, press ⌃⌥⌘N and a small Quick
+  Note window opens in front. Type the thought and press ⌘Return: it is saved as an ordinary note in a tab called
+  "Quick Notes", named after its first line, and the window goes away. Esc puts the window away and keeps what
+  you typed for next time. The window also opens from **Quick Note…** in the panel by the clock and from File ›
+  Quick Note…. Settings › General has the shortcut (four others to choose from, or Off) and the tab quick notes
+  go in. The panel by the clock is a little wider, to fit its fourth button.
 - **Every note with one colour code or one tag, and tags chosen from the ones you have** (Dec 15 2026). A small
   button beside the search box lists your colour codes and your tags, each with how many notes have it. Choose
   one and the results show every note with it, from every tab, most recently changed first; words typed in the

@@ -83,6 +83,9 @@ private struct FileItems: View {
                 Button("New Note…") { if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) } }.keyboardShortcut("n").disabled(model.currentTab == nil)
                 Button("New Directory…") { if let t = model.targetContainer { model.sheet = .newDirectory(parent: t.id) } }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(model.currentTab == nil)
                 Button("New Tab…") { model.sheet = .newTab }.keyboardShortcut("t").disabled(model.missingFolder != nil)
+                // (no key here: the quick note shortcut of Settings › General works in every app, this one included,
+                // and as a menu key too it would open the window twice)
+                Button("Quick Note…") { model.showQuickNote() }
                 Divider()
                 Button("Open Note in a New Window") { if let id = model.openNoteID { model.saveNow(); Windows.showNote(id, model: model) } }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(model.openNoteID == nil)
                 Button("Duplicate This Note") { if let id = model.frontNoteID { model.duplicate(id) } }.keyboardShortcut("d").disabled(!model.anyNoteOpen)
@@ -253,11 +256,14 @@ enum DevHooks {
         if let pdf = env["MYNOTES_PDF"], !pdf.isEmpty, let id = model.openNoteID, model.savePDF(id, to: URL(fileURLWithPath: pdf)), env["MYNOTES_SHEET"] == "pdfPreview" {
             Windows.showExport(URL(fileURLWithPath: pdf), noteTitle: model.openNote?.title ?? "", model: model)
         }
+        if env["MYNOTES_SHORTCUT_TAKEN"] == "1" { model.pretendShortcutTaken() }
         if let pane = env["MYNOTES_SETTINGS"], !pane.isEmpty {
             // the Settings scene can't be opened from code on every macOS: for pictures, the same view in a plain window
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 720), styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.title = "Settings"; w.isReleasedWhenClosed = false
-            model.settingsPane = pane == "1" ? "general" : pane
+            // (MYNOTES_SETTINGS=quickNotes: General, scrolled down to its Quick notes card)
+            model.settingsPane = pane == "1" || pane == "quickNotes" ? "general" : pane
+            if pane == "quickNotes" { SettingsView.startAt = "quickNotes" }
             w.contentView = NSHostingView(rootView: SettingsView().environmentObject(model).preferredColorScheme(Theme.scheme(model.settings)).tint(Theme.accent).font(DS.body))
             w.center(); w.makeKeyAndOrderFront(nil)
         }
@@ -275,11 +281,17 @@ enum DevHooks {
             // (MYNOTES_TAG_TYPED=<words>: the sheet starts as if they were typed and Return pressed)
             case "tags": if let id = model.openNoteID { model.typedForPicture = env["MYNOTES_TAG_TYPED"]; model.sheet = .tags(id) }
             case "find": if let tv = model.editor.textView { FindInNote.run(.showFindInterface, in: tv) }
+            // (with MYNOTES_SAMPLE=1 the window starts with a line of example words)
+            case "quickNote":
+                if env["MYNOTES_SAMPLE"] == "1", QuickNoteWindow.draft.text.isEmpty {
+                    QuickNoteWindow.draft.text = "Ask the garage about winter tyres\nThey said to ring after Thursday."
+                }
+                model.showQuickNote()
             case "noteWindow": if let id = model.openNoteID { Windows.showNote(id, model: model) }
             case "noteWindowEdit": if let id = model.openNoteID { Windows.showNote(id, model: model, editing: true) }
             case "menubar":
                 // the menu bar panel can't be opened from code: for pictures, the same view in a plain window
-                let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 360), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: MenuBarPanel.width, height: MenuBarPanel.height), styleMask: [.titled, .closable], backing: .buffered, defer: false)
                 w.title = "Menu bar panel"; w.isReleasedWhenClosed = false
                 w.contentView = NSHostingView(rootView: MenuBarPanel().environmentObject(model).preferredColorScheme(Theme.scheme(model.settings)).tint(Theme.accent))
                 w.center(); w.makeKeyAndOrderFront(nil)

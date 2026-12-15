@@ -4,6 +4,8 @@ import MyNotesCore
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
+    /// Development hook only (`MYNOTES_SETTINGS=quickNotes`): the card General starts scrolled to, for a picture.
+    static var startAt: String?
     var body: some View {
         // the pane showing is the model's ("general", "appearance", "colours" or "backups"), so the main window
         // can open Settings at one of them (Edit Colour Codes…)
@@ -18,10 +20,15 @@ struct SettingsView: View {
 }
 
 private struct Pane<Content: View>: View {
+    /// The card to start scrolled to (a development hook; nil = the top).
+    var startAt: String?
     @ViewBuilder var content: Content
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DS.gap) { content }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: DS.gap) { content }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onAppear { if let startAt { DispatchQueue.main.async { proxy.scrollTo(startAt, anchor: .top) } } }
         }
     }
 }
@@ -35,8 +42,14 @@ private struct Hint: View {
 private struct GeneralPane: View {
     @EnvironmentObject var model: AppModel
 
+    /// The tab chosen for quick notes, by its id ("" = the tab named Quick Notes, also when the chosen one is gone).
+    private var quickNoteTab: Binding<String> {
+        Binding(get: { model.settings.quickNoteTab.flatMap { id in model.library.tabs.contains { $0.id == id } ? id : nil } ?? "" },
+                set: { let id = $0.isEmpty ? nil : $0; if id != model.settings.quickNoteTab { model.settings.quickNoteTab = id } })
+    }
+
     var body: some View {
-        Pane {
+        Pane(startAt: SettingsView.startAt) {
             SectionLabel("Notes folder")
             Card {
                 VStack(alignment: .leading, spacing: 8) {
@@ -76,6 +89,37 @@ private struct GeneralPane: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("Show My Notes by the clock in the menu bar", isOn: $model.settings.menuBarItem)
                     Hint("A small panel for searching your notes, reopening a recent one or starting a new one without finding the window first. It is there while My Notes is open, also when its window is closed.")
+                }
+            }
+            SectionLabel("Quick notes").id("quickNotes")
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                        GridRow {
+                            Text("Quick note shortcut")
+                            Picker("", selection: $model.settings.quickNoteShortcut) {
+                                ForEach(QuickNoteShortcut.allCases, id: \.self) { Text($0.label).tag($0) }
+                            }
+                            .labelsHidden().frame(width: 220)
+                        }
+                        if model.shortcutRefused {
+                            GridRow {
+                                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                                Label("Another app already uses \(model.settings.quickNoteShortcut.label), so it does nothing here. Choose another one.", systemImage: "exclamationmark.triangle.fill")
+                                    .font(DS.small).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        GridRow {
+                            Text("Quick notes go in")
+                            Picker("", selection: quickNoteTab) {
+                                Text("A tab named “\(QuickNote.tabTitle)”").tag("")
+                                Divider()
+                                ForEach(model.library.tabs, id: \.id) { Text($0.title).tag($0.id) }
+                            }
+                            .labelsHidden().frame(width: 220)
+                        }
+                    }
+                    Hint("Press the shortcut in any app and a small window opens in front. Type a thought and press Command-Return: it is saved as a note, named after its first line. It works while My Notes is open, also when its window is closed. You can also open the window from the panel by the clock and from File › Quick Note…")
                 }
             }
             SectionLabel("New notes")

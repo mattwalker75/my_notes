@@ -235,9 +235,30 @@ top right of the screen while My Notes is open, also when its window is closed. 
 
 - a **search box** (the same search as in the window; Return opens the first result);
 - your five most **recently changed notes** (the main window's clock button shows ten);
-- **New Note…**, **Open My Notes** and **Quit**.
+- **Quick Note…** (see below), **New Note…**, **Open My Notes** and **Quit**.
 
 Clicking a note or a result brings My Notes forward with that note open. It is off until you turn it on.
+
+## Quick notes
+
+When a thought comes while you are working in another app, you don't have to go to My Notes and make a note. Press
+**⌃⌥⌘N** (Control-Option-Command-N) and a small Quick Note window opens in front of what you are doing. Type the
+thought and press **⌘Return**. It is saved as an ordinary note and the window goes away. The first line becomes the
+note's name and the lines after it become its words. If the first line is longer than 60 characters, the name is
+its first 60 characters followed by "…", and the whole text is kept as the note's words. If a note in that tab
+already has the name, the new one is called "… 2", "… 3" and so on.
+
+Press Esc to put the window away without saving; what you typed is kept for the next time you open it. The
+shortcut works whenever My Notes is open, also with its window closed. You can also open the window with **Quick
+Note…** in the panel by the clock, or with File › Quick Note….
+
+Quick notes go in a tab called "Quick Notes", which My Notes makes the first time you save one. To use another
+tab, choose it in Settings › General under "Quick notes go in"; if that tab is deleted later, quick notes go to
+the Quick Notes tab again. In the same place, "Quick note shortcut" lets you pick another shortcut or turn it
+off. If another app already uses the one you picked, Settings says so: choose another.
+
+If a quick note can't be saved (the notes folder is on a disk that isn't plugged in, say), the window says why
+and keeps your words, so you can try again.
 
 ## Search
 
@@ -335,4 +356,5 @@ says the same thing.
 | ⌘D | Duplicate the open note |
 | ⇧⌘E / ⌘P | Export the open note as a PDF / print it |
 | ⌘S | Save now (it saves by itself anyway) |
+| ⌃⌥⌘N | A quick note, from any app (the shortcut can be changed or turned off in Settings › General) |
 | ⌘, | Settings |

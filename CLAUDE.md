@@ -65,7 +65,7 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   and close are put in place once the view is in its window; `FoldersSplit` takes `hidden` and `look` as values,
   because SwiftUI only updates a representable when what is passed in changes.
 - The window's smallest size is 900 × 280 (Matt, Dec 8 2026: half the old height).
-- The menu bar panel has ONE fixed size (`MenuBarPanel.height`): a panel that resizes with its content drifts away
+- The menu bar panel has ONE fixed size (`MenuBarPanel.width` × `MenuBarPanel.height`, 400 × 400 since the Quick Note… button was added, Dec 15 2026; its bottom buttons are words only, four with symbols did not fit): a panel that resizes with its content drifts away
   from the menu bar.
 - SwiftUI can rebuild the editor's view: the new text view takes over through `EditorController.adopt` (never assign
   `textView` directly). Plain view and Page view are ONE layout with different numbers, so switching keeps the editor.
@@ -181,6 +181,18 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   reaches only its onSubmit, never the sheet's default button, so the sheet's `add()` also means Use while it is
   asking and Save when the box is empty. A toolbar draws a Menu's symbol in its own grey whatever colour it is
   given: the filter button shows that it is on with a background behind it.
+- Quick notes (Dec 15 2026; Matt: "I really like this", and asked for it in the panel by the clock too): a quick
+  note is an ordinary note, made only by `NotesStore.addQuickNote` (the text is written in the same write as the
+  new note; nothing in the format changed). Its name and words come from `QuickNote.split` (first line, 60
+  characters), its tab from `QuickNote.tab(chosen:in:)`: the id in `AppSettings.quickNoteTab`, else the tab
+  named Quick Notes, made when missing. `AppModel.saveQuickNote` calls `saveEverything()` first and `reload()`
+  after, and never makes a notes folder that is missing. The shortcut for the whole system lives only in
+  GlobalShortcut.swift (Carbon `RegisterEventHotKey`, no permission needed), registered in `AppModel.init` and
+  again when the setting changes; `AppModel.takesShortcut` is false in tests and in `MYNOTES_SNAP` runs, so a
+  picture run never takes the shortcut away from Matt's installed copy. File › Quick Note… must have NO key of
+  its own (the window would open twice). The window is a `.nonactivatingPanel` at `.floating` level that never
+  brings the app or its main window forward; Esc and ⌘Return are caught in `QuickNotePanel.sendEvent`, before
+  the text box. Tests set `QuickNoteWindow.orderFront = { _ in }`.
 - Drawing below the text (Dec 13 2026): the end-of-note mark and its shading are drawn by `NoteTextView.draw`
   under the last line, outside anything TextKit knows to redraw. So (1) every place that puts the whole text in
   again ends with `drawAllAgain()` — `apply`, `setScale`, and `keepPlace` for `redraw` / `show`, which also gives

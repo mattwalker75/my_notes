@@ -48,6 +48,27 @@ public enum BackupEvery: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// The keys that open the Quick Note window from any app (Settings › General). One fixed list: each is a key with
+/// three modifier keys, so it does not get in the way of what other apps use.
+public enum QuickNoteShortcut: String, Codable, CaseIterable, Sendable {
+    case off
+    case controlOptionCommandN
+    case controlOptionCommandQ
+    case controlOptionCommandSpace
+    case shiftOptionCommandN
+
+    /// As the Mac writes keys in its menus.
+    public var label: String {
+        switch self {
+        case .off: return "Off"
+        case .controlOptionCommandN: return "⌃⌥⌘N"
+        case .controlOptionCommandQ: return "⌃⌥⌘Q"
+        case .controlOptionCommandSpace: return "⌃⌥⌘Space"
+        case .shiftOptionCommandN: return "⇧⌥⌘N"
+        }
+    }
+}
+
 public struct AppSettings: Codable, Equatable, Sendable {
     /// Where the notes are kept; nil = `Home.defaultNotesFolder()`.
     public var notesFolder: String?
@@ -78,6 +99,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     /// A small item by the clock in the menu bar: search, recent notes, new note. Off to begin with.
     public var menuBarItem = false
+
+    /// The tab quick notes go in, by its id (so renaming it changes nothing); nil, or a tab that is gone = the tab
+    /// named "Quick Notes", made when needed.
+    public var quickNoteTab: String?
+    /// The keys that open the Quick Note window from any app.
+    public var quickNoteShortcut = QuickNoteShortcut.controlOptionCommandN
 
     public var autoBackup = false
     public var backupEvery = BackupEvery.day
@@ -123,6 +150,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         showEndOfNote = (try? c.decodeIfPresent(Bool.self, forKey: .showEndOfNote)) ?? d.showEndOfNote
         noteZoom = AppSettings.clamp((try? c.decodeIfPresent(Int.self, forKey: .noteZoom)) ?? d.noteZoom, AppSettings.zoomRange)
         menuBarItem = (try? c.decodeIfPresent(Bool.self, forKey: .menuBarItem)) ?? d.menuBarItem
+        quickNoteTab = try? c.decodeIfPresent(String.self, forKey: .quickNoteTab)
+        quickNoteShortcut = (try? c.decodeIfPresent(QuickNoteShortcut.self, forKey: .quickNoteShortcut)) ?? d.quickNoteShortcut
         autoBackup = (try? c.decodeIfPresent(Bool.self, forKey: .autoBackup)) ?? d.autoBackup
         backupEvery = (try? c.decodeIfPresent(BackupEvery.self, forKey: .backupEvery)) ?? d.backupEvery
         backupsToKeep = AppSettings.clamp((try? c.decodeIfPresent(Int.self, forKey: .backupsToKeep)) ?? d.backupsToKeep, AppSettings.backupsRange)

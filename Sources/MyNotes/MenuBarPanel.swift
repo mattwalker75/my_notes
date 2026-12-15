@@ -1,5 +1,5 @@
 // The optional item by the clock (Settings › General; off to begin with): search the notes, reopen a recent one,
-// start a new one, open the app, quit. Like Data Syncer's, it is a small panel, not a second app.
+// write a quick note, start a new one, open the app, quit. Like Data Syncer's, it is a small panel, not a second app.
 import SwiftUI
 import MyNotesCore
 
@@ -44,19 +44,23 @@ struct MenuBarPanel: View {
             }
             Spacer(minLength: 0)
             Divider()
+            // (words only: with a symbol on each, four buttons did not fit and their names were cut short)
             HStack {
-                Button { show(); if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) } } label: { Label("New Note…", systemImage: "plus") }
+                Button("Quick Note…") { putAway(); model.showQuickNote() }
+                    .help("Write a thought in a small window and save it as a note, without opening My Notes")
+                Button("New Note…") { show(); if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) } }
                     .disabled(model.currentTab == nil)
+                Spacer(minLength: 8)
                 Button("Open My Notes") { show() }
-                Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
             }
+            .fixedSize(horizontal: false, vertical: true)
             .controlSize(.small)
         }
         .padding(12)
         // one fixed size: a panel whose height followed the search results came loose from the menu bar and drifted
         // down the screen as it shrank and grew (Matt, Dec 7 2026)
-        .frame(width: 340, height: MenuBarPanel.height, alignment: .top)
+        .frame(width: MenuBarPanel.width, height: MenuBarPanel.height, alignment: .top)
         .font(DS.body)
         .onAppear { searching = true }
     }
@@ -65,6 +69,10 @@ struct MenuBarPanel: View {
     /// longer fitted the panel's fixed height and the buttons at the bottom were cut off (Matt, Dec 13 2026).
     static let shown = 5
     static let height: CGFloat = 400
+    /// 400, not the 340 it was: with Quick Note… beside New Note…, Open My Notes and Quit, the buttons along the
+    /// bottom were cut short at 340 and still at 380 (Dec 15 2026). Wider rather than taller, so the five rows
+    /// keep their room.
+    static let width: CGFloat = 400
     private var hits: [SearchHit] { Search.run(query, in: model.library, limit: 50) }
     private var recent: [Node] { MenuBarPanel.recent(model.library) }
 
@@ -98,7 +106,12 @@ struct MenuBarPanel: View {
     private func show() {
         openWindow(id: "main")
         NSApp.activate(ignoringOtherApps: true)
-        // the panel is a window of its own kind; it goes away when another window becomes the key one
+        putAway()
+    }
+
+    /// Puts the panel away. (It is a window of its own kind; it goes away by itself only when another window of
+    /// this app becomes the key one.)
+    private func putAway() {
         for w in NSApp.windows where w.isVisible && String(describing: type(of: w)).contains("MenuBarExtra") { w.orderOut(nil) }
     }
 }
