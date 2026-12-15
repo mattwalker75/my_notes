@@ -98,29 +98,161 @@ private struct NameSheet: View {
     }
 }
 
+/// The tags of a note (or a tab or directory): the ones it has, each with an ✕; a box to add one; and every tag in
+/// use in the notes folder to choose from, narrowed as letters are typed. A tag typed that is nearly one there is
+/// already ("cars" when there is "car") is asked about before it is added, so the same thing isn't tagged two ways.
+/// What is typed and chosen is worked out by `TagPicker` (the core), where the tests can reach it.
 private struct TagsSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let id: String
+    @State private var picker = TagPicker(tags: [], known: [])
     @State private var text = ""
+    @State private var done = false
+    /// How tall the note's own tags are, set out in rows (their area scrolls past a few rows).
+    @State private var ownHeight: CGFloat = 24
     @FocusState private var focused: Bool
 
+    private var typed: Bool { !Tags.parse(text).isEmpty }
+
     var body: some View {
-        SheetFrame(title: "Tags for “\(model.library.node(id)?.title ?? "")”") {
-            Text("Tags are extra words search looks at. Separate them with commas.").font(DS.secondary).foregroundStyle(.secondary)
-            TextField("deploy, checklist, urgent", text: $text).textFieldStyle(.roundedBorder).focused($focused).onSubmit(go)
-            let tags = Tags.parse(text)
-            if !tags.isEmpty { HStack(spacing: 6) { ForEach(tags.prefix(8), id: \.self) { TagChip(text: $0) } } }
+        SheetFrame(title: "Tags for “\(model.library.node(id)?.title ?? "")”", width: 480) {
+            Text("Tags are extra words search looks at. Choose from your tags, so one thing isn't tagged two ways.")
+                .font(DS.secondary).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if picker.tags.isEmpty {
+                Text("No tags here yet.").font(DS.secondary).foregroundStyle(.secondary)
+            } else {
+                // at most about four rows high, then it scrolls: a note with a great many tags would otherwise
+                // make the sheet taller than the screen, its Save button out of reach
+                ScrollView {
+                    FlowRows { ForEach(picker.tags, id: \.self) { tag in OwnTag(text: tag) { picker.remove(tag) } } }
+                        .padding(.horizontal, 1)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { ownHeight = $0 }
+                }
+                .frame(height: min(ownHeight, 120))
+            }
+            HStack(spacing: 8) {
+                TextField("Add a tag", text: $text).textFieldStyle(.roundedBorder).focused($focused).onSubmit(add)
+                Button("Add") { text = picker.add(text) }.disabled(!typed || picker.question != nil)
+                    .keyboardShortcut(typed && picker.question == nil ? .defaultAction : nil)
+            }
+            if let q = picker.question {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label { Text("You already have the tag “\(q.existing)”.") } icon: { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange) }
+                        .font(DS.secondary)
+                    HStack(spacing: 8) {
+                        Button("Use “\(q.existing)”") { text = picker.useExisting(text) }.keyboardShortcut(.defaultAction)
+                        Button("Add “\(q.typed)” Anyway") { text = picker.addAnyway(text) }
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: DS.radiusSmall))
+            }
+            Text("Your tags").font(DS.section).padding(.top, 2)
+            YourTags(picker: $picker, text: text)
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save", action: go).keyboardShortcut(.defaultAction)
+                Button("Save", action: save).keyboardShortcut(typed || picker.question != nil ? nil : .defaultAction)
             }
         }
-        .onAppear { text = (model.library.node(id)?.tags ?? []).joined(separator: ", "); focused = true }
+        .onAppear {
+            picker = TagPicker(tags: model.library.node(id)?.tags ?? [], known: Tags.inUse(model.library).map(\.tag))
+            if let t = model.typedForPicture { model.typedForPicture = nil; text = picker.add(t) }
+            focused = true
+        }
+        .onChange(of: text) { _, now in picker.typing(now) }
     }
 
-    private func go() { dismiss(); model.setTags(id, Tags.parse(text)) }
+    /// Return or Add: what was typed goes on (or the question is asked). Return while the question shows means
+    /// Use (the button lit as the one Return presses), so a tag is never doubled by pressing Return twice. Return
+    /// with nothing typed saves. (Return in the box reaches only this, never the sheet's lit button.)
+    private func add() {
+        if picker.question != nil { text = picker.useExisting(text); return }
+        if !typed { save(); return }
+        text = picker.add(text)
+    }
+
+    private func save() {
+        guard !done else { return }
+        // words still in the box are added first; one that is nearly a tag there already is asked about instead
+        if typed { text = picker.add(text); if picker.question != nil { return } }
+        done = true
+        dismiss()
+        model.setTags(id, picker.tags)
+    }
+}
+
+/// One of the tags the note has, with an ✕ to take it off.
+private struct OwnTag: View {
+    @Environment(\.colorScheme) private var scheme
+    let text: String
+    let remove: () -> Void
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "tag").font(.system(size: 9, weight: .semibold))
+            Text(text).font(.system(size: 12, weight: .medium)).lineLimit(1)
+            Button(action: remove) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                .buttonStyle(.plain).help("Take “\(text)” off").accessibilityLabel("Take \(text) off")
+        }
+        .padding(.leading, 8).padding(.trailing, 7).padding(.vertical, 3)
+        .background(Theme.accent.opacity(scheme == .dark ? 0.30 : 0.16), in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.accent.opacity(0.35)))
+    }
+}
+
+/// Every tag in use, to click: those this note has are ticked. Narrowed to what is being typed.
+private struct YourTags: View {
+    @Binding var picker: TagPicker
+    let text: String
+    var body: some View {
+        let shown = picker.shown(for: text)
+        ScrollView {
+            if picker.known.isEmpty {
+                Text("No tags yet. Type one above.").font(DS.secondary).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            } else if shown.isEmpty {
+                // (while a tag is asked about, Return means Use, so it isn't offered as the way to add it)
+                Text(picker.question == nil ? "None of your tags is like that. Press Return to add it as a new tag." : "None of your tags is like that.")
+                    .font(DS.secondary).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                FlowRows {
+                    ForEach(shown, id: \.self) { tag in
+                        ChoiceTag(text: tag, on: picker.has(tag)) { picker.toggle(tag) }
+                    }
+                }
+                .padding(1)
+            }
+        }
+        .frame(height: 140)
+    }
+}
+
+/// One of "Your tags": a click puts it on the note, or takes it off when it is ticked.
+private struct ChoiceTag: View {
+    @Environment(\.colorScheme) private var scheme
+    let text: String
+    let on: Bool
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: on ? "checkmark" : "tag").font(.system(size: 9, weight: .semibold))
+                Text(text).font(.system(size: 12, weight: .medium)).lineLimit(1)
+            }
+            .foregroundStyle(on ? Color.secondary : Color.primary)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(hover ? DS.hover(scheme).opacity(2) : DS.hover(scheme), in: Capsule())
+            .overlay(Capsule().strokeBorder(DS.edge(scheme)))
+            .opacity(on ? 0.75 : 1)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(on ? "Take “\(text)” off" : "Put “\(text)” on")
+    }
 }
 
 /// Adds a link, or (with `editing`) changes the one at that place in the note: its friendly name and where it goes.

@@ -43,6 +43,7 @@ struct MainWindow: View {
                 HStack(spacing: 8) {
                     RecentButton()
                     SearchBox().frame(width: 360)
+                    FilterButton()
                 }
             }
             ToolbarItem(placement: .primaryAction) {
@@ -420,9 +421,10 @@ private struct SearchBox: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Search every note and tag", text: $model.query)
+            // (while a colour code or tag is chosen, words typed narrow the notes it shows)
+            TextField(model.filter == nil ? "Search every note and tag" : "Search these notes", text: $model.query)
                 .textFieldStyle(.plain).focused($focused)
-                .onExitCommand { model.query = "" }
+                .onExitCommand { model.endSearch() }
             if !model.query.isEmpty {
                 Button { model.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                     .buttonStyle(.plain).help("Clear the search")
@@ -433,6 +435,48 @@ private struct SearchBox: View {
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.12)))
         .onChange(of: model.focusSearch) { _, _ in focused = true }
     }
+}
+
+/// Beside the search box: shows every note with one colour code, or one tag, from every tab. Lit while one is chosen.
+private struct FilterButton: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let on = model.filter
+        Menu {
+            Toggle("All Notes", isOn: Binding(get: { on == nil }, set: { _ in model.showFiltered(nil) }))
+            Section("Colour Code") {
+                let counts = Search.colorCodeCounts(model.library)
+                if model.colorCodes.isEmpty { Button("No colour codes yet") {}.disabled(true) }
+                ForEach(model.colorCodes) { code in
+                    let f = SearchFilter.colorCode(code.name)
+                    Toggle(isOn: Binding(get: { on?.key == f.key }, set: { model.showFiltered($0 ? f : nil) })) {
+                        Label { Text("\(code.name) (\(counts[code.key] ?? 0))") } icon: { Image(nsImage: CodeColor.swatch(code.color)) }
+                    }
+                }
+            }
+            Section("Tag") {
+                let tags = model.noteTags
+                if tags.isEmpty { Button("No tags yet") {}.disabled(true) }
+                ForEach(tags) { use in
+                    let f = SearchFilter.tag(use.tag)
+                    Toggle("\(use.tag) (\(use.count))", isOn: Binding(get: { on?.key == f.key }, set: { model.showFiltered($0 ? f : nil) }))
+                }
+            }
+        } label: {
+            Image(systemName: on == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .padding(.horizontal, 4).padding(.vertical, -2)
+        // lit while one is chosen, as a formatting bar button is while its style is on (a toolbar draws the symbol
+        // itself in its own grey, whatever colour it is given)
+        .background(on == nil ? Color.clear : Theme.accent.opacity(scheme == .dark ? 0.35 : 0.25), in: RoundedRectangle(cornerRadius: 6))
+        .help(on == nil ? "Show every note with one colour code or one tag, from every tab"
+              : "Showing the notes with one colour code or tag. Choose All Notes to see every note again.")
+        .accessibilityLabel("Show notes by colour code or tag")
+    }
+
 }
 
 // MARK: - tabs
@@ -970,7 +1014,11 @@ private struct NoteHeader: View {
                 .onChange(of: titleFocused) { _, now in if !now { commit() } }
             HStack(spacing: 6) {
                 if let id = model.openNoteID, model.library.node(id).flatMap({ model.colorCode(of: $0) }) != nil { NoteColorCode(noteID: id) }
-                ForEach(model.openNote?.tags ?? [], id: \.self) { TagChip(text: $0) }
+                // a click on a tag shows every note that has it, from every tab
+                ForEach(model.openNote?.tags ?? [], id: \.self) { tag in
+                    Button { model.showFiltered(.tag(tag)) } label: { TagChip(text: tag) }
+                        .buttonStyle(.plain).help("Show every note tagged “\(tag)”")
+                }
                 Button { if let id = model.openNoteID { model.sheet = .tags(id) } } label: {
                     Label((model.openNote?.tags.isEmpty ?? true) ? "Add tags" : "Edit", systemImage: "tag").font(DS.small)
                 }
@@ -1136,10 +1184,15 @@ private struct SearchResults: View {
         let hits = model.hits
         ScrollView {
             VStack(alignment: .leading, spacing: DS.gap) {
-                Text(hits.isEmpty ? "Nothing found" : (hits.count == 1 ? "1 result" : "\(hits.count) results")).font(DS.heading)
-                if hits.isEmpty {
-                    Text("Every word you type must be in the title, the tags or the text. Put # in front of a word to look only at tags.")
-                        .font(DS.secondary).foregroundStyle(.secondary)
+                if let filter = model.filter {
+                    FilterLine(filter: filter)
+                    Text(FilterLine.count(hits.count, words: model.isSearchingWords)).font(DS.secondary).foregroundStyle(.secondary)
+                } else {
+                    Text(hits.isEmpty ? "Nothing found" : (hits.count == 1 ? "1 result" : "\(hits.count) results")).font(DS.heading)
+                    if hits.isEmpty {
+                        Text("Every word you type must be in the title, the tags or the text. Put # in front of a word to look only at tags.")
+                            .font(DS.secondary).foregroundStyle(.secondary)
+                    }
                 }
                 ForEach(hits) { hit in
                     let code = hit.kind == .note ? model.library.node(hit.id).flatMap { model.colorCode(of: $0) } : nil
@@ -1170,5 +1223,37 @@ private struct SearchResults: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.palette?.panel ?? Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// At the top of the search results while a colour code or tag is chosen: what is being shown, and an ✕ to take it off.
+struct FilterLine: View {
+    @EnvironmentObject var model: AppModel
+    let filter: SearchFilter
+
+    var body: some View {
+        HStack(spacing: 8) {
+            switch filter {
+            case .colorCode(let name):
+                Text("Notes marked").font(DS.heading)
+                if let code = model.library.colorCode(named: name) { CodeChip(code: code) } else { Text(name).font(DS.heading) }
+            case .tag(let tag):
+                Text("Notes tagged").font(DS.heading)
+                TagChip(text: tag)
+            }
+            Button { model.showFiltered(nil) } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 14)).foregroundStyle(.secondary) }
+                .buttonStyle(.plain)
+                .help("Take this off and show every note again")
+                .accessibilityLabel("Take this off")
+        }
+    }
+
+    /// The line under it: how many notes, and in what order.
+    static func count(_ n: Int, words: Bool) -> String {
+        if n == 0 {
+            return words ? "None of these notes has every word you typed. Clear the search box to see them all." : "No note has this any more."
+        }
+        let notes = n == 1 ? "1 note" : "\(n) notes"
+        return words ? "\(notes) with the words you typed, the most recently changed first." : "\(notes), the most recently changed first."
     }
 }

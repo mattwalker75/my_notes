@@ -64,6 +64,10 @@ enum Sample {
             ])
             try store.saveNote(note, body: body.markup, showPictures: true, pictureWidth: 320, keepVersions: 5)
             try store.setTags(["deploy", "checklist"], of: note)
+            try store.setTags(["deploy", "servers"], of: info.appendingPathComponent("Rollback_steps_note"))
+            try store.setTags(["servers"], of: p1.appendingPathComponent("Server_list_note"))
+            try store.setTags(["meetings", "money"], of: p2.appendingPathComponent("Budget_note"))
+            try store.setTags(["meetings"], of: p2.appendingPathComponent("Kickoff_note"))
             // colour codes, and a few notes marked with them
             for (name, color) in [("Current work", "blue"), ("Waiting on someone", "orange"), ("Done", "green"), ("Urgent", "red")] {
                 try store.addColorCode(ColorCode(name: name, color: color))

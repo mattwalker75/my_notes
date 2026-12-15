@@ -116,6 +116,15 @@ real list: select them and choose Numbers; the numbers you typed are replaced by
 
 The title at the top of the note can be typed over to rename it. "Add tags" under it gives the note tags.
 
+**Adding tags.** Click Add tags (or Edit) under a note's title. The note's tags are at the top; click the ✕ on one
+to take it off. Under "Your tags" are all the tags you already use: click one to put it on the note, and click it
+again to take it off. To add a new tag, type it in the "Add a tag" box and press Return. As you type, "Your tags"
+shows only the tags like what you are typing, so you can see whether you already have one. A tag you already have,
+typed with other capitals or accents, is used as you have it. If you type one that is nearly a tag you already
+have ("cars" when you have "car", "boxes" and "box", "to-do" and "todo"), My Notes asks first: **Use "car"** keeps
+you to one tag, **Add "cars" Anyway** adds the new one. Several tags can be typed at once with commas between
+them. Click Save when you are done, or Cancel to change nothing.
+
 **Finding a word in the note you are in**: press **⌘F** (Edit › Find in This Note…). A find bar opens above the
 text: type the word, and ⌘G / ⇧⌘G (or the arrows on the bar) go to the next and the one before. Tick **Replace**
 on the bar (or press ⌥⌘F) to put another word in its place. **Done** or Esc closes the bar. This looks only inside
@@ -236,6 +245,14 @@ Type in the search box. Every word must be found in the item's title, tags or te
 matter. Put `#` in front of a word to look only at tags (`#deploy`). Results show where each item is; click one to go
 there. Press Esc or the ✕ to leave the search. Opening a note any other way (a click in the folder tree, a new
 note) puts the search away too, so the note is never hidden behind the results.
+
+**Notes by colour code or tag.** Beside the search box is a small button with a menu. It lists your colour codes
+and your tags, each with how many notes have it. Choose one to see every note marked with that colour code, or
+with that tag, from every tab, the most recently changed first; you don't need to type anything. You can also
+click a tag under a note's title to see every note with that tag. The line at the top of the list says what is
+shown, for example "Notes marked ● Current work" or "Notes tagged deploy"; click its ✕ to take it off. While it
+is on, words you type in the search box narrow the list to the notes that also have those words. Press Esc, or
+open one of the notes, to go back to your note.
 
 ## Earlier versions
 

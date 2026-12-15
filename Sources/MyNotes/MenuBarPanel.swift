@@ -39,7 +39,7 @@ struct MenuBarPanel: View {
                     row(title: h.title, detail: h.snippet.isEmpty ? h.place : h.snippet, trailing: nil, symbol: h.kind == .note ? "doc.text" : "folder") { go(h.id) }
                 }
                 if hits.count > MenuBarPanel.shown {
-                    Button("Show all \(hits.count) in My Notes") { model.query = query; show() }.buttonStyle(.link).font(DS.small)
+                    Button("Show all \(hits.count) in My Notes") { model.filter = nil; model.query = query; show() }.buttonStyle(.link).font(DS.small)
                 }
             }
             Spacer(minLength: 0)

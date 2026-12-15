@@ -61,7 +61,11 @@ final class AppModel: ObservableObject {
     let editor = EditorController()
 
     @Published var settings: AppSettings { didSet { if settings != oldValue { settingsChanged(from: oldValue) } } }
-    @Published private(set) var library: Library
+    @Published private(set) var library: Library {
+        // a colour code that is gone (removed or renamed in Settings, or not in a notes folder chosen since) takes
+        // its filter with it: nothing could be shown for it any more
+        didSet { if case .colorCode(let name)? = filter, library.colorCode(named: name) == nil { filter = nil } }
+    }
     @Published var selectedTab: String?
     /// The row lit in the folder tree (a directory or a note).
     @Published var selected: String?
@@ -71,6 +75,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var openNote: NoteFile?
     @Published var expanded: Set<String> { didSet { if expanded != oldValue { settings.expanded = expanded.sorted() } } }
     @Published var query = "" { didSet { if oldValue.isEmpty && !query.isEmpty { saveNow() } } }
+    /// The search option on (the button beside the search box, or a tag under a note's title clicked): the search
+    /// results show every note with that colour code or tag, from every tab, narrowed by any words typed. Not a
+    /// setting: it lasts until it is taken off, Esc is pressed or a note is opened.
+    @Published var filter: SearchFilter? { didSet { if oldValue == nil && filter != nil { saveNow() } } }
     @Published var sheet: Sheet?
     @Published var problem: String?
     @Published var notice: String?
@@ -110,6 +118,9 @@ final class AppModel: ObservableObject {
     /// Development hook only (`MYNOTES_UNSAVED`): every save fails with this reason, and no file is touched, so
     /// the "Not saved yet" line can be pictured.
     var pretendSavesFail: String?
+    /// Development hook only (`MYNOTES_TAG_TYPED`): words the tags sheet starts with, as if typed and Return pressed,
+    /// so the question about a tag that is nearly one there already can be pictured.
+    var typedForPicture: String?
 
     private var saveWork: DispatchWorkItem?
     private var lastNoteInTab: [String: String] = [:]
@@ -227,8 +238,24 @@ final class AppModel: ObservableObject {
 
     var currentTab: Node? { library.tabs.first { $0.id == selectedTab } ?? library.tabs.first }
     var openNoteNode: Node? { library.node(openNoteID) }
-    var isSearching: Bool { !Search.words(query).isEmpty }
-    var hits: [SearchHit] { Search.run(query, in: library) }
+    var isSearching: Bool { filter != nil || !Search.words(query).isEmpty }
+    /// Words are typed in the search box (with or without a filter).
+    var isSearchingWords: Bool { !Search.words(query).isEmpty }
+    var hits: [SearchHit] { filter.map { Search.run(query, filter: $0, in: library) } ?? Search.run(query, in: library) }
+
+    /// Shows every note with that colour code or tag (nil = all notes again: the filter is taken off). The search
+    /// box takes the keys, so words typed narrow the list and Esc puts it away — and nothing typed can go into the
+    /// note hidden under the results.
+    func showFiltered(_ filter: SearchFilter?) {
+        self.filter = filter
+        if filter != nil { focusSearch += 1 }
+    }
+
+    /// Esc in the search box: the words and the filter are put away, and the note shows again.
+    func endSearch() { query = ""; filter = nil }
+
+    /// The tags in use on notes, alphabetical, with how many notes have each (the button beside the search box).
+    var noteTags: [TagUse] { Tags.inUse(library, notesOnly: true) }
 
     /// Where a new note or directory goes: the selected directory, the directory of the selected note, or the tab.
     var targetContainer: Node? {
@@ -268,7 +295,7 @@ final class AppModel: ObservableObject {
         }
         selectedTab = id
         settings.lastTab = id
-        query = ""
+        query = ""; filter = nil
         if let last { open(last) } else { selected = nil }
     }
 
@@ -321,7 +348,7 @@ final class AppModel: ObservableObject {
         // stays open (the person chose Cancel) stays under its own tab. (Checked in the Dec 13 2026 review: the
         // other tab was shown with the note still open in it.)
         if node.kind == .note, node.id != openNoteID, tab.id != selectedTab { guard closeNote() else { return } }
-        query = ""
+        query = ""; filter = nil
         if tab.id != selectedTab { if let t = selectedTab, let o = openNoteID { lastNoteInTab[t] = o }; selectedTab = tab.id; settings.lastTab = tab.id }
         for n in trail.dropFirst().dropLast() { expanded.insert(n.id) }
         if node.kind == .note { open(node.id) } else if node.kind == .directory { expanded.insert(node.id); selected = node.id } else { selected = nil }
@@ -332,7 +359,7 @@ final class AppModel: ObservableObject {
     func open(_ id: String) {
         // a note opened while search results show is shown: the results would hide it, and typing would go into
         // a note nobody can see
-        if !query.isEmpty, library.node(id)?.kind == .note { query = "" }
+        if !query.isEmpty || filter != nil, library.node(id)?.kind == .note { query = ""; filter = nil }
         guard id != openNoteID else { selected = id; return }
         guard let node = library.node(id), node.kind == .note else { return }
         guard leaveOpenNote() else { return }

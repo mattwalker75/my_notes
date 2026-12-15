@@ -94,3 +94,43 @@ struct BarButton: View {
 struct BarDivider: View {
     var body: some View { Divider().frame(height: 18).padding(.horizontal, 3) }
 }
+
+/// Small things (tags) set out in rows like words on a line: as many as fit, then the next row.
+struct FlowRows: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(subviews, width: proposal.width ?? .infinity)
+        let height = rows.last.map { $0.y + $0.height } ?? 0
+        let widest = rows.map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? widest, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for row in arrange(subviews, width: bounds.width) {
+            for (i, x, size) in row.items {
+                subviews[i].place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + row.y), proposal: ProposedViewSize(size))
+            }
+        }
+    }
+
+    private struct Row { var y: CGFloat; var height: CGFloat = 0; var width: CGFloat = 0; var items: [(Int, CGFloat, CGSize)] = [] }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> [Row] {
+        var rows: [Row] = [], row = Row(y: 0)
+        for (i, v) in subviews.enumerated() {
+            var size = v.sizeThatFits(.unspecified)
+            size.width = min(size.width, width)   // one too long for a row is cut short (its words end in …)
+            if !row.items.isEmpty, row.width + spacing + size.width > width {
+                rows.append(row)
+                row = Row(y: row.y + row.height + spacing)
+            }
+            let x = row.items.isEmpty ? 0 : row.width + spacing
+            row.items.append((i, x, size))
+            row.width = x + size.width
+            row.height = max(row.height, size.height)
+        }
+        if !row.items.isEmpty { rows.append(row) }
+        return rows
+    }
+}

@@ -241,6 +241,12 @@ enum DevHooks {
         if let f = env["MYNOTES_FOLDERS"] { model.settings.foldersHidden = f == "0" }
         if let q = env["MYNOTES_SEARCH"], !q.isEmpty { model.query = q }
         if let title = env["MYNOTES_NOTE"], let n = model.library.all.first(where: { $0.kind == .note && $0.title == title }) { model.reveal(n.id) }
+        // MYNOTES_FILTER=tag:deploy or colour:Current work: the search results start with that search option on
+        // (after MYNOTES_NOTE, which would put it away; words from MYNOTES_SEARCH narrow it)
+        if let f = env["MYNOTES_FILTER"], let colon = f.firstIndex(of: ":") {
+            let kind = f[..<colon].lowercased(), name = String(f[f.index(after: colon)...])
+            if kind == "tag" { model.showFiltered(.tag(name)) } else if kind == "colour" || kind == "color" { model.showFiltered(.colorCode(name)) }
+        }
         if let on = env["MYNOTES_MENUBAR"] { model.settings.menuBarItem = on == "1" }
         // MYNOTES_PDF=<file>: the open note is exported as a PDF there (what File › Export as PDF… writes)
         // (with MYNOTES_SHEET=pdfPreview the window that follows an export is shown too)
@@ -266,7 +272,8 @@ enum DevHooks {
             // buttons shows too
             case "missingFolder": if model.missingFolder == nil { model.pretendFolderMissing() } else { model.lookAgain() }
             case "newNote": if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) }
-            case "tags": if let id = model.openNoteID { model.sheet = .tags(id) }
+            // (MYNOTES_TAG_TYPED=<words>: the sheet starts as if they were typed and Return pressed)
+            case "tags": if let id = model.openNoteID { model.typedForPicture = env["MYNOTES_TAG_TYPED"]; model.sheet = .tags(id) }
             case "find": if let tv = model.editor.textView { FindInNote.run(.showFindInterface, in: tv) }
             case "noteWindow": if let id = model.openNoteID { Windows.showNote(id, model: model) }
             case "noteWindowEdit": if let id = model.openNoteID { Windows.showNote(id, model: model, editing: true) }

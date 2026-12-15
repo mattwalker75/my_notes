@@ -258,3 +258,146 @@ public enum Tags {
         clean(text.components(separatedBy: CharacterSet(charactersIn: ",\n")))
     }
 }
+
+// MARK: - tags in use, and tags that are nearly the same
+
+/// A tag in use somewhere in the notes folder, and on how many items.
+public struct TagUse: Identifiable, Equatable, Sendable {
+    /// As the first item that has it writes it (in the order the window shows things).
+    public var tag: String
+    public var count: Int
+    public var id: String { Tags.key(tag) }
+    public init(tag: String, count: Int) { self.tag = tag; self.count = count }
+}
+
+extension Tags {
+    /// What two tags are compared by: capitals, accents and spaces at the ends don't make a tag different.
+    public static func key(_ tag: String) -> String {
+        tag.trimmingCharacters(in: .whitespaces).folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+    }
+
+    /// Two tags are the same tag: they differ only in capitals or accents ("Deploy" and "deploy", "café" and "cafe").
+    public static func same(_ a: String, _ b: String) -> Bool { key(a) == key(b) }
+
+    /// Two tags that are nearly the same, so that having both is most likely a mistake: they are the same once a
+    /// final "s" or "es" is left off either one ("car" and "cars", "box" and "boxes"), or they differ only in
+    /// capitals, accents, spaces or hyphens ("to-do", "todo" and "To Do"). The same tag counts as near too.
+    public static func near(_ a: String, _ b: String) -> Bool {
+        let x = squeezed(a), y = squeezed(b)
+        guard !x.isEmpty, !y.isEmpty else { return false }
+        return !stems(x).isDisjoint(with: stems(y))
+    }
+
+    /// The key without spaces, hyphens or underscores: "To Do" → "todo".
+    static func squeezed(_ tag: String) -> String {
+        String(key(tag).unicodeScalars.filter { !CharacterSet.whitespaces.contains($0) && $0 != "-" && $0 != "_" && $0 != "\u{2010}" && $0 != "\u{2013}" })
+    }
+
+    /// The word, and the word without a final "s" or "es" (never down to less than two letters: "is" is not "i").
+    static func stems(_ word: String) -> Set<String> {
+        var out: Set<String> = [word]
+        for end in ["es", "s"] where word.hasSuffix(end) && word.count - end.count >= 2 { out.insert(String(word.dropLast(end.count))) }
+        return out
+    }
+
+    /// Every tag in use, alphabetical, with how many items have it (only notes when `notesOnly`). Tags that are the
+    /// same once capitals and accents are ignored are one tag. Works from the library in memory only.
+    public static func inUse(_ library: Library, notesOnly: Bool = false) -> [TagUse] {
+        var order: [String] = [], uses: [String: TagUse] = [:]
+        for node in library.all where !notesOnly || node.kind == .note {
+            var seen = Set<String>()
+            for tag in node.tags {
+                let k = key(tag)
+                guard !k.isEmpty, seen.insert(k).inserted else { continue }
+                if uses[k] == nil { order.append(k); uses[k] = TagUse(tag: tag, count: 0) }
+                uses[k]!.count += 1
+            }
+        }
+        return order.compactMap { uses[$0] }.sorted { $0.tag.localizedStandardCompare($1.tag) == .orderedAscending }
+    }
+}
+
+/// What the tags sheet does with what is typed (kept out of the view so it can be tested): the note's tags as they
+/// will be saved, the tags in use to choose from, and the question asked when a tag typed is nearly one there is
+/// already ("car" when there is "cars").
+public struct TagPicker: Equatable, Sendable {
+    /// The note's tags as they will be saved.
+    public private(set) var tags: [String]
+    /// Every tag in use in the notes folder, alphabetical.
+    public let known: [String]
+    /// The tag typed that is nearly one already there, waiting for the person to choose.
+    public private(set) var question: Question?
+
+    public struct Question: Equatable, Sendable {
+        /// As typed: "cars".
+        public var typed: String
+        /// The tag there already: "car".
+        public var existing: String
+    }
+
+    public init(tags: [String], known: [String]) {
+        self.tags = Tags.clean(tags)
+        self.known = known
+    }
+
+    /// This note has that tag (capitals and accents ignored).
+    public func has(_ tag: String) -> Bool { tags.contains { Tags.same($0, tag) } }
+
+    /// Adds the tags typed (commas between them). A tag there already (capitals and accents ignored) is used as it
+    /// is written; a new one is added; at the first one that is nearly a tag there already, nothing more is added
+    /// and the question is asked. Returns what the box should hold now: nothing, or that tag and what came after it.
+    public mutating func add(_ text: String) -> String {
+        question = nil
+        let typed = Tags.parse(text)
+        for (i, t) in typed.enumerated() {
+            if let same = (tags + known).first(where: { Tags.same($0, t) }) { put(same); continue }
+            if let near = (tags + known).first(where: { Tags.near($0, t) }) {
+                question = Question(typed: t, existing: near)
+                return typed[i...].joined(separator: ", ")
+            }
+            put(t)
+        }
+        return ""
+    }
+
+    /// The answer "Use “car”": the tag there already goes on the note instead of what was typed; then the rest of
+    /// the box is added. `text` is what the box holds.
+    public mutating func useExisting(_ text: String) -> String {
+        guard let q = question else { return add(text) }
+        put(q.existing)
+        return add(Tags.parse(text).dropFirst().joined(separator: ", "))
+    }
+
+    /// The answer "Add “cars” Anyway": what was typed goes on the note as it is; then the rest of the box is added.
+    public mutating func addAnyway(_ text: String) -> String {
+        guard let q = question else { return add(text) }
+        put(q.typed)
+        return add(Tags.parse(text).dropFirst().joined(separator: ", "))
+    }
+
+    /// The box was changed by hand: once it no longer starts with the tag asked about, the question goes.
+    public mutating func typing(_ text: String) {
+        if let q = question, Tags.parse(text).first.map({ Tags.key($0) }) != Tags.key(q.typed) { question = nil }
+    }
+
+    /// Takes a tag off the note.
+    public mutating func remove(_ tag: String) { tags.removeAll { Tags.same($0, tag) } }
+
+    /// A click on one of "Your tags": puts it on the note, or takes it off when the note has it.
+    public mutating func toggle(_ tag: String) {
+        if has(tag) { remove(tag) } else { put(tag) }
+        question = nil
+    }
+
+    /// "Your tags" as the box narrows them: those that hold the letters typed (the last tag in the box, capitals
+    /// and accents ignored), or that are nearly what was typed, so a tag about to be typed again shows itself.
+    /// While a tag typed is asked about, it is that tag the list narrows to: the box may hold more after it.
+    public func shown(for text: String) -> [String] {
+        let last = question.map { Tags.key($0.typed) }
+            ?? text.components(separatedBy: ",").last.map { Tags.key(Tags.clean([$0]).first ?? "") } ?? ""
+        guard !last.isEmpty else { return known }
+        return known.filter { Tags.key($0).contains(last) || Tags.near($0, last) }
+    }
+
+    private mutating func put(_ tag: String) { if !has(tag) { tags.append(tag) } }
+}

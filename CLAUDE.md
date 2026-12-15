@@ -170,6 +170,17 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   makes the root by itself, so restore, backUp, chooseBackupToRestore and runAutomaticBackupIfDue each look at
   `missingFolder` first, and any new backup or restore path must too. A settings file with no known folder is
   never reported missing: a first launch (and every test) still makes the folder and its "Notes" tab.
+- Tags and colour codes as a search option (Dec 15 2026; Matt asked for it "as part of a search option", and for
+  the tags sheet to offer the tags he already has, so "car" and "cars" don't both get made): the option is
+  `AppModel.filter` (a `SearchFilter`, not a setting), and `isSearching` is true while it is on, even with nothing
+  typed. Whatever puts the search away (`open`, `reveal`, `selectTab`, Esc) must clear the filter as well as the
+  words, or the open note stays hidden under the results. The filtering, the tags in use (`Tags.inUse`), the
+  counts and the "nearly the same" rule (`Tags.near` / `Tags.same` / `Tags.key`) are in the core and work from
+  the library in memory: the toolbar's menu runs them every time it is drawn, so they must never read the notes
+  folder. The tags sheet does nothing itself: its work is `TagPicker` in the core. Return in a SwiftUI TextField
+  reaches only its onSubmit, never the sheet's default button, so the sheet's `add()` also means Use while it is
+  asking and Save when the box is empty. A toolbar draws a Menu's symbol in its own grey whatever colour it is
+  given: the filter button shows that it is on with a background behind it.
 - Drawing below the text (Dec 13 2026): the end-of-note mark and its shading are drawn by `NoteTextView.draw`
   under the last line, outside anything TextKit knows to redraw. So (1) every place that puts the whole text in
   again ends with `drawAllAgain()` — `apply`, `setScale`, and `keepPlace` for `redraw` / `show`, which also gives

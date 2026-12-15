@@ -2,6 +2,13 @@
 
 ## After 1.3.0 (no version number yet)
 
+- **Every note with one colour code or one tag, and tags chosen from the ones you have** (Dec 15 2026). A small
+  button beside the search box lists your colour codes and your tags, each with how many notes have it. Choose
+  one and the results show every note with it, from every tab, most recently changed first; words typed in the
+  search box narrow the list. A click on a tag under a note's title does the same. The tags sheet is new too:
+  the note's tags are at the top, and under "Your tags" are all the tags you already use, to click. As you
+  type a new tag the list narrows to the ones like it, and if you type one that is nearly a tag you have
+  ("cars" when there is "car"), My Notes asks whether to use the one you have or add the new one anyway.
 - **A notes folder that is not where it was is reported** (Dec 15 2026). If the notes folder is not there when My
   Notes starts (it is on a disk that is not plugged in, or it was moved or renamed in the Finder), the app used to
   make a new, empty folder in its place, or show an empty window, without a word. It now changes nothing and
