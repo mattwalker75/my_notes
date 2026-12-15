@@ -114,8 +114,19 @@ public final class NotesStore: @unchecked Sendable {
     /// a path differently before and after the folder exists (/private/tmp and /tmp, for one).
     private var rootPath: String { root.standardizedFileURL.path }
 
+    /// False while the notes folder the app knew is not where it was (AppModel's `missingFolder`): nothing may
+    /// make it again behind the person's back, empty, in that place. Everything that writes into a missing folder
+    /// goes through `prepare` first or fails by itself.
+    public var mayMakeFolder = true
+
     /// Makes the notes folder if it is missing.
     public func prepare() throws {
+        if !mayMakeFolder {
+            var isFolder: ObjCBool = false
+            guard fm.fileExists(atPath: root.path, isDirectory: &isFolder), isFolder.boolValue else {
+                throw StoreError.failed("Your notes folder is not where it was (\(root.path)), so nothing was written there.")
+            }
+        }
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
     }
 

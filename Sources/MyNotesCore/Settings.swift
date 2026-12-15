@@ -51,6 +51,10 @@ public enum BackupEvery: String, Codable, CaseIterable, Sendable {
 public struct AppSettings: Codable, Equatable, Sendable {
     /// Where the notes are kept; nil = `Home.defaultNotesFolder()`.
     public var notesFolder: String?
+    /// The notes folder the app last really used (found there, or made). When `notesFolder` is this folder and it
+    /// is not there at launch (a disk not plugged in, a folder moved in the Finder), the window says so and makes
+    /// nothing in its place. nil in a settings file from before Dec 15 2026: the folder there now becomes the known one.
+    public var knownNotesFolder: String?
     public var look = Look.system
     /// The colour theme's name (Themes.swift in the app); "standard" = the Mac's own colours, light or dark as `look` says.
     public var theme = "standard"
@@ -106,6 +110,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = AppSettings()
         notesFolder = try? c.decodeIfPresent(String.self, forKey: .notesFolder)
+        knownNotesFolder = try? c.decodeIfPresent(String.self, forKey: .knownNotesFolder)
         look = (try? c.decodeIfPresent(Look.self, forKey: .look)) ?? d.look
         theme = (try? c.decodeIfPresent(String.self, forKey: .theme)) ?? d.theme
         accent = (try? c.decodeIfPresent(String.self, forKey: .accent)) ?? d.accent
@@ -150,6 +155,9 @@ public enum Paths {
         let c = spelled(child), p = spelled(parent)
         return c.count >= p.count && Array(c.prefix(p.count)) == p
     }
+
+    /// True when both are the same folder (spelled the same way first).
+    public static func same(_ a: URL, _ b: URL) -> Bool { spelled(a) == spelled(b) }
 
     /// A path's parts in one spelling whether or not the folder exists yet: the Mac writes /tmp, /var and /etc with
     /// or without "/private" in front depending on that.

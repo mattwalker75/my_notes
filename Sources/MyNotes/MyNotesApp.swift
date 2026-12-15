@@ -82,7 +82,7 @@ private struct FileItems: View {
     var body: some View {
                 Button("New Note…") { if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) } }.keyboardShortcut("n").disabled(model.currentTab == nil)
                 Button("New Directory…") { if let t = model.targetContainer { model.sheet = .newDirectory(parent: t.id) } }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(model.currentTab == nil)
-                Button("New Tab…") { model.sheet = .newTab }.keyboardShortcut("t")
+                Button("New Tab…") { model.sheet = .newTab }.keyboardShortcut("t").disabled(model.missingFolder != nil)
                 Divider()
                 Button("Open Note in a New Window") { if let id = model.openNoteID { model.saveNow(); Windows.showNote(id, model: model) } }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(model.openNoteID == nil)
                 Button("Duplicate This Note") { if let id = model.frontNoteID { model.duplicate(id) } }.keyboardShortcut("d").disabled(!model.anyNoteOpen)
@@ -92,8 +92,9 @@ private struct FileItems: View {
                 Button("Export as PDF…") { if let id = model.frontNoteID { model.exportPDF(id) } }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(!model.anyNoteOpen)
                 Button("Print…") { if let id = model.frontNoteID { model.printNote(id) } }.keyboardShortcut("p").disabled(!model.anyNoteOpen)
                 Divider()
-                Button("Back Up Everything…") { model.backUp(nil) }
-                Button("Restore From a Backup…") { model.chooseBackupToRestore() }
+                // (off while the notes folder is not where it was: nothing to back up, nowhere to restore into)
+                Button("Back Up Everything…") { model.backUp(nil) }.disabled(model.missingFolder != nil)
+                Button("Restore From a Backup…") { model.chooseBackupToRestore() }.disabled(model.missingFolder != nil)
     }
 }
 
@@ -260,6 +261,10 @@ enum DevHooks {
             case "link": model.sheet = .link
             case "noteLink": model.sheet = .noteLink
             case "recent": model.showingRecent = true
+            // the window as when the notes folder is not where it was (no file is touched); when it really is missing
+            // (a settings.json naming a folder that is not there), Look Again is pressed once, so the line under the
+            // buttons shows too
+            case "missingFolder": if model.missingFolder == nil { model.pretendFolderMissing() } else { model.lookAgain() }
             case "newNote": if let t = model.targetContainer { model.sheet = .newNote(parent: t.id) }
             case "tags": if let id = model.openNoteID { model.sheet = .tags(id) }
             case "find": if let tv = model.editor.textView { FindInNote.run(.showFindInterface, in: tv) }

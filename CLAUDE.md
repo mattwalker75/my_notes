@@ -161,6 +161,15 @@ format; Docs/Using.md and Docs/Backups.md for what the person sees.
   saves only the notes whose save failed, and does nothing while the leave question is up (`asking`). The app
   coming back to the front calls it too. The message window (`problem`) is shown only when there was no trouble
   before, so retries never repeat it. `pretendSavesFail` is for the `MYNOTES_UNSAVED` hook only.
+- A notes folder that is not where it was (Dec 15 2026): `AppSettings.knownNotesFolder` is the folder the app last
+  really used (set in `AppModel.startFolder` and `useNotesFolder`, only after the folder was found or made, never
+  for a folder of other things). At launch, when the folder in the settings is the known one (compared with
+  `Paths.same`) and is not on disk, `AppModel.missingFolder` is set: the store is made with `writesIDs = false`
+  and `mayMakeFolder = false` (then `prepare()` throws), nothing is loaded, made or written, and the window shows
+  `MissingFolderPane`. Every store write that could make the root must stay behind `prepare()`; `Backup.restore`
+  makes the root by itself, so restore, backUp, chooseBackupToRestore and runAutomaticBackupIfDue each look at
+  `missingFolder` first, and any new backup or restore path must too. A settings file with no known folder is
+  never reported missing: a first launch (and every test) still makes the folder and its "Notes" tab.
 - Drawing below the text (Dec 13 2026): the end-of-note mark and its shading are drawn by `NoteTextView.draw`
   under the last line, outside anything TextKit knows to redraw. So (1) every place that puts the whole text in
   again ends with `drawAllAgain()` — `apply`, `setScale`, and `keepPlace` for `redraw` / `show`, which also gives

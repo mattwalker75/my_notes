@@ -101,6 +101,12 @@ final class AppModel: ObservableObject {
     private var retryTimer: Timer?
     /// The app came back to the front: a save that failed is tried again then and there.
     private var activeWatch: NSObjectProtocol?
+    /// The notes folder the app knew is not there (it was at launch): the window shows only a pane that says so
+    /// (`MissingFolderPane`), and nothing is made, written or backed up until it is found, another is chosen or a
+    /// new one is started there. nil while the notes folder is there.
+    @Published private(set) var missingFolder: URL?
+    /// When Look Again last found the folder still missing (said under the pane's buttons).
+    @Published private(set) var lookedAgain: Date?
     /// Development hook only (`MYNOTES_UNSAVED`): every save fails with this reason, and no file is touched, so
     /// the "Not saved yet" line can be pictured.
     var pretendSavesFail: String?
@@ -119,25 +125,58 @@ final class AppModel: ObservableObject {
         let s = settingsStore.load()
         settings = s
         store = NotesStore(root: s.notesURL())
+        library = Library(root: store.root)
+        expanded = Set(s.expanded)
+        Theme.apply(s)
+        wireEditor()
+        if AppModel.folderIsMissing(store.root, known: s.knownNotesFolder) {
+            // the folder the notes were in is not there (a disk not plugged in, moved or renamed in the Finder):
+            // said in the window, and nothing is made or written in its place
+            store.writesIDs = false
+            store.mayMakeFolder = false
+            missingFolder = store.root
+        } else {
+            startFolder()
+        }
+        activeWatch = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.retryUnsaved() }
+        }
+    }
+
+    /// The notes folder in the settings is the one the app knew, and it is not there now. (Not known — the first
+    /// launch, or a settings file from before Dec 15 2026 — is never missing: it is made, as it always was.)
+    static func folderIsMissing(_ root: URL, known: String?) -> Bool {
+        guard let known, !known.isEmpty, Paths.same(URL(fileURLWithPath: (known as NSString).expandingTildeInPath, isDirectory: true), root) else { return false }
+        return !isFolder(root)
+    }
+
+    static func isFolder(_ url: URL) -> Bool {
+        var folder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &folder) && folder.boolValue
+    }
+
+    /// Opens the notes folder in the settings as at launch: made when it is not there yet (with one tab), loaded,
+    /// remembered as the known folder, and the tab and note that were showing shown again.
+    private func startFolder() {
         let foreign = NotesStore.kind(of: store.root) == .somethingElse
         // a folder of other things (a wrong path in settings.json) is shown as empty and left exactly as it is
         store.writesIDs = !foreign
         if !foreign { try? store.prepare() }
         library = foreign ? Library(root: store.root) : store.load()
-        expanded = Set(s.expanded)
-        Theme.apply(s)
         if library.tabs.isEmpty, (try? FileManager.default.contentsOfDirectory(atPath: store.root.path))?.filter({ !$0.hasPrefix(".") }).isEmpty ?? true {
             // a brand-new notes folder starts with one tab, so there is somewhere to write
             _ = try? store.createTab(title: "Notes")
             library = store.load()
         }
-        wireEditor()
-        selectedTab = library.tabs.first { $0.id == s.lastTab }?.id ?? library.tabs.first?.id
-        if let last = s.lastNote, library.node(last)?.kind == .note { open(last) }
+        if !foreign, AppModel.isFolder(store.root) { rememberFolder() }
+        selectedTab = library.tabs.first { $0.id == settings.lastTab }?.id ?? library.tabs.first?.id
+        if let last = settings.lastNote, library.node(last)?.kind == .note { open(last) }
         if foreign { problem = "The notes folder in Settings (\(store.root.path)) holds other things and is not a My Notes folder, so nothing in it was touched. Choose your notes folder in Settings › General." }
-        activeWatch = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.retryUnsaved() }
-        }
+    }
+
+    /// The notes folder now in use is the known one (`AppSettings.knownNotesFolder`).
+    private func rememberFolder() {
+        if settings.knownNotesFolder != store.root.path { settings.knownNotesFolder = store.root.path }
     }
 
     private func wireEditor() {
@@ -1192,11 +1231,49 @@ final class AppModel: ObservableObject {
         store = NotesStore(root: url)
         store.trash = trash
         problem = nil
-        do { try store.prepare() } catch { fail(error) }
+        do {
+            try store.prepare()
+            // found or made: the folder the app knows from now on, and no longer reported as missing
+            missingFolder = nil; lookedAgain = nil
+            settings.knownNotesFolder = url.path
+        } catch { fail(error) }
         settings.notesFolder = url.path
         settings.lastNote = nil
         library = store.load()
         selectedTab = library.tabs.first?.id
+    }
+
+    /// The pane's Look Again: when the missing notes folder is back (the disk is plugged in again), its notes are
+    /// shown as at launch; otherwise the pane says, under its buttons, that it is still not there.
+    func lookAgain() {
+        guard let url = missingFolder else { return }
+        guard AppModel.isFolder(url) else { lookedAgain = Date(); return }
+        missingFolder = nil; lookedAgain = nil
+        store.mayMakeFolder = true
+        startFolder()
+    }
+
+    /// The pane's Start New Notes There (asked first): the missing notes folder is given up for good and a new,
+    /// empty one is made in its place, as on the first launch.
+    func startNewNotesThere() {
+        guard let url = missingFolder else { return }
+        guard confirm("Start a new, empty notes folder?", "Only do this if the notes that were there are gone for good. A new empty folder is made at \(url.path).", "Start New Notes") else { return }
+        store.mayMakeFolder = true
+        do { try store.prepare() } catch {
+            store.mayMakeFolder = false
+            problem = "A new notes folder could not be made at \(url.path). " + error.localizedDescription
+            return
+        }
+        missingFolder = nil; lookedAgain = nil
+        startFolder()
+    }
+
+    /// Development hook only (`MYNOTES_SHEET=missingFolder`): the window shows the notes folder as missing, for a
+    /// picture. No file is touched (the open note is put away without saving, and the folder is left as it is).
+    func pretendFolderMissing() {
+        openNoteID = nil; openNote = nil; selected = nil
+        library = Library(root: store.root); selectedTab = nil
+        missingFolder = store.root
     }
 
     func showNotesFolder() { NSWorkspace.shared.activateFileViewerSelecting([store.root]) }
@@ -1206,6 +1283,7 @@ final class AppModel: ObservableObject {
 
     /// Backs up one item (nil = everything) to a file the person chooses.
     func backUp(_ id: String?) {
+        guard missingFolder == nil else { problem = AppModel.nothingToBackUp; return }
         saveEverything()
         let node = id.flatMap { library.node($0) }
         let p = AppModel.savePanel()
@@ -1227,7 +1305,11 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Said when a backup or a restore is asked for while the notes folder is not where it was.
+    static let nothingToBackUp = "Your notes folder is not where it was, so there is nothing to back up or restore into. Look for it first: the window says how."
+
     func chooseBackupToRestore() {
+        guard missingFolder == nil else { problem = AppModel.nothingToBackUp; return }
         let p = NSOpenPanel()
         p.allowedContentTypes = [.zip]; p.canChooseDirectories = false
         p.title = "Restore From a Backup"; p.prompt = "Open"
@@ -1237,6 +1319,8 @@ final class AppModel: ObservableObject {
     }
 
     func restore(_ zip: URL, mode: RestoreMode) {
+        // (a restore makes the notes folder when it is missing: never into a folder that is not where it was)
+        guard missingFolder == nil else { problem = AppModel.nothingToBackUp; return }
         saveEverything()
         let root = store.root
         busy = "Restoring…"
@@ -1284,6 +1368,8 @@ final class AppModel: ObservableObject {
     }
 
     func runAutomaticBackupIfDue(force: Bool = false) {
+        // no backup of a notes folder that is not where it was: it would fail, or back up nothing
+        guard missingFolder == nil else { if force { problem = AppModel.nothingToBackUp }; return }
         guard force || Backup.isDue(settings) else { return }
         if let why = backupFolderProblem(backupFolder) { if force || !warnedAboutBackupFolder { problem = why; warnedAboutBackupFolder = true }; return }
         saveEverything()

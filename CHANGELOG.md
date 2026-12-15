@@ -2,6 +2,12 @@
 
 ## After 1.3.0 (no version number yet)
 
+- **A notes folder that is not where it was is reported** (Dec 15 2026). If the notes folder is not there when My
+  Notes starts (it is on a disk that is not plugged in, or it was moved or renamed in the Finder), the app used to
+  make a new, empty folder in its place, or show an empty window, without a word. It now changes nothing and
+  says "Your notes folder is not where it was", with the place your notes were kept and three choices: **Look
+  Again** (after plugging the disk in or putting the folder back), **Choose the Folder…** (where it is now) and
+  **Start New Notes There** (asked first; only if the notes are gone for good). No backup runs meanwhile.
 - **A note that can't be saved says so, and My Notes keeps trying** (Dec 15 2026). When a note can't be saved (the
   disk is full, or the notes folder is on a disk that was unplugged), the line under its title now says "Not saved
   yet. Trying again." in orange, where it said "Saved" and the time; rest the pointer on it for the reason. My

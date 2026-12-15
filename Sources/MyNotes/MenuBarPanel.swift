@@ -27,7 +27,8 @@ struct MenuBarPanel: View {
 
             if Search.words(query).isEmpty {
                 Text("Recent notes").font(DS.small.weight(.semibold)).foregroundStyle(.secondary)
-                if recent.isEmpty { Text("No notes yet.").font(DS.secondary).foregroundStyle(.secondary) }
+                if model.missingFolder != nil { Text("Your notes folder is not where it was. Open My Notes to look for it.").font(DS.secondary).foregroundStyle(.secondary) }
+                else if recent.isEmpty { Text("No notes yet.").font(DS.secondary).foregroundStyle(.secondary) }
                 ForEach(recent) { n in
                     row(title: n.title, detail: place(n.id), trailing: n.modified.map(MenuBarPanel.time.string), symbol: "doc.text") { go(n.id) }
                 }

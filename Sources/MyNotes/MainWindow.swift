@@ -22,9 +22,14 @@ struct MainWindow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TabStrip()
-            Divider()
-            FoldersSplit(model: model, hidden: model.settings.foldersHidden, look: model.settings.theme + model.settings.accent)
+            if model.missingFolder != nil {
+                // the notes folder is not where it was: only that is shown, and nothing can be made in its place
+                MissingFolderPane()
+            } else {
+                TabStrip()
+                Divider()
+                FoldersSplit(model: model, hidden: model.settings.foldersHidden, look: model.settings.theme + model.settings.accent)
+            }
         }
         .toolbar {
             // back to the note that was open before (after following a link to another note, for one), and forward again
@@ -881,6 +886,43 @@ private struct EmptyNote: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DS.noteGround(scheme))
+    }
+}
+
+/// In place of the tabs, the folder tree and the note while the notes folder the app knew is not there (a disk not
+/// plugged in, a folder moved or renamed in the Finder): what happened, and the three ways on. Nothing is made in
+/// the old place unless the person asks for it (Start New Notes There, asked again first).
+struct MissingFolderPane: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+    private static let time: DateFormatter = { let f = DateFormatter(); f.dateStyle = .none; f.timeStyle = .short; return f }()
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "folder.badge.questionmark").font(.system(size: 40)).foregroundStyle(.tertiary)
+            Text("Your notes folder is not where it was").font(DS.heading)
+            Text(MissingFolderPane.words(model.missingFolder?.path ?? ""))
+                .font(DS.secondary).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 480).textSelection(.enabled)
+            HStack(spacing: 10) {
+                Button("Look Again") { model.lookAgain() }.keyboardShortcut(.defaultAction)
+                    .help("Looks for the folder again and shows your notes if it is back")
+                Button("Choose the Folder…") { model.chooseNotesFolder() }
+                    .help("Choose the folder where it is now (the same as Settings › General › Notes folder)")
+                Button("Start New Notes There") { model.startNewNotesThere() }
+                    .help("Makes a new, empty notes folder in the old place (asked first)")
+            }
+            .padding(.top, 6)
+            Text(model.lookedAgain.map { "Looked again at \(MissingFolderPane.time.string(from: $0)): the folder is still not there." } ?? " ")
+                .font(DS.small).foregroundStyle(.secondary)
+        }
+        .padding(DS.pad)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(DS.noteGround(scheme))
+    }
+
+    static func words(_ path: String) -> String {
+        "My Notes kept your notes in \(path). That folder is not there now. If it is on a disk that is not plugged in, plug it in and click Look Again. If you moved or renamed it, choose it where it is now. Nothing has been changed."
     }
 }
 

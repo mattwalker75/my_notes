@@ -5,7 +5,8 @@ import MyNotesCore
 @MainActor
 enum Sample {
     static func addIfEmpty(_ model: AppModel) {
-        guard model.library.all.filter({ $0.kind != .tab }).isEmpty else { return }
+        // (never into a notes folder that is not where it was)
+        guard model.missingFolder == nil, model.library.all.filter({ $0.kind != .tab }).isEmpty else { return }
         let store = model.store
         do {
             let work = try model.library.tabs.first?.url ?? store.createTab(title: "My work")
