@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.2.0 — Dec 12 2026
+## 1.3.0 — Dec 15 2026
 
-Colour codes, numbered lists, links between notes, a note as a PDF, and a faster app as the notes pile up.
+Editing a note in its own window, a window to check a PDF you export, and the 39 fixes of a full review.
 
 - **Review of Dec 13 2026: 39 findings, all fixed, each with a test.** Six reviewers read everything written since
   the last review. What is different now:
@@ -64,6 +64,10 @@ Colour codes, numbered lists, links between notes, a note as a PDF, and a faster
   when you click another window, close this one or quit. If the same note is also open in the main window, each
   shows what the other saved straight away, so nothing typed in one is lost to the other. While a note's own
   window is in front, the Format menu, ⌘K, Print and Export as PDF are for that note.
+## 1.2.0 — Dec 12 2026
+
+Colour codes, numbered lists, links between notes, a note as a PDF, and a faster app as the notes pile up.
+
 - **Colour codes for notes** (Dec 11 2026). In Settings › Colour Codes you make your own: a colour and a name for
   it, such as blue for "Current work". Right-click a note › Colour Code to mark it (or use the menu under the open
   note's title); No Colour takes it off. A marked note's whole row in the folder tree is tinted in its colour.
