@@ -282,7 +282,7 @@ final class Version12Tests: XCTestCase {
         s.clock = s.clock.addingTimeInterval(3600)
         let changed = Doc(paras: words + [Para(kind: .number, runs: [Run("a real item")])])
         try s.store.saveNote(note, body: changed.markup, showPictures: false, pictureWidth: 320, keepVersions: 5)
-        XCTAssertTrue(s.read(path).hasSuffix("format: \"2\"\nbody: |2-\n  2\\. Call the bank\n  5\\. was the answer\n  - a bullet\n  1. a real item\n"), s.read(path))
+        XCTAssertTrue(s.read(path).hasSuffix("format: \"3\"\nbody: |2-\n  2\\. Call the bank\n  5\\. was the answer\n  - a bullet\n  1. a real item\n"), s.read(path))
         XCTAssertEqual(try s.store.readNote(note).doc, changed)
 
         // the version kept from before is still in the first way of writing; restoring it brings the words back as words
@@ -297,7 +297,7 @@ final class Version12Tests: XCTestCase {
 
         // a note made now is in the new way from the start
         XCTAssertEqual(try s.store.readNote(try s.store.createNote(title: "New", in: tab)).format, Doc.currentFormat)
-        XCTAssertTrue(s.read("T_tab/New_note/note.yaml").contains("picture_width: \"320\"\nformat: \"2\"\nbody: \"\"\n"), s.read("T_tab/New_note/note.yaml"))
+        XCTAssertTrue(s.read("T_tab/New_note/note.yaml").contains("picture_width: \"320\"\nformat: \"3\"\nbody: \"\"\n"), s.read("T_tab/New_note/note.yaml"))
         // a file from a later version of the app still reads (as well as this one can)
         XCTAssertEqual(NoteFile(yaml: YamlDoc.parse("title: \"x\"\nformat: \"3\"\nbody: |2-\n  1. one\n"), fallbackTitle: "").doc.paras, [Para(kind: .number, runs: [Run("one")])])
     }

@@ -92,7 +92,7 @@ struct BarButton: View {
 }
 
 struct BarDivider: View {
-    var body: some View { Divider().frame(height: 18).padding(.horizontal, 3) }
+    var body: some View { Divider().frame(height: 18).padding(.horizontal, 2) }
 }
 
 /// Small things (tags) set out in rows like words on a line: as many as fit, then the next row.

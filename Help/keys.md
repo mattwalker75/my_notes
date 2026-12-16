@@ -43,6 +43,9 @@ Click in the folder tree first.
 | Key | What it does |
 |---|---|
 | ⌘B / ⌘I / ⌘U | Bold / italic / underline |
+| ⇧⌘X | Strikethrough: a line through the words |
+| ⇧⌘H | Highlight: yellow behind the words |
+| ⌥⌘1 / ⌥⌘2 / ⌥⌘0 | Heading / Subheading / Ordinary text |
 | ⌥⌘+ / ⌥⌘− | Bigger / smaller text for the selection (this changes the note) |
 | ⇧⌘L | Bulleted list |
 | ⇧⌘7 | Numbered list |

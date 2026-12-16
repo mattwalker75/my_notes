@@ -1081,85 +1081,111 @@ struct FormatBar: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) { items }
+            .frame(maxWidth: .infinity)
+            .background(DS.bar(scheme))
+    }
+
+    /// The bar's controls in their row. All of it shows in the narrowest window (900 points) with the folders
+    /// hidden and the picture slider out, as the guide says: `testTheWholeBarFitsTheNarrowestWindow` measures
+    /// this row, so a control added here must leave it within that width.
+    var items: some View {
         let s = editor.state
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
-                Menu {
-                    Button("Standard") { editor.setFace("") }
-                    Divider()
-                    ForEach(RichText.faces, id: \.self) { f in Button(f) { editor.setFace(f) } }
-                } label: { Text(s.face.isEmpty ? "Standard" : s.face).frame(width: 118, alignment: .leading) }
-                .menuStyle(.borderlessButton).fixedSize().help("Typeface")
-                Menu {
-                    ForEach(RichText.sizes, id: \.self) { z in Button(Doc.sizeLabel(z)) { editor.setSize(z) } }
-                } label: { Text(Doc.sizeLabel(s.size)).frame(width: 26, alignment: .leading) }
-                .menuStyle(.borderlessButton).fixedSize().help("Text size")
-                BarDivider()
-                BarButton(text: "B", on: s.bold, help: "Bold") { editor.toggleBold() }
-                BarButton(symbol: "italic", on: s.italic, help: "Italic") { editor.toggleItalic() }
-                BarButton(symbol: "underline", on: s.underline, help: "Underline") { editor.toggleUnderline() }
-                BarDivider()
-                // one menu for lists, like the alignment: its label shows what the paragraph is now
-                Menu {
-                    Button { editor.setList(.plain) } label: { Label("No List", systemImage: "xmark") }
-                    Button { editor.setList(.bullet) } label: { Label("Bulleted List", systemImage: "list.bullet") }
-                    Button { editor.setList(.number) } label: { Label("Numbered List", systemImage: "list.number") }
-                    Button { editor.setList(.check(false)) } label: { Label("Checklist", systemImage: "checklist") }
-                    Divider()
-                    Button { host.untickEveryBox() } label: { Label("Untick Every Box", systemImage: "square") }
-                } label: {
-                    Label(FormatBar.listName(s.kind), systemImage: FormatBar.listSymbol(s.kind)).labelStyle(.titleAndIcon).frame(width: 92, alignment: .leading)
-                }
-                .menuStyle(.borderlessButton).fixedSize().help("Make the paragraph a bulleted list, a numbered list, a checklist, or plain text. Untick Every Box makes a checklist ready to use again.")
-                BarButton(symbol: "decrease.indent", help: "Move out (Shift-Tab)") { editor.outdent() }
-                BarButton(symbol: "increase.indent", help: "Move in (Tab)") { editor.indent() }
-                BarDivider()
-                // one menu, like the typeface and size: its label shows how the paragraph is lined up now
-                Menu {
-                    ForEach(ParaAlign.allCases, id: \.self) { a in
-                        Button { editor.setAlign(a) } label: { Label(FormatBar.alignName(a), systemImage: FormatBar.alignSymbol(a)) }
+        return HStack(spacing: 2) {
+            // first: the paragraph's style, and the list of the note's headings to go to one
+            Menu {
+                ForEach([0, 1, 2], id: \.self) { level in Button(FormatBar.styleName(level)) { editor.setHeading(level) } }
+            } label: { Text(FormatBar.styleName(s.heading)).frame(width: 96, alignment: .leading) }
+            .menuStyle(.borderlessButton).fixedSize().help("Make the paragraph a heading, a subheading or ordinary text")
+            BarButton(symbol: "list.bullet.indent", on: editor.showingHeadings, help: "The headings in this note: choose one to go there") { editor.showingHeadings.toggle() }
+                .popover(isPresented: $editor.showingHeadings, arrowEdge: .bottom) {
+                    HeadingsList(headings: editor.headings()) { heading in
+                        editor.showingHeadings = false
+                        editor.jump(to: heading)
                     }
-                } label: {
-                    Label(FormatBar.alignName(s.align), systemImage: FormatBar.alignSymbol(s.align)).labelStyle(.titleAndIcon).frame(width: 74, alignment: .leading)
                 }
-                .menuStyle(.borderlessButton).fixedSize().help("Line the paragraph up on the left, in the centre or on the right")
-                BarDivider()
-                BarButton(symbol: "link", help: "Add a link: to a web address, or to another note") { host.present(.link) }
-                BarButton(symbol: "paperclip", help: "Attach files (or paste or drop them into the note)") { host.chooseFilesToAttach() }
-                BarButton(symbol: "photo", on: editor.showPictures, help: editor.showPictures ? "Pictures are shown in the note. Click to show them as links." : "Pictures are links. Click to show them in the note.") {
-                    host.setShowPictures(!editor.showPictures)
-                }
-                if editor.showPictures {
-                    Slider(value: Binding(get: { Double(editor.pictureWidth) }, set: { host.setPictureWidth(Int($0)) }), in: 80...900)
-                        .frame(width: 90).controlSize(.small).help("How large pictures are drawn in this note")
-                }
-                BarDivider()
-                BarButton(symbol: "clock.arrow.circlepath", help: "Earlier versions of this note") { host.present(.versions) }
-                // just after the versions button: other things to put in a note
-                Menu {
-                    Button { editor.focus(); editor.insertRule() } label: { Label("Line Across the Page", systemImage: "minus") }
-                    Button { host.present(.newTable) } label: { Label("Table…", systemImage: "tablecells") }
-                    Menu {
-                        ForEach(2...4, id: \.self) { n in Button("\(n) Columns") { editor.focus(); editor.insertColumns(n) } }
-                    } label: { Label("Side by Side", systemImage: "rectangle.split.3x1") }
-                } label: {
-                    Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).frame(width: 22)
-                }
-                .menuStyle(.borderlessButton).fixedSize().help("Add a line across the page, a table, or things side by side")
+            BarDivider()
+            Menu {
+                Button("Standard") { editor.setFace("") }
+                Divider()
+                ForEach(RichText.faces, id: \.self) { f in Button(f) { editor.setFace(f) } }
+            } label: { Text(s.face.isEmpty ? "Standard" : s.face).frame(width: 118, alignment: .leading) }
+            .menuStyle(.borderlessButton).fixedSize().help("Typeface")
+            Menu {
+                ForEach(RichText.sizes, id: \.self) { z in Button(Doc.sizeLabel(z)) { editor.setSize(z) } }
+            } label: { Text(Doc.sizeLabel(s.size)).frame(width: 26, alignment: .leading) }
+            .menuStyle(.borderlessButton).fixedSize().help("Text size")
+            BarDivider()
+            // (a heading is always bold: there Bold has nothing to change)
+            BarButton(text: "B", on: s.bold, help: s.heading > 0 ? "A heading is always bold" : "Bold") { editor.toggleBold() }.disabled(s.heading > 0)
+            BarButton(symbol: "italic", on: s.italic, help: "Italic") { editor.toggleItalic() }
+            BarButton(symbol: "underline", on: s.underline, help: "Underline") { editor.toggleUnderline() }
+            BarButton(symbol: "strikethrough", on: s.strike, help: "Strikethrough: a line through the words") { editor.toggleStrikethrough() }
+            BarButton(symbol: "highlighter", on: s.highlight, help: "Highlight: yellow behind the words") { editor.toggleHighlight() }
+            BarDivider()
+            // one menu for lists, like the alignment: its label shows what the paragraph is now
+            Menu {
+                Button { editor.setList(.plain) } label: { Label("No List", systemImage: "xmark") }
+                Button { editor.setList(.bullet) } label: { Label("Bulleted List", systemImage: "list.bullet") }
+                Button { editor.setList(.number) } label: { Label("Numbered List", systemImage: "list.number") }
+                Button { editor.setList(.check(false)) } label: { Label("Checklist", systemImage: "checklist") }
+                Divider()
+                Button { host.untickEveryBox() } label: { Label("Untick Every Box", systemImage: "square") }
+            } label: {
+                Label(FormatBar.listName(s.kind), systemImage: FormatBar.listSymbol(s.kind)).labelStyle(.titleAndIcon).frame(width: 92, alignment: .leading)
             }
-            .padding(.horizontal, 12).padding(.vertical, 6)
-            .frame(minWidth: 0)
+            .menuStyle(.borderlessButton).fixedSize().help("Make the paragraph a bulleted list, a numbered list, a checklist, or plain text. Untick Every Box makes a checklist ready to use again.")
+            BarButton(symbol: "decrease.indent", help: "Move out (Shift-Tab)") { editor.outdent() }
+            BarButton(symbol: "increase.indent", help: "Move in (Tab)") { editor.indent() }
+            BarDivider()
+            // one menu, like the typeface and size: its label shows how the paragraph is lined up now
+            Menu {
+                ForEach(ParaAlign.allCases, id: \.self) { a in
+                    Button { editor.setAlign(a) } label: { Label(FormatBar.alignName(a), systemImage: FormatBar.alignSymbol(a)) }
+                }
+            } label: {
+                Label(FormatBar.alignName(s.align), systemImage: FormatBar.alignSymbol(s.align)).labelStyle(.titleAndIcon).frame(width: 74, alignment: .leading)
+            }
+            .menuStyle(.borderlessButton).fixedSize().help("Line the paragraph up on the left, in the centre or on the right")
+            BarDivider()
+            BarButton(symbol: "link", help: "Add a link: to a web address, or to another note") { host.present(.link) }
+            BarButton(symbol: "paperclip", help: "Attach files (or paste or drop them into the note)") { host.chooseFilesToAttach() }
+            BarButton(symbol: "photo", on: editor.showPictures, help: editor.showPictures ? "Pictures are shown in the note. Click to show them as links." : "Pictures are links. Click to show them in the note.") {
+                host.setShowPictures(!editor.showPictures)
+            }
+            if editor.showPictures {
+                Slider(value: Binding(get: { Double(editor.pictureWidth) }, set: { host.setPictureWidth(Int($0)) }), in: 80...900)
+                    .frame(width: 52).controlSize(.small).help("How large pictures are drawn in this note")
+            }
+            BarDivider()
+            BarButton(symbol: "clock.arrow.circlepath", help: "Earlier versions of this note") { host.present(.versions) }
+            // just after the versions button: other things to put in a note
+            Menu {
+                Button { editor.focus(); editor.insertRule() } label: { Label("Line Across the Page", systemImage: "minus") }
+                Button { host.present(.newTable) } label: { Label("Table…", systemImage: "tablecells") }
+                Menu {
+                    ForEach(2...4, id: \.self) { n in Button("\(n) Columns") { editor.focus(); editor.insertColumns(n) } }
+                } label: { Label("Side by Side", systemImage: "rectangle.split.3x1") }
+            } label: {
+                Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).frame(width: 22)
+            }
+            .menuStyle(.borderlessButton).fixedSize().help("Add a line across the page, a table, or things side by side")
         }
-        .frame(maxWidth: .infinity)
-        .background(DS.bar(scheme))
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .frame(minWidth: 0)
+    }
+
+    /// What the style menu says for a paragraph of this heading level.
+    static func styleName(_ level: Int) -> String {
+        switch level { case 1: return "Heading"; case 2: return "Subheading"; default: return "Ordinary Text" }
     }
 
     static func listName(_ k: ParaKind) -> String {
-        switch k { case .plain, .rule, .table, .columns: return "No List"; case .bullet: return "Bullets"; case .number: return "Numbers"; case .check: return "Checklist" }
+        switch k { case .plain, .heading, .rule, .table, .columns: return "No List"; case .bullet: return "Bullets"; case .number: return "Numbers"; case .check: return "Checklist" }
     }
     static func listSymbol(_ k: ParaKind) -> String {
         // "No List" keeps the list symbol (lines alone looked like the alignment menu beside it)
-        switch k { case .plain, .bullet, .rule, .table, .columns: return "list.bullet"; case .number: return "list.number"; case .check: return "checklist" }
+        switch k { case .plain, .heading, .bullet, .rule, .table, .columns: return "list.bullet"; case .number: return "list.number"; case .check: return "checklist" }
     }
 
     static func alignName(_ a: ParaAlign) -> String {
@@ -1167,6 +1193,68 @@ struct FormatBar: View {
     }
     static func alignSymbol(_ a: ParaAlign) -> String {
         switch a { case .left: return "text.alignleft"; case .center: return "text.aligncenter"; case .right: return "text.alignright" }
+    }
+}
+
+/// The note's headings, in a popover under the formatting bar's headings button: a Heading at the left, a
+/// Subheading set in under it. A click goes there. (Rows of its own, not a menu: pictures of the app can show it.)
+struct HeadingsList: View {
+    struct Row: Identifiable, Equatable {
+        var id: Int
+        var text: String
+        var level: Int
+        var indent: Int { level - 1 }
+    }
+    static let title = "Headings in this note"
+    static let emptyWords = "This note has no headings yet. To make one, click in a line and choose Heading or Subheading from the first menu in the bar."
+    static func rows(_ headings: [DocHeading]) -> [Row] {
+        headings.enumerated().map { i, h in
+            let words = h.text.trimmingCharacters(in: .whitespaces)
+            return Row(id: i, text: words.isEmpty ? "(no words yet)" : words, level: h.level)
+        }
+    }
+
+    let headings: [DocHeading]
+    let choose: (DocHeading) -> Void
+
+    var body: some View {
+        let rows = HeadingsList.rows(headings)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(HeadingsList.title).font(DS.small).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.top, 2)
+            if rows.isEmpty {
+                Text(HeadingsList.emptyWords).font(DS.body).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.bottom, 4)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(rows) { row in HeadingRow(row: row) { choose(headings[row.id]) } }
+                    }
+                }
+                .frame(maxHeight: 380)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 8).padding(.horizontal, 4)
+        .frame(width: 290)
+    }
+}
+
+private struct HeadingRow: View {
+    let row: HeadingsList.Row
+    let action: () -> Void
+    @State private var hovering = false
+    var body: some View {
+        Button(action: action) {
+            Text(row.text)
+                .font(row.level == 1 ? DS.body.weight(.semibold) : DS.body)
+                .lineLimit(1).truncationMode(.tail)
+                .padding(.leading, 10 + CGFloat(row.indent) * 18).padding(.trailing, 10).padding(.vertical, 5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .background(RoundedRectangle(cornerRadius: 5).fill(hovering ? Color.accentColor.opacity(0.18) : .clear))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 

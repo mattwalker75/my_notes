@@ -99,7 +99,8 @@ enum Windows {
     static func showNote(_ id: String, model: AppModel, editing: Bool = false) {
         guard let node = model.library.node(id), node.kind == .note, let session = model.session(for: id) else { return }
         watchWindowsInFront(model)
-        show(key: noteKey(id), title: node.title, size: NSSize(width: 840, height: 720),
+        // (980 wide: the narrowest at which the whole formatting bar shows beside Done once Edit is pressed)
+        show(key: noteKey(id), title: node.title, size: NSSize(width: 980, height: 720),
              mayClose: { [weak session] in session?.mayClose() ?? true }, onClose: { [weak model] in model?.endSession(id) }) {
             AnyView(NoteWindow(session: session).environmentObject(model)
                 .preferredColorScheme(Theme.scheme(model.settings)).tint(Theme.accent).font(DS.body))

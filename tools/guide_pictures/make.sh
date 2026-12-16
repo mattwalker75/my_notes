@@ -13,6 +13,12 @@
 # and their places are written below in points from the picture's top-left corner: when the window's layout
 # changes, look at the new picture and move them.
 #
+# One picture is put together from two: headings-list.png. The app draws the list of headings (a popover) into a
+# picture of its own, so paste.swift puts it back under its button in the picture of the window.
+#
+# The widths used here (1160 for a whole window) are the narrowest at which all of the formatting bar shows beside
+# the folder tree.
+#
 # Not made here, on purpose: a picture of the find bar (it shows the word last searched for anywhere on this
 # Mac), and pictures of Settings panes with pop-up menus (those come out as empty boxes in these pictures).
 set -euo pipefail
@@ -27,6 +33,7 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/mynotes-guide-pictures.XXXXXX")"
 echo "Working in $work"
 swiftc -O "$here/annotate.swift" -o "$work/annotate"
 swiftc -O "$here/crop.swift" -o "$work/crop"
+swiftc -O "$here/paste.swift" -o "$work/paste"
 
 # take <name> <home> VAR=value ...  — one run of the app that draws its windows into $work/raw/<name>
 take() {
@@ -44,18 +51,26 @@ crop() { "$work/crop" "$@" > /dev/null; }
 main="My Notes"; note="How I do a deployment"
 
 echo "The window, with numbers"
-take overview home MYNOTES_WINDOW=1010x700
+take overview home MYNOTES_WINDOW=1160x700
 "$work/annotate" "$(shot overview "$main")" "$out/the-window.png" \
-    1:110,47 2:282,26 3:668,26 4:718,49 5:781,26 6:395,80 7:130,440 8:262,450 9:640,140 10:565,191 11:640,221 12:826,221
+    1:110,47 2:344,26 3:738,26 4:782,52 5:847,26 6:395,80 7:130,440 8:262,450 9:640,140 10:565,191 11:640,221 12:974,221
 
 echo "The formatting bar, lists, a table, the folder tree"
 take tall home MYNOTES_WINDOW=1180x994
-crop "$(shot tall "$main")" "$work/bar.png" 262 98 738 37
+crop "$(shot tall "$main")" "$work/bar.png" 262 98 892 37
 BAND=34 "$work/annotate" "$work/bar.png" "$out/formatting-bar.png" \
-    1:65,54 2:178,54 3:278,54 4:352,54 5:425,54 6:483,54 7:515,54 8:588,54 9:679,54 10:713,54
+    1:56,54 2:125,54 3:203,54 4:346,54 5:475,54 6:549,54 7:620,54 8:676,54 9:709,54 10:768,54 11:833,54 12:867,54
 crop "$(shot tall "$main")" "$out/lists.png" 276 322 480 330
 crop "$(shot tall "$main")" "$out/table.png" 276 735 566 172
 crop "$(shot tall "$main")" "$out/colour-codes.png" 0 98 262 290
+
+echo "Headings, the highlighter and strikethrough, and the list of headings open under its button"
+# (on a home of its own: the note that is open is remembered, and the pictures after these need the first one)
+take headings home-headings "MYNOTES_NOTE=Garden plans" MYNOTES_WINDOW=1160x640
+crop "$(shot headings "$main")" "$out/headings.png" 262 98 898 504
+take headingslist home-headings "MYNOTES_NOTE=Garden plans" MYNOTES_SHEET=headings MYNOTES_WINDOW=1160x640
+LIGHT=1 "$work/paste" "$(shot headingslist "$main")" "$(shot headingslist window)" "$work/withlist.png" 229 138 > /dev/null
+crop "$work/withlist.png" "$out/headings-list.png" 170 98 640 250
 
 echo "Side by side and the end-of-note mark (the note drawn at 75% so all of it fits)"
 take zoom home-zoom MYNOTES_ZOOM=75 MYNOTES_WINDOW=1180x994
@@ -82,7 +97,7 @@ cp "$(shot quick "Quick Note")" "$out/quick-note.png"
 take panel home MYNOTES_SHEET=menubar
 crop "$(shot panel "Menu bar panel")" "$out/by-the-clock.png" 0 28 400 400
 take notewin home MYNOTES_SHEET=noteWindowEdit
-crop "$(shot notewin "$note")" "$out/note-window.png" 0 0 840 400
+crop "$(shot notewin "$note")" "$out/note-window.png" 0 0 980 400
 take notelink home MYNOTES_SHEET=noteLink
 cp "$(shot notelink window)" "$out/link-to-a-note.png"
 
@@ -97,10 +112,10 @@ take unsaved home MYNOTES_UNSAVED=1 MYNOTES_WINDOW=900x560
 crop "$(shot unsaved "$main")" "$out/not-saved.png" 262 150 638 86
 
 echo "The Page view and a dark theme (each on a home of its own: the choice is remembered)"
-take page home-page MYNOTES_PAGE=1 MYNOTES_WINDOW=1010x700
-crop "$(shot page "$main")" "$out/page-view.png" 0 0 1010 520
-take dark home-dark MYNOTES_THEME=midnight MYNOTES_WINDOW=1010x700
-crop "$(shot dark "$main")" "$out/dark-theme.png" 0 0 1010 520
+take page home-page MYNOTES_PAGE=1 MYNOTES_WINDOW=1160x700
+crop "$(shot page "$main")" "$out/page-view.png" 0 0 1160 520
+take dark home-dark MYNOTES_THEME=midnight MYNOTES_WINDOW=1160x700
+crop "$(shot dark "$main")" "$out/dark-theme.png" 0 0 1160 520
 
 echo "A notes folder that is not where it was (settings that name a folder which is not there; nothing is made)"
 mkdir -p "$work/home-missing"

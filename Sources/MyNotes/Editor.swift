@@ -15,6 +15,10 @@ struct FormatState: Equatable {
     var size = 15.0
     var kind = ParaKind.plain
     var align = ParaAlign.left
+    /// The paragraph's style: 0 = ordinary text, 1 = Heading, 2 = Subheading.
+    var heading = 0
+    var highlight = false
+    var strike = false
 }
 
 final class NoteTextView: NSTextView {
@@ -136,7 +140,7 @@ final class NoteTextView: NSTextView {
         // for Undo. Never while Undo or Redo is at work: they put back exactly what was there. And not while a
         // letter that takes two keys is half typed (an accent waiting for its letter): a change to the text then
         // loses the words after it; the marker goes when the letter is complete.
-        if !holdTidying, !hasMarkedText(), !(undoManager?.isUndoing ?? false), !(undoManager?.isRedoing ?? false) { tidyMarkers() }
+        if !holdTidying, !hasMarkedText(), !(undoManager?.isUndoing ?? false), !(undoManager?.isRedoing ?? false) { tidyMarkers(); fitHeadings() }
         // the mark moves with the last line: what is under the text is drawn again
         if controller?.showEndOfNote ?? false { needsDisplay = true }
     }
@@ -186,7 +190,21 @@ final class NoteTextView: NSTextView {
         return (name, eff.length)
     }
 
-    func kind(of para: NSRange) -> ParaKind { RichText.kind(marker: marker(in: para)?.name) }
+    /// What a paragraph is: a list item (by its marker), a line across the page, a heading (by its style), or
+    /// ordinary text.
+    func kind(of para: NSRange) -> ParaKind {
+        if let m = marker(in: para) { return RichText.kind(marker: m.name) }
+        let level = RichText.heading(of: paragraphStyle(of: para))
+        return level > 0 ? .heading(level) : .plain
+    }
+
+    /// A paragraph's style; for the empty last line of the note (no character of its own), the one typing has.
+    private func paragraphStyle(of para: NSRange) -> NSParagraphStyle? {
+        guard let ts = textStorage, ts.length > 0, !(para.length == 0 && para.location >= ts.length) else {
+            return typingAttributes[.paragraphStyle] as? NSParagraphStyle
+        }
+        return ts.attribute(.paragraphStyle, at: min(para.location, ts.length - 1), effectiveRange: nil) as? NSParagraphStyle
+    }
 
     func indent(of para: NSRange) -> Int {
         guard let ts = textStorage, ts.length > 0 else { return RichText.indent(of: typingAttributes[.paragraphStyle] as? NSParagraphStyle, scale: standard.scale) }
@@ -220,7 +238,12 @@ final class NoteTextView: NSTextView {
             style = m
         }
         let oldLength = marker(in: para)?.length ?? 0
-        let new = RichText.marker(kind: kind, indent: indent, standard: standard, in: style)
+        let new = NSMutableAttributedString(attributedString: RichText.marker(kind: kind, indent: indent, standard: standard, in: style))
+        // the marker goes in with the style the paragraph has now: AppKit gives a whole paragraph the style of its
+        // first character, without a word to Undo, so a marker with no style of its own put at the start made the
+        // paragraph an ordinary one that Undo then never gave back (a heading made a list item came back from Undo
+        // as ordinary text in a heading's letters)
+        if new.length > 0, let now = paragraphStyle(of: para) { new.addAttribute(.paragraphStyle, value: now, range: NSRange(location: 0, length: new.length)) }
         let sel = selectedRange()
         let markerRange = NSRange(location: para.location, length: oldLength)
         // Two steps, each announced for what it is, so Undo puts back exactly what was there: first the marker
@@ -314,6 +337,18 @@ final class NoteTextView: NSTextView {
         changeParagraphs { p in setParagraph(p, kind: kind(of: p), indent: indent(of: p) + by) }
     }
 
+    /// Makes the selected paragraphs Headings (1), Subheadings (2) or ordinary text (0), as one step for Undo. A
+    /// list item made a heading loses its marker (a heading is not also an item); "ordinary text" leaves a list
+    /// item as it is. A line across the page is skipped.
+    func setHeading(_ level: Int) {
+        let wanted: ParaKind = level > 0 ? .heading(min(level, Doc.headingLevels.upperBound)) : .plain
+        changeParagraphs { p in
+            let now = kind(of: p)
+            if level == 0 { if case .heading = now { setParagraph(p, kind: .plain, indent: indent(of: p)) } }
+            else if now != wanted { setParagraph(p, kind: wanted, indent: indent(of: p)) }
+        }
+    }
+
     /// Every paragraph of the note, last first (so changing one leaves the others' ranges right).
     func allParagraphs() -> [NSRange] {
         var out: [NSRange] = []
@@ -346,10 +381,46 @@ final class NoteTextView: NSTextView {
 
     // MARK: keys
 
+    /// True while the style of the words after a change is being put on record for Undo (`shouldChangeText`).
+    private var keepingTail = false
+
+    /// AppKit gives a whole paragraph the style of its first character. So when a change joins two paragraphs (a
+    /// line break deleted or typed over) or leaves pasted lines in front of the rest of one, the words after it
+    /// take the style of the paragraph they now belong to, without a word to Undo, and Undo then gave them back
+    /// with that style: ordinary words joined onto a heading came back from Undo as a heading of their own. Those
+    /// words' style is put on record first (as a change of attributes only), so Undo puts it back.
+    override func shouldChangeText(in range: NSRange, replacementString: String?) -> Bool {
+        if let replacement = replacementString, !keepingTail, let ts = textStorage, NSMaxRange(range) <= ts.length,
+           !(undoManager?.isUndoing ?? false), !(undoManager?.isRedoing ?? false),
+           ns.substring(with: range).contains("\n") || (replacement.contains("\n") && replacement != "\n") {
+            let after = NSMaxRange(range)
+            let rest = after < ts.length ? NSMaxRange(paragraph(at: after)) - after : 0
+            if rest > 0 {
+                keepingTail = true
+                _ = super.shouldChangeText(in: NSRange(location: after, length: rest), replacementString: nil)
+                keepingTail = false
+            }
+        }
+        return super.shouldChangeText(in: range, replacementString: replacementString)
+    }
+
     override func insertNewline(_ sender: Any?) {
         keepTypingOutOfTheTable()
         let sel = selectedRange()
         let para = paragraph(at: sel.location)
+        if marker(in: para) == nil, case .heading = kind(of: para) {
+            // Return at the end of a heading: what is typed next is ordinary text (in the middle of a heading,
+            // both halves stay headings)
+            let contentsEnd = NSMaxRange(para) - (ns.substring(with: para).hasSuffix("\n") ? 1 : 0)
+            guard NSMaxRange(sel) >= contentsEnd else { super.insertNewline(sender); return }
+            undoManager?.beginUndoGrouping()
+            super.insertNewline(sender)
+            let newPara = paragraph(at: selectedRange().location)
+            setParagraph(newPara, kind: .plain, indent: indent(of: newPara))
+            undoManager?.endUndoGrouping()
+            controller?.refreshState()
+            return
+        }
         guard let m = marker(in: para) else { super.insertNewline(sender); return }
         if m.name == "rule" {
             // Return on a line across the page: a new, ordinary paragraph after it
@@ -1520,6 +1591,7 @@ final class NoteTextView: NSTextView {
         holdTidying = false
         setSelectedRange(NSRange(location: sel.location + text.length, length: 0))
         tidyMarkers()
+        fitHeadings()
     }
 
     /// Text with no line break in it (a link, an attached file, a dropped note, pasted words) joins the paragraph it
@@ -1543,6 +1615,15 @@ final class NoteTextView: NSTextView {
             }
         } else {
             out.addAttribute(.paragraphStyle, value: here, range: whole)
+        }
+        // and the colours words have there: in a coloured table cell dark words (links keep theirs) and the light
+        // yellow behind highlighted ones, as when the note is opened. (Pasted or dropped into such a cell, words
+        // kept the look's own colours: white words, and the dark look's highlight, on a light cell.)
+        let words = RichText.wordColor(in: here), highlight = RichText.highlightColor(in: here)
+        out.enumerateAttributes(in: whole) { a, range, _ in
+            guard a[.noteMarker] == nil else { return }
+            if a[.link] == nil { out.addAttribute(.foregroundColor, value: words, range: range) }
+            if a[.noteHighlight] != nil { out.addAttribute(.backgroundColor, value: highlight, range: range) }
         }
         return out
     }
@@ -1596,6 +1677,46 @@ final class NoteTextView: NSTextView {
         }
         for r in stray.reversed() where shouldChangeText(in: r, replacementString: "") {
             ts.replaceCharacters(in: r, with: ""); didChangeText()
+        }
+    }
+
+    /// After any change to the text: words in a heading have a heading's look, and words in ordinary text an
+    /// ordinary look. A paragraph's style says what it is, and AppKit keeps one style for a whole paragraph, so
+    /// after a join (Backspace at the start of a line, Delete at the end of one), a paste, a drop or a change of
+    /// the paragraph's style, words can carry the look of the paragraph they came from (`.noteHeading` says
+    /// which): they are given the size and boldness of the one they are in now, in the same step for Undo. A size
+    /// the person chose stays. Never while Undo or Redo is at work: they put back exactly what was there.
+    func fitHeadings() {
+        guard let ts = textStorage, !holdTidying, ts.length > 0 else { return }
+        let whole = NSRange(location: 0, length: ts.length)
+        ts.ensureAttributesAreFixed(in: whole)
+        var wrong: [(range: NSRange, level: Int)] = []
+        ts.enumerateAttribute(.paragraphStyle, in: whole) { style, range, _ in
+            let level = RichText.heading(of: style as? NSParagraphStyle)
+            ts.enumerateAttribute(.noteHeading, in: range) { value, r, _ in
+                guard (value as? Int ?? 0) != level else { return }
+                // (a list marker keeps its own look; a heading has none)
+                ts.enumerateAttribute(.noteMarker, in: r) { marker, piece, _ in
+                    guard marker == nil else { return }
+                    if let last = wrong.last, last.level == level, NSMaxRange(last.range) == piece.location { wrong[wrong.count - 1].range.length += piece.length }
+                    else { wrong.append((piece, level)) }
+                }
+            }
+        }
+        guard !wrong.isEmpty else { return }
+        holdTidying = true
+        defer { holdTidying = false }
+        let standard = self.standard
+        for w in wrong where shouldChangeText(in: w.range, replacementString: nil) {
+            ts.beginEditing()
+            ts.enumerateAttributes(in: w.range) { a, r, _ in
+                let fitted = RichText.refit(a, from: a[.noteHeading] as? Int ?? 0, to: w.level, standard: standard)
+                for key in [NSAttributedString.Key.font, .noteHeading, .noteBold, .noteItalic] {
+                    if let value = fitted[key] { ts.addAttribute(key, value: value, range: r) } else { ts.removeAttribute(key, range: r) }
+                }
+            }
+            ts.endEditing()
+            didChangeText()
         }
     }
 
@@ -1748,6 +1869,8 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
     var onPasteFromNote: ((Doc, String) -> Doc)?
     /// True while a text view is showing the note.
     var hasView: Bool { textView != nil }
+    /// The list of the note's headings is open (the formatting bar's popover).
+    @Published var showingHeadings = false
 
     /// A note has just been put in the view and nothing has been done in it yet: its text stays where it is
     /// (at the top) while the view's size is still changing (`NoteTextView.setFrameSize`).
@@ -1784,12 +1907,25 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         tv.undoManager?.removeAllActions()
         tv.typingAttributes = baseTyping()
         tv.setSelectedRange(NSRange(location: 0, length: 0))
+        typeAsTheParagraphHere(tv)
         tv.scroll(.zero)
         settling = true
         loading = false
         dirty = false
         tv.drawAllAgain()
         refreshState()
+    }
+
+    /// With the whole text just put in, the insertion point may be in a heading while what is typed next still has
+    /// an ordinary look (the selection did not move, so AppKit did not look again): it is given the heading's,
+    /// and the bar says the heading's size.
+    private func typeAsTheParagraphHere(_ tv: NoteTextView) {
+        guard let ts = tv.textStorage, ts.length > 0 else { return }
+        let para = tv.paragraph(at: tv.selectedRange().location)
+        guard para.location < ts.length, case .heading = tv.kind(of: para) else { return }
+        var a = tv.typingAttributes
+        a[.paragraphStyle] = ts.attribute(.paragraphStyle, at: para.location, effectiveRange: nil)
+        tv.typingAttributes = a   // (the delegate gives it the heading's look)
     }
 
     private func baseTyping() -> [NSAttributedString.Key: Any] {
@@ -1926,6 +2062,7 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         // the characters are the same ones, so what was selected still is; and the pane stays on the part being
         // read (it used to go to the insertion point: the top of the note, for one that was opened and only read)
         tv.setSelectedRange(NSRange(location: min(sel.location, ts.length), length: min(sel.length, ts.length - min(sel.location, ts.length))))
+        typeAsTheParagraphHere(tv)
         keepTopLine(reading, or: visible, in: tv)
         refreshState()
     }
@@ -1976,6 +2113,8 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
             let font = (a[.font] as? NSFont) ?? RichText.font(face: standard.face, size: standard.shown, bold: false, italic: false)
             var look = Look(face: (a[.noteFace] as? String) ?? "", size: Double(font.pointSize), bold: RichText.isBold(a, font), italic: RichText.isItalic(a, font))
             change(&look)
+            // a heading's words are always bold
+            if (a[.noteHeading] as? Int ?? 0) > 0 { look.bold = true }
             out[.font] = RichText.font(face: look.face.isEmpty ? standard.face : look.face, size: look.size, bold: look.bold, italic: look.italic)
             if look.face.isEmpty { out.removeValue(forKey: .noteFace) } else { out[.noteFace] = look.face }
             // bold or italic the new font cannot show is kept beside it, so it is not lost
@@ -2038,6 +2177,66 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         } else { ts.removeAttribute(.underlineStyle, range: sel) }
         tv.didChangeText()
         refreshState()
+    }
+
+    func toggleStrikethrough() {
+        let on = !state.strike
+        markWords(on, keys: [.strikethroughStyle]) { _ in [.strikethroughStyle: NSUnderlineStyle.single.rawValue] }
+    }
+
+    func toggleHighlight() {
+        let on = !state.highlight
+        markWords(on, keys: [.noteHighlight, .backgroundColor]) { style in [.noteHighlight: true, .backgroundColor: RichText.highlightColor(in: style)] }
+    }
+
+    /// Puts a mark on the selected words, or takes it off (one step for Undo); with nothing selected, on what is
+    /// typed next. Only words: a list's bullets, numbers and boxes, a line across the page, pictures and line
+    /// breaks are left alone, as Underline leaves them.
+    private func markWords(_ on: Bool, keys: [NSAttributedString.Key], _ mark: (NSParagraphStyle?) -> [NSAttributedString.Key: Any]) {
+        guard let tv = textView, let ts = tv.textStorage else { return }
+        let sel = tv.selectedRange()
+        if sel.length == 0 {
+            var a = tv.typingAttributes
+            if on { for (k, v) in mark(a[.paragraphStyle] as? NSParagraphStyle) { a[k] = v } } else { for k in keys { a.removeValue(forKey: k) } }
+            tv.typingAttributes = a; refreshState(); return
+        }
+        guard tv.shouldChangeText(in: sel, replacementString: nil) else { return }
+        ts.beginEditing()
+        if on {
+            let ns = ts.string as NSString
+            ts.enumerateAttributes(in: sel) { a, range, _ in
+                if a[.noteMarker] != nil || a[.attachment] != nil { return }
+                let marks = mark(a[.paragraphStyle] as? NSParagraphStyle)
+                var start = range.location
+                for i in range.location..<NSMaxRange(range) where ns.character(at: i) == 10 {
+                    if i > start { ts.addAttributes(marks, range: NSRange(location: start, length: i - start)) }
+                    start = i + 1
+                }
+                if NSMaxRange(range) > start { ts.addAttributes(marks, range: NSRange(location: start, length: NSMaxRange(range) - start)) }
+            }
+        } else { for k in keys { ts.removeAttribute(k, range: sel) } }
+        ts.endEditing()
+        tv.didChangeText()
+        refreshState()
+    }
+
+    /// The paragraph style of the selected paragraphs: 1 = Heading, 2 = Subheading, 0 = ordinary text.
+    func setHeading(_ level: Int) { textView?.setHeading(level) }
+
+    /// The note's headings, in order (for the list of headings to jump to).
+    func headings() -> [DocHeading] { currentDoc().headings }
+
+    /// Goes to a heading: it is shown near the top of the pane, with the insertion point at the start of its words.
+    func jump(to heading: DocHeading) {
+        guard let tv = textView, let ts = tv.textStorage, let para = tv.paragraph(number: heading.paragraph) else { return }
+        settling = false
+        tv.window?.makeFirstResponder(tv)
+        tv.setSelectedRange(NSRange(location: min(para.location + (tv.marker(in: para)?.length ?? 0), ts.length), length: 0))
+        guard let lm = tv.layoutManager, let tc = tv.textContainer, ts.length > 0 else { return }
+        lm.ensureLayout(for: tc)
+        let line = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: min(para.location, ts.length - 1)), effectiveRange: nil)
+        // (the first line of the note: the very top, as when the note was opened)
+        tv.keepPlace(NSPoint(x: 0, y: line.minY < 1 ? 0 : tv.textContainerOrigin.y + line.minY - 8))
     }
 
     func insertRule() { textView?.insertRule() }
@@ -2150,6 +2349,9 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         s.size = standard.real(Double(font.pointSize))
         s.kind = tv.kind(of: tv.paragraph(at: sel.location))
         s.align = tv.align(of: tv.paragraph(at: sel.location))
+        s.heading = RichText.heading(s.kind)
+        s.highlight = a[.noteHighlight] != nil
+        s.strike = ((a[.strikethroughStyle] as? Int) ?? 0) != 0
         if s != state { state = s }
     }
 
@@ -2175,6 +2377,9 @@ final class EditorController: NSObject, ObservableObject, NSTextViewDelegate {
         // link. Typed inside a link's words (the same link just before and just after) it belongs to the link:
         // left out, the letter split the link into two links with an ordinary letter between them.
         var out = typingWithoutLink(new)
+        // what is typed has the look of the paragraph it goes into: a heading's, or ordinary text's
+        let level = RichText.heading(of: out[.paragraphStyle] as? NSParagraphStyle), was = out[.noteHeading] as? Int ?? 0
+        if level != was { out = RichText.refit(out, from: was, to: level, standard: standard) }
         if let ts = textView.textStorage {
             let sel = textView.selectedRange()
             let before = sel.location - 1, after = NSMaxRange(sel)

@@ -11,6 +11,7 @@ This is the guide to My Notes. In the app it opens with **Help › My Notes Help
 ## Writing
 
 - [Writing a note](writing.md)
+- [Headings, the highlighter and strikethrough](headings.md)
 - [Lists and checklists](lists.md)
 - [Lines, tables and things side by side](tables.md)
 - [Files and pictures](files-and-pictures.md)

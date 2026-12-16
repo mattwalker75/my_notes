@@ -19,6 +19,14 @@ extension NSAttributedString.Key {
     /// the font cannot say it, so it is kept here, beside the font, and is still there when the note is saved.
     static let noteBold = NSAttributedString.Key("MyNotesBold")
     static let noteItalic = NSAttributedString.Key("MyNotesItalic")
+    /// On every character of a Heading (1) or Subheading (2), its line break included: the level the character's
+    /// look was made for. The paragraph's own style says what the paragraph IS (`NSParagraphStyle.headerLevel`);
+    /// where the two differ (words joined onto a heading, a heading's words pasted into ordinary text) the
+    /// editor gives the words the look of the paragraph they are in now (`NoteTextView.fitHeadings`).
+    static let noteHeading = NSAttributedString.Key("MyNotesHeading")
+    /// On highlighted words. The yellow drawn behind them depends on the look (light or dark) and on the table
+    /// cell they are in, so what the person chose is kept here, beside the colour.
+    static let noteHighlight = NSAttributedString.Key("MyNotesHighlight")
 }
 
 /// The typeface and size text has until another is chosen.
@@ -34,6 +42,12 @@ struct TextStandard: Equatable {
     /// A size kept in the note → as drawn, and back (to the nearest quarter point, so scaling never invents sizes).
     func draw(_ points: Double) -> Double { points * scale }
     func real(_ drawn: Double) -> Double { ((drawn / scale) * 4).rounded() / 4 }
+
+    /// How much larger than the standard size a Heading (level 1) and a Subheading (level 2) are.
+    static func headingFactor(_ level: Int) -> Double { level <= 0 ? 1 : (level == 1 ? 1.5 : 1.25) }
+    /// The size words have in a paragraph of that heading level (0 = ordinary text) until another is chosen: a
+    /// real size, on the quarter-point grid `real` rounds to, so it reads back as itself at every scale.
+    func size(heading level: Int) -> Double { level <= 0 ? size : ((size * TextStandard.headingFactor(level)) * 4).rounded() / 4 }
 }
 
 /// The checkbox at the start of a checklist paragraph, drawn in the colours of the look in force.
@@ -193,16 +207,70 @@ enum RichText {
         if italic, font.map(isItalic) != true { a[.noteItalic] = true } else { a.removeValue(forKey: .noteItalic) }
     }
 
-    /// The attributes of ordinary text in this style.
-    static func attributes(_ r: Run, standard: TextStandard) -> [NSAttributedString.Key: Any] {
+    /// The attributes of text in this style, in an ordinary paragraph or (`heading` 1 or 2) in a Heading or a
+    /// Subheading, whose words are larger and always bold.
+    static func attributes(_ r: Run, standard: TextStandard, heading: Int = 0) -> [NSAttributedString.Key: Any] {
+        let bold = r.bold || heading > 0
         var a: [NSAttributedString.Key: Any] = [
-            .font: font(face: r.face ?? standard.face, size: standard.draw(r.size ?? standard.size), bold: r.bold, italic: r.italic),
+            .font: font(face: r.face ?? standard.face, size: standard.draw(r.size ?? standard.size(heading: heading)), bold: bold, italic: r.italic),
             .foregroundColor: NSColor.labelColor,
         ]
         if let face = r.face, !face.isEmpty { a[.noteFace] = face }
         if r.underline { a[.underlineStyle] = NSUnderlineStyle.single.rawValue }
-        keepStyle(bold: r.bold, italic: r.italic, in: &a)
+        if r.strike { a[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        if r.highlight { a[.noteHighlight] = true; a[.backgroundColor] = highlightColor }
+        if heading > 0 { a[.noteHeading] = heading }
+        keepStyle(bold: bold, italic: r.italic, in: &a)
         return a
+    }
+
+    // MARK: headings and the highlighter
+
+    /// The highlighter's yellow behind words: a clear yellow in the light look and a deep amber in the dark one,
+    /// so the words keep their own colour and stay easy to read in every colour theme.
+    static let highlightColor = NSColor(name: "MyNotesHighlight") { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? highlightOnDark : highlightOnPaper
+    }
+    /// The highlighter on paper (PDF and print), outside table cells with a colour of their own.
+    static let highlightOnPaper = NSColor(srgbRed: 1.0, green: 0.925, blue: 0.45, alpha: 1)
+    /// The highlighter behind light words: the dark look, and a dark table cell from a note file.
+    static let highlightOnDark = NSColor(srgbRed: 0.42, green: 0.34, blue: 0.0, alpha: 1)
+    /// The highlighter on a light-coloured table cell, in both looks and on paper: a deeper yellow than the paper's,
+    /// so it shows on the cell colours offered, the Yellow one too (the paper's light yellow could hardly be told
+    /// from it), with the cell's dark words easy to read on it.
+    static let highlightOnCell = NSColor(srgbRed: 1.0, green: 0.82, blue: 0.2, alpha: 1)
+    /// The highlighter on a table cell of this colour: behind the dark words of a light cell the deeper yellow,
+    /// behind the light words of a dark one the deep amber.
+    static func highlightColor(onCell background: NSColor) -> NSColor { wordColor(on: background) == .white ? highlightOnDark : highlightOnCell }
+    /// The highlighter's colour in a paragraph of this style: on a coloured table cell the one for that colour.
+    static func highlightColor(in style: NSParagraphStyle?) -> NSColor { block(of: style)?.backgroundColor.map(highlightColor(onCell:)) ?? highlightColor }
+
+    /// The heading level a paragraph style gives its paragraph: 1 = Heading, 2 = Subheading, 0 = ordinary text.
+    static func heading(of style: NSParagraphStyle?) -> Int {
+        guard let level = style?.headerLevel, level > 0 else { return 0 }
+        return min(level, Doc.headingLevels.upperBound)
+    }
+    static func heading(_ kind: ParaKind) -> Int {
+        if case .heading(let level) = kind { return min(max(level, Doc.headingLevels.lowerBound), Doc.headingLevels.upperBound) }
+        return 0
+    }
+
+    /// Text that was made for a paragraph of heading level `from`, given the look of one of level `to`: the size
+    /// that level has (a size the person chose is kept), bold in a heading, and not bold any more once it leaves
+    /// one (bold means nothing in a heading, so a heading's words never take it with them). Everything else —
+    /// italic, typeface, underline, highlight, links — stays.
+    static func refit(_ a: [NSAttributedString.Key: Any], from: Int, to: Int, standard: TextStandard) -> [NSAttributedString.Key: Any] {
+        var out = a
+        let font = (a[.font] as? NSFont) ?? RichText.font(face: standard.face, size: standard.draw(standard.size(heading: from)), bold: from > 0, italic: false)
+        let real = standard.real(Double(font.pointSize))
+        let size = abs(real - standard.size(heading: from)) > 0.01 ? real : standard.size(heading: to)
+        let bold = to > 0 ? true : (from > 0 ? false : isBold(a, font))
+        let italic = isItalic(a, font)
+        let face = (a[.noteFace] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? standard.face
+        out[.font] = RichText.font(face: face, size: standard.draw(size), bold: bold, italic: italic)
+        if to > 0 { out[.noteHeading] = to } else { out.removeValue(forKey: .noteHeading) }
+        keepStyle(bold: bold, italic: italic, in: &out)
+        return out
     }
 
     // MARK: paragraphs
@@ -215,7 +283,14 @@ enum RichText {
         p.firstLineHeadIndent = left
         p.lineSpacing = 3 * k
         p.paragraphSpacing = 3 * k
-        if kind == .plain {
+        let level = heading(kind)
+        if level > 0 {
+            // a heading is said in its style (AppKit keeps one style for a whole paragraph, through joins, splits
+            // and Undo), with a little more room above it than an ordinary paragraph has
+            p.headerLevel = level
+            p.paragraphSpacingBefore = (level == 1 ? 9 : 6) * k
+        }
+        if kind == .plain || level > 0 {
             p.headIndent = left
             // a new style comes with the Mac's own tab stops, every 28 points whatever the size of the note:
             // without them every stop comes from the interval below, which is drawn at the note's size
@@ -240,7 +315,8 @@ enum RichText {
 
     static func markerName(_ kind: ParaKind) -> String? {
         switch kind {
-        case .plain, .table, .columns: return nil
+        // (a heading has no marker: its paragraph style says it is one)
+        case .plain, .heading, .table, .columns: return nil
         case .bullet: return "bullet"
         case .check(let d): return d ? "checked" : "check"
         case .number: return "number"
@@ -428,9 +504,10 @@ enum RichText {
                 continue
             }
             let para = NSMutableAttributedString()
+            let h = heading(p.kind)
             para.append(marker(kind: p.kind, indent: p.indent, standard: standard))
-            for r in p.runs { para.append(run(r, standard: standard, pictureWidth: Int((Double(pictureWidth) * standard.scale).rounded()), pictures: pictures)) }
-            if i < doc.paras.count - 1 { para.append(NSAttributedString(string: "\n", attributes: attributes(Run(""), standard: standard))) }
+            for r in p.runs { para.append(run(r, standard: standard, pictureWidth: Int((Double(pictureWidth) * standard.scale).rounded()), pictures: pictures, heading: h)) }
+            if i < doc.paras.count - 1 { para.append(NSAttributedString(string: "\n", attributes: attributes(Run(""), standard: standard, heading: h))) }
             para.addAttribute(.paragraphStyle, value: paragraphStyle(kind: p.kind, indent: p.indent, align: p.align, scale: standard.scale), range: NSRange(location: 0, length: para.length))
             out.append(para)
         }
@@ -495,9 +572,10 @@ enum RichText {
                 let cellText = NSMutableAttributedString()
                 for p in cell.paras {
                     let para = NSMutableAttributedString()
+                    let h = heading(p.kind)
                     para.append(marker(kind: p.kind, indent: p.indent, standard: standard))
-                    for run in p.runs { para.append(self.run(run, standard: standard, pictureWidth: scaledPicture, pictures: pictures)) }
-                    para.append(NSAttributedString(string: "\n", attributes: attributes(Run(""), standard: standard)))
+                    for run in p.runs { para.append(self.run(run, standard: standard, pictureWidth: scaledPicture, pictures: pictures, heading: h)) }
+                    para.append(NSAttributedString(string: "\n", attributes: attributes(Run(""), standard: standard, heading: h)))
                     let style = paragraphStyle(kind: p.kind, indent: p.indent, align: p.align, scale: standard.scale).mutableCopy() as! NSMutableParagraphStyle
                     style.textBlocks = outer + [block]
                     para.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: para.length))
@@ -509,6 +587,11 @@ enum RichText {
                     let words = wordColor(on: bg)
                     cellText.enumerateAttribute(.link, in: NSRange(location: 0, length: cellText.length)) { link, range, _ in
                         if link == nil { cellText.addAttribute(.foregroundColor, value: words, range: range) }
+                    }
+                    // and highlighted words there have the highlighter's colour for that cell, in both looks
+                    let highlight = highlightColor(onCell: bg)
+                    cellText.enumerateAttribute(.noteHighlight, in: NSRange(location: 0, length: cellText.length)) { on, range, _ in
+                        if on != nil { cellText.addAttribute(.backgroundColor, value: highlight, range: range) }
                     }
                 }
                 out.append(cellText)
@@ -552,9 +635,10 @@ enum RichText {
                     continue
                 }
                 let para = NSMutableAttributedString()
+                let h = heading(p.kind)
                 para.append(marker(kind: p.kind, indent: p.indent, standard: standard))
-                for run in p.runs { para.append(self.run(run, standard: standard, pictureWidth: scaledPicture, pictures: pictures)) }
-                para.append(NSAttributedString(string: "\n", attributes: attributes(Run(""), standard: standard)))
+                for run in p.runs { para.append(self.run(run, standard: standard, pictureWidth: scaledPicture, pictures: pictures, heading: h)) }
+                para.append(NSAttributedString(string: "\n", attributes: attributes(Run(""), standard: standard, heading: h)))
                 let style = paragraphStyle(kind: p.kind, indent: p.indent, align: p.align, scale: standard.scale).mutableCopy() as! NSMutableParagraphStyle
                 style.textBlocks = [block]
                 para.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: para.length))
@@ -574,8 +658,8 @@ enum RichText {
     static func innermost(of style: NSParagraphStyle?) -> NSTextTableBlock? { tableBlocks(of: style).last }
 
     /// - pictureWidth: the widest a picture is drawn (the note's picture width already at the scale of `standard`).
-    static func run(_ r: Run, standard: TextStandard, pictureWidth: Int, pictures: ((String) -> NSImage?)?) -> NSAttributedString {
-        var a = attributes(r, standard: standard)
+    static func run(_ r: Run, standard: TextStandard, pictureWidth: Int, pictures: ((String) -> NSImage?)?, heading: Int = 0) -> NSAttributedString {
+        var a = attributes(r, standard: standard, heading: heading)
         guard let link = r.link else { return NSAttributedString(string: r.text, attributes: a) }
         if let name = Doc.attachmentName(link) {
             a[.link] = fileURL(name)
@@ -613,6 +697,10 @@ enum RichText {
             }
             let styleAt = start < ns.length ? start : (ns.length > 0 ? ns.length - 1 : -1)
             let style = styleAt >= 0 && (end > start || start < ns.length) ? text.attribute(.paragraphStyle, at: styleAt, effectiveRange: nil) as? NSParagraphStyle : nil
+            // a paragraph with no list marker may be a heading (a heading is never also a list item)
+            let level = kind == .plain ? heading(of: style) : 0
+            if level > 0 { kind = .heading(level) }
+            let usual = standard.size(heading: level)
             var runs: [Run] = []
             let content = NSRange(location: contentStart, length: contentsEnd - contentStart)
             if content.length > 0 {
@@ -621,9 +709,11 @@ enum RichText {
                     let font = (a[.font] as? NSFont) ?? RichText.font(face: standard.face, size: standard.shown, bold: false, italic: false)
                     var r = Run(ns.substring(with: range), bold: isBold(a, font), italic: isItalic(a, font))
                     r.underline = ((a[.underlineStyle] as? Int) ?? 0) != 0
+                    r.strike = ((a[.strikethroughStyle] as? Int) ?? 0) != 0
+                    r.highlight = a[.noteHighlight] != nil
                     if let face = a[.noteFace] as? String, !face.isEmpty, face != standard.face { r.face = face }
                     let real = standard.real(Double(font.pointSize))
-                    if abs(real - standard.size) > 0.01 { r.size = real }
+                    if abs(real - usual) > 0.01 { r.size = real }
                     if let name = fileName(a[.link]) {
                         r.link = Doc.attachmentLink(name)
                         // a picture stands for its link's words; it carries the font those words have (`run`), so

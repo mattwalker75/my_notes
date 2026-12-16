@@ -8,6 +8,8 @@
 //   1. first   /   2. second           a numbered item (indent it for a numbered sub-item); the numbers are worked
 //                                      out again from the order when the note is read. Only in a note file that
 //                                      says `format: "2"`: before that, a line like this was ordinary words.
+//   ## Steps   /   ### Details         a Heading / a Subheading: exactly two or three "#" and a space, where a list
+//                                      mark would stand. Only in a note file that says `format: "3"`.
 //   {center} text   /   {right} text   a centred / right-aligned paragraph (left needs nothing)
 //   ---                                a line across the page
 //   {table widths="200,120"}           a table: one line per row, cells between | marks; widths (and row heights)
@@ -21,11 +23,17 @@
 //   more text
 //   {/side-by-side}
 //   **bold**  *italic*  <u>underline</u>
+//   ==highlighted==  ~~struck through~~           only in a note file that says `format: "3"`; before that these
+//                                                are the characters as typed
 //   <font face="Georgia" size="18">…</font>      another typeface and / or size
 //   [friendly name](https://example.com)         a link
 //   [diagram.png](attachments/diagram.png)       a file kept in the note's attachments folder
 //   [Rollback steps](note:6F2C…)                 a link to another note, by that note's id
-//   \* \[ \< \\                                   a backslash keeps the next character as it is
+//   \* \[ \< \\ \= \~ \#                         a backslash keeps the next character as it is. "=" and "~" get one
+//                                                only where two of them would stand together; "#" only at the start
+//                                                of a paragraph's words, before a space ("\## not a heading")
+// The marks open in this order: font, u, ==, ~~, **, * and close in the reverse. A heading is never written bold
+// (it is drawn bold because it is a heading). Text that uses none of format 3's marks is written exactly as before.
 import Foundation
 
 /// A stretch of text with one style.
@@ -34,6 +42,10 @@ public struct Run: Equatable, Sendable {
     public var bold = false
     public var italic = false
     public var underline = false
+    /// Marked with the highlighter (`==words==`, format 3).
+    public var highlight = false
+    /// With a line through it (`~~words~~`, format 3).
+    public var strike = false
     /// The typeface's family name; nil = the app's standard one.
     public var face: String?
     /// The size in points; nil = the standard size.
@@ -41,11 +53,16 @@ public struct Run: Equatable, Sendable {
     /// Where a link goes: a web address, or `attachments/<file>` for a file of the note.
     public var link: String?
 
-    public init(_ text: String, bold: Bool = false, italic: Bool = false, underline: Bool = false, face: String? = nil, size: Double? = nil, link: String? = nil) {
-        self.text = text; self.bold = bold; self.italic = italic; self.underline = underline; self.face = face; self.size = size; self.link = link
+    public init(_ text: String, bold: Bool = false, italic: Bool = false, underline: Bool = false, highlight: Bool = false, strike: Bool = false,
+                face: String? = nil, size: Double? = nil, link: String? = nil) {
+        self.text = text; self.bold = bold; self.italic = italic; self.underline = underline; self.highlight = highlight; self.strike = strike
+        self.face = face; self.size = size; self.link = link
     }
 
-    func sameStyle(_ o: Run) -> Bool { bold == o.bold && italic == o.italic && underline == o.underline && face == o.face && size == o.size && link == o.link }
+    func sameStyle(_ o: Run) -> Bool {
+        bold == o.bold && italic == o.italic && underline == o.underline && highlight == o.highlight && strike == o.strike
+            && face == o.face && size == o.size && link == o.link
+    }
 }
 
 public indirect enum ParaKind: Equatable, Sendable {
@@ -54,6 +71,9 @@ public indirect enum ParaKind: Equatable, Sendable {
     case check(Bool)
     /// An item of a numbered list. Its number is not kept: it is its place in the list (`Doc.listNumbers`).
     case number
+    /// A heading: level 1 = Heading (`## `), level 2 = Subheading (`### `). Only in format 3. A heading is not
+    /// also a list item, and its words are never bold of their own (it is drawn bold).
+    case heading(Int)
     /// A line across the page (no text of its own).
     case rule
     /// A table (the paragraph's own runs are not used).
@@ -210,6 +230,15 @@ public struct NoteTable: Equatable, Sendable {
 
 public enum ParaAlign: String, Equatable, Sendable, CaseIterable { case left, center, right }
 
+/// One heading of a note (`Doc.headings`): its level (1 = Heading, 2 = Subheading), its words, and which paragraph
+/// of the text as it is shown it is (counted as `Doc.setCheck(textParagraph:)` counts).
+public struct DocHeading: Equatable, Sendable {
+    public var level: Int
+    public var text: String
+    public var paragraph: Int
+    public init(level: Int, text: String, paragraph: Int) { self.level = level; self.text = text; self.paragraph = paragraph }
+}
+
 /// One paragraph (one line of the note file).
 public struct Para: Equatable, Sendable {
     public var kind: ParaKind
@@ -238,9 +267,12 @@ public struct Doc: Equatable, Sendable {
     public static let attachmentsPrefix = "attachments/"
     public static let maxIndent = 8
     /// How a note's text is written. 1 = as first released; 2 (Dec 12 2026) = a line that starts "1. " is a numbered
-    /// item. A note file says which it is in (`format:`; none = 1), so words typed like "2. Call the bank" in a note
-    /// from before stay exactly those words.
-    public static let currentFormat = 2
+    /// item; 3 (Dec 15 2026) = "## " / "### " start a Heading / Subheading, `==words==` are highlighted and
+    /// `~~words~~` struck through. A note file says which it is in (`format:`; none = 1), so words typed like
+    /// "2. Call the bank" or "## Steps" in a note from before stay exactly those words.
+    public static let currentFormat = 3
+    /// The levels a heading can have: 1 = Heading, 2 = Subheading.
+    public static let headingLevels = 1...2
 
     /// The number each item of some paragraphs has, 0 for one that is not numbered. Counting starts at 1 and
     /// goes on down the list at one level; it starts again after anything at that level that is not a numbered
@@ -292,6 +324,28 @@ public struct Doc: Equatable, Sendable {
             }
         }
         return nil
+    }
+
+    /// The note's headings in the order the text shows them, with the number of their paragraph counted the way
+    /// `setCheck(textParagraph:)` counts: each paragraph in a table cell counts as one, row by row, and the
+    /// columns of things side by side one after another.
+    public var headings: [DocHeading] {
+        var out: [DocHeading] = []
+        var n = 0
+        func walk(_ paras: [Para]) {
+            for p in paras {
+                switch p.kind {
+                case .table(let t): for row in t.rows { for cell in row { walk(cell.paras) } }
+                case .columns(let c): for column in c.columns { walk(column) }
+                case .heading(let level):
+                    out.append(DocHeading(level: min(max(level, Doc.headingLevels.lowerBound), Doc.headingLevels.upperBound), text: p.text, paragraph: n))
+                    n += 1
+                default: n += 1
+                }
+            }
+        }
+        walk(paras)
+        return out
     }
 
     /// The same text with tables and lines across the page turned into ordinary paragraphs (what can go inside a table cell).
@@ -389,11 +443,15 @@ public struct Doc: Equatable, Sendable {
             if case .table(let t) = p.kind { return Para(kind: .table(t.tidied)) }
             if case .columns(let c) = p.kind { return Para(kind: .columns(c.tidied)) }
             if p.kind == .rule { return Para(kind: .rule) }
+            var kind = p.kind
+            if case .heading(let level) = kind { kind = .heading(min(max(level, Doc.headingLevels.lowerBound), Doc.headingLevels.upperBound)) }
             var runs: [Run] = []
-            for r in p.runs where !r.text.isEmpty {
+            for var r in p.runs where !r.text.isEmpty {
+                // a heading is bold because it is a heading: bold of its own means nothing there
+                if case .heading = kind { r.bold = false }
                 if let last = runs.last, last.sameStyle(r), r.link == nil { runs[runs.count - 1].text += r.text } else { runs.append(r) }
             }
-            return Para(kind: p.kind, indent: max(0, min(Doc.maxIndent, p.indent)), align: p.align, runs: runs)
+            return Para(kind: kind, indent: max(0, min(Doc.maxIndent, p.indent)), align: p.align, runs: runs)
         })
         // a table (or things side by side) is never the last thing: there is always a paragraph after it to click into
         switch out.paras.last?.kind {
@@ -447,39 +505,61 @@ public struct Doc: Equatable, Sendable {
         case .bullet: out += "- "
         case .check(let done): out += done ? "- [x] " : "- [ ] "
         case .number: out += "\(max(1, n)). "
+        case .heading(let level): out += String(repeating: "#", count: min(max(level, Doc.headingLevels.lowerBound), Doc.headingLevels.upperBound) + 1) + " "
         }
         // inside a table cell the cell separator is escaped too
         let bar = inCell ? "|" : ""
-        var body = ""
-        var bold = false, italic = false, underline = false
+        var marked: [Unicode.Scalar] = []
+        // where the words have a "=" or "~": each gets a backslash only if it stands beside another of its kind (in
+        // the words or a mark), which is known once the whole line is
+        var loose: [Int] = []
+        func add(_ s: String) { marked.append(contentsOf: s.unicodeScalars) }
+        var bold = false, italic = false, underline = false, highlight = false, strike = false
         var face: String?, size: Double?
         func closeAll(_ r: Run?) {
             // closed in the reverse of the order they open in
-            if italic && !(r?.italic ?? false) { body += "*"; italic = false }
-            if bold && !(r?.bold ?? false) { body += "**"; bold = false }
-            if underline && !(r?.underline ?? false) { body += "</u>"; underline = false }
-            if (face != nil || size != nil) && (r?.face != face || r?.size != size) { body += "</font>"; face = nil; size = nil }
+            if italic && !(r?.italic ?? false) { add("*"); italic = false }
+            if bold && !(r?.bold ?? false) { add("**"); bold = false }
+            if strike && !(r?.strike ?? false) { add("~~"); strike = false }
+            if highlight && !(r?.highlight ?? false) { add("=="); highlight = false }
+            if underline && !(r?.underline ?? false) { add("</u>"); underline = false }
+            if (face != nil || size != nil) && (r?.face != face || r?.size != size) { add("</font>"); face = nil; size = nil }
         }
         for r in p.runs {
             closeAll(r)
             if (r.face != nil || r.size != nil) && face == nil && size == nil {
-                body += "<font"
-                if let f = r.face { body += " face=\"\(f.replacingOccurrences(of: "\"", with: ""))\"" }
-                if let s = r.size { body += " size=\"\(Doc.number(s))\"" }
-                body += ">"; face = r.face; size = r.size
+                var tag = "<font"
+                if let f = r.face { tag += " face=\"\(f.replacingOccurrences(of: "\"", with: ""))\"" }
+                if let s = r.size { tag += " size=\"\(Doc.number(s))\"" }
+                add(tag + ">"); face = r.face; size = r.size
             }
-            if r.underline && !underline { body += "<u>"; underline = true }
-            if r.bold && !bold { body += "**"; bold = true }
-            if r.italic && !italic { body += "*"; italic = true }
+            if r.underline && !underline { add("<u>"); underline = true }
+            if r.highlight && !highlight { add("=="); highlight = true }
+            if r.strike && !strike { add("~~"); strike = true }
+            if r.bold && !bold { add("**"); bold = true }
+            if r.italic && !italic { add("*"); italic = true }
             if let link = r.link {
                 var target = link.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: ")", with: "\\)")
                 if inCell { target = target.replacingOccurrences(of: "|", with: "\\|") }
-                body += "[" + Doc.escape(r.text, extra: "]" + bar) + "](" + target + ")"
+                add("[" + Doc.escape(r.text, extra: "]" + bar) + "](" + target + ")")
             } else {
-                body += Doc.escape(r.text, extra: bar)
+                for u in Doc.escape(r.text, extra: bar).unicodeScalars {
+                    if u == "=" || u == "~" { loose.append(marked.count) }
+                    marked.append(u)
+                }
             }
         }
         closeAll(nil)
+        var scalars = String.UnicodeScalarView()
+        var next = 0
+        for (i, u) in marked.enumerated() {
+            if next < loose.count, loose[next] == i {
+                next += 1
+                if (i > 0 && marked[i - 1] == u) || (i + 1 < marked.count && marked[i + 1] == u) { scalars.append("\\") }
+            }
+            scalars.append(u)
+        }
+        var body = String(scalars)
         // a plain paragraph must not read back as a bullet, as indent, as a line across the page, or as one of the
         // marks in braces ({center}, {right}, {table…}, {/table}, {bg=…})
         if p.kind == .plain {
@@ -496,6 +576,11 @@ public struct Doc: Equatable, Sendable {
                 var v = String.UnicodeScalarView(); v.append(contentsOf: u[..<(mark.digits)]); v.append("\\"); v.append(contentsOf: u[mark.digits...])
                 body = String(v)
             }
+            // …nor as a heading: words that start with one or more "#" and then a space (or nothing) are written
+            // "\## words", which is also what any Markdown reader takes for words
+            var hashes = 0
+            while hashes < u.count, u[hashes] == "#" { hashes += 1 }
+            if hashes > 0, hashes == u.count || u[hashes] == " " { body = "\\" + body }
         }
         return out + body
     }
@@ -531,16 +616,17 @@ public struct Doc: Equatable, Sendable {
 
     // MARK: reading
 
-    /// - format: how the text was written (`NoteFile.format`). From 2 on, "1. " starts a numbered item.
+    /// - format: how the text was written (`NoteFile.format`). From 2 on, "1. " starts a numbered item; from 3 on,
+    ///   "## " / "### " start a heading and "==" / "~~" mark highlighted / struck-through words.
     public static func parse(_ markup: String, format: Int = Doc.currentFormat) -> Doc {
         let lines = markup.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-        return Doc(paras: parseLines(lines, numbered: format >= 2)).tidied
+        return Doc(paras: parseLines(lines, format: format)).tidied
     }
 
     private static let blanks = CharacterSet.whitespaces
 
     /// The paragraphs some lines stand for (a whole note, or one column of things side by side).
-    static func parseLines(_ lines: [String], numbered: Bool = true) -> [Para] {
+    static func parseLines(_ lines: [String], format: Int = Doc.currentFormat) -> [Para] {
         var paras: [Para] = []
         var i = 0
         while i < lines.count {
@@ -548,7 +634,7 @@ public struct Doc: Equatable, Sendable {
             // page. Every other line goes straight to being read as a paragraph: that is nearly all of them, and
             // reading the text of every note is most of what loading a big notes folder costs (measured Dec 12 2026).
             let first = lines[i].unicodeScalars.first { !blanks.contains($0) }
-            guard first == "{" || first == "-" else { paras.append(parseLine(lines[i], numbered: numbered)); i += 1; continue }
+            guard first == "{" || first == "-" else { paras.append(parseLine(lines[i], format: format)); i += 1; continue }
             let t = lines[i].trimmingCharacters(in: blanks)
             let low = t.lowercased()
             if low.hasPrefix("{side-by-side") && low.hasSuffix("}") && (low == "{side-by-side}" || low.hasPrefix("{side-by-side ")) {
@@ -564,7 +650,7 @@ public struct Doc: Equatable, Sendable {
                 }
                 i += 1
                 let widths = (attribute("widths", in: t) ?? "").split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-                paras.append(Para(kind: .columns(SideBySide(widths: widths, columns: columns.map { parseLines($0, numbered: numbered) }))))
+                paras.append(Para(kind: .columns(SideBySide(widths: widths, columns: columns.map { parseLines($0, format: format) }))))
                 continue
             }
             if low.hasPrefix("{table") && low.hasSuffix("}") && (low == "{table}" || low.hasPrefix("{table ")) {
@@ -573,17 +659,17 @@ public struct Doc: Equatable, Sendable {
                 i += 1
                 while i < lines.count, lines[i].trimmingCharacters(in: .whitespaces).lowercased() != "{/table}" { rowLines.append(lines[i]); i += 1 }
                 i += 1
-                paras.append(Para(kind: .table(parseTable(head: t, rows: rowLines, numbered: numbered))))
+                paras.append(Para(kind: .table(parseTable(head: t, rows: rowLines, format: format))))
             } else if t == "---" {
                 paras.append(Para(kind: .rule)); i += 1
             } else {
-                paras.append(parseLine(lines[i], numbered: numbered)); i += 1
+                paras.append(parseLine(lines[i], format: format)); i += 1
             }
         }
         return paras
     }
 
-    static func parseTable(head: String, rows: [String], numbered: Bool = true) -> NoteTable {
+    static func parseTable(head: String, rows: [String], format: Int = Doc.currentFormat) -> NoteTable {
         func numbers(_ name: String) -> [Double] {
             (attribute(name, in: head) ?? "").split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
         }
@@ -595,13 +681,13 @@ public struct Doc: Equatable, Sendable {
             // the marks at the two ends of the row are not cells
             if let f = pieces.first, f.allSatisfy({ $0 == " " }) { pieces.removeFirst() }
             if let l = pieces.last, l.allSatisfy({ $0 == " " }), !pieces.isEmpty { pieces.removeLast() }
-            table.rows.append(pieces.map { parseCell($0, numbered: numbered) })
+            table.rows.append(pieces.map { parseCell($0, format: format) })
         }
         if table.widths.isEmpty { table.widths = Array(repeating: NoteTable.defaultWidth, count: max(1, table.rows.map(\.count).max() ?? 1)) }
         return table
     }
 
-    static func parseCell(_ raw: [Unicode.Scalar], numbered: Bool = true) -> TableCell {
+    static func parseCell(_ raw: [Unicode.Scalar], format: Int = Doc.currentFormat) -> TableCell {
         // exactly one space each side belongs to the | marks; any more is the cell's own (an indented paragraph)
         var u = raw
         if u.first == " " { u.removeFirst() }
@@ -619,7 +705,7 @@ public struct Doc: Equatable, Sendable {
             text = String(text[text.index(after: end)...])
             if text.hasPrefix(" ") { text.removeFirst() }
         }
-        cell.paras = split(Array(text.unicodeScalars), at: ["<", "b", "r", ">"]).map { parseLine(String(String.UnicodeScalarView($0)), numbered: numbered) }
+        cell.paras = split(Array(text.unicodeScalars), at: ["<", "b", "r", ">"]).map { parseLine(String(String.UnicodeScalarView($0)), format: format) }
         return cell
     }
 
@@ -635,7 +721,8 @@ public struct Doc: Equatable, Sendable {
         return out
     }
 
-    static func parseLine(_ raw: String, numbered: Bool = true) -> Para {
+    static func parseLine(_ raw: String, format: Int = Doc.currentFormat) -> Para {
+        let numbered = format >= 2, marks3 = format >= 3
         // Unicode scalars, never Characters: Swift joins a space, "-" or "*" with a following accent, joiner or
         // variation selector into one Character, which would hide the markup (review, Dec 7 2026)
         var chars = Array(raw.unicodeScalars)
@@ -667,6 +754,11 @@ public struct Doc: Equatable, Sendable {
             else if isAll("-") { kind = .bullet; chars = [] }
         } else if numbered, let mark = numberMark(chars) {
             kind = .number; chars = Array(chars.dropFirst(mark.length))
+        } else if marks3, chars.first == "#" {
+            // a heading: exactly two or three "#", then a space or the end of the line
+            var h = 0
+            while h < chars.count, h < 4, chars[h] == "#" { h += 1 }
+            if h == 2 || h == 3, h == chars.count || chars[h] == " " { kind = .heading(h - 1); chars = Array(chars.dropFirst(min(chars.count, h + 1))) }
         }
 
         var runs: [Run] = []
@@ -684,6 +776,11 @@ public struct Doc: Equatable, Sendable {
                 flush()
                 if k + 1 < chars.count, chars[k + 1] == "*" { cur.bold.toggle(); k += 2 } else { cur.italic.toggle(); k += 1 }
                 continue
+            }
+            if marks3, ch == "=" || ch == "~", k + 1 < chars.count, chars[k + 1] == ch {
+                flush()
+                if ch == "=" { cur.highlight.toggle() } else { cur.strike.toggle() }
+                k += 2; continue
             }
             if ch == "<" {
                 let tail = str(chars[k...])

@@ -166,11 +166,46 @@ private struct FormatStyleItems: View {
         Button("Bold") { model.format { $0.toggleBold() } }.keyboardShortcut("b")
         Button("Italic") { model.format { $0.toggleItalic() } }.keyboardShortcut("i")
         Button("Underline") { model.format { $0.toggleUnderline() } }.keyboardShortcut("u")
+        ForEach(StyleKeys.marks) { item in Button(item.title) { model.format(item.run) }.keyboardShortcut(item.key, modifiers: item.modifiers) }
+        Divider()
+        ForEach(StyleKeys.styles) { item in Button(item.title) { model.format(item.run) }.keyboardShortcut(item.key, modifiers: item.modifiers) }
         Divider()
         // ⌘+ / ⌘− belong to the view scale (View menu), as in other apps; changing the text itself takes Option too
         Button("Bigger Text") { model.format { $0.setSize($0.state.size + 1) } }.keyboardShortcut("+", modifiers: [.command, .option])
         Button("Smaller Text") { model.format { $0.setSize($0.state.size - 1) } }.keyboardShortcut("-", modifiers: [.command, .option])
     }
+}
+
+/// The Format menu's items for strikethrough, the highlighter and the paragraph's style, with their keys: one list,
+/// which the menu is made from and a test presses.
+enum StyleKeys {
+    struct Item: Identifiable {
+        let title: String
+        let key: KeyEquivalent
+        let modifiers: EventModifiers
+        let run: @MainActor (EditorController) -> Void
+        var id: String { title }
+        /// The same keys as a menu item of AppKit has them.
+        var flags: NSEvent.ModifierFlags {
+            var f: NSEvent.ModifierFlags = []
+            if modifiers.contains(.command) { f.insert(.command) }
+            if modifiers.contains(.shift) { f.insert(.shift) }
+            if modifiers.contains(.option) { f.insert(.option) }
+            if modifiers.contains(.control) { f.insert(.control) }
+            return f
+        }
+    }
+    /// After Underline.
+    static let marks: [Item] = [
+        Item(title: "Strikethrough", key: "x", modifiers: [.command, .shift]) { $0.toggleStrikethrough() },
+        Item(title: "Highlight", key: "h", modifiers: [.command, .shift]) { $0.toggleHighlight() },
+    ]
+    /// After a divider.
+    static let styles: [Item] = [
+        Item(title: "Heading", key: "1", modifiers: [.command, .option]) { $0.setHeading(1) },
+        Item(title: "Subheading", key: "2", modifiers: [.command, .option]) { $0.setHeading(2) },
+        Item(title: "Ordinary Text", key: "0", modifiers: [.command, .option]) { $0.setHeading(0) },
+    ]
 }
 
 private struct FormatParagraphItems: View {
@@ -311,6 +346,8 @@ enum DevHooks {
                     w.anySize = true
                     w.setContentSize(NSSize(width: max(size[0], Windows.helpMinimum.width), height: max(size[1], Windows.helpMinimum.height)))
                 }
+            // the formatting bar's list of the open note's headings, open
+            case "headings": model.editor.showingHeadings = true
             case "noteWindow": if let id = model.openNoteID { Windows.showNote(id, model: model) }
             case "noteWindowEdit": if let id = model.openNoteID { Windows.showNote(id, model: model, editing: true) }
             case "menubar":

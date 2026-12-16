@@ -592,9 +592,13 @@ public final class NotesStore: @unchecked Sendable {
         var note = NoteFile(yaml: y, fallbackTitle: Naming.title(fromFolder: folder.lastPathComponent, suffix: Naming.noteSuffix))
         let clean = Yaml.cleanBlock(body)
         // The same letters are not always the same text: in a file still written an earlier way "1. Milk" is those
-        // words, and handed in now it is a numbered item. (Only looked into for such a file; one written the current
-        // way is compared letter for letter and nothing is read through.)
-        var textChanged = note.body != clean || (note.format != Doc.currentFormat && Doc.parse(clean, format: note.format) != Doc.parse(clean))
+        // words, and handed in now it is a numbered item. And other letters can be the same text: the words
+        // "## Steps" of a format-2 file come back written "\## Steps". So for such a file the meaning is compared;
+        // one written the current way is compared letter for letter and nothing is read through.
+        var textChanged: Bool
+        if note.format == Doc.currentFormat { textChanged = note.body != clean }
+        else if note.body == clean { textChanged = Doc.parse(clean, format: note.format) != Doc.parse(clean) }
+        else { textChanged = Doc.parse(note.body, format: note.format) != Doc.parse(clean) }
         // A file written before Dec 15 2026 has no empty line after a table (or things side by side) at the end of
         // its text, yet the paragraph after it is always there to click into, so the same note handed in has one
         // more line break at the end. That is not a change (it would keep an earlier version the same as the note).

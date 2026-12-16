@@ -182,6 +182,30 @@ the person sees.
   reaches only its onSubmit, never the sheet's default button, so the sheet's `add()` also means Use while it is
   asking and Save when the box is empty. A toolbar draws a Menu's symbol in its own grey whatever colour it is
   given: the filter button shows that it is on with a background behind it.
+- Headings, the highlighter and strikethrough (Dec 15 2026; **format 3**). A Heading / Subheading is
+  `ParaKind.heading(1|2)`, written `## ` / `### ` where a list mark stands; `Run.highlight` is `==…==` and
+  `Run.strike` is `~~…~~`. They are read only from a file whose `format:` is 3 or more: in an older file those
+  characters are words, so, as with numbered lists, never parse a body without its format. The writer puts a
+  backslash where words would read as a mark (`\=` and `\~` only beside another of the same kind, `\#` at the
+  start of a plain paragraph before a space); text that uses none of this is written byte for byte as before,
+  and every earlier version reads those backslashes. `saveNote` compares MEANING for a file in an older format
+  (other letters can be the same text: `## Steps` comes back written `\## Steps`), so a note that is only
+  opened is never written again. In the editor a heading is the paragraph style's `headerLevel` (AppKit keeps
+  one style for a whole paragraph) and every character of it carries `.noteHeading`, the level its look was
+  made for; `NoteTextView.fitHeadings()`, run after every change beside `tidyMarkers` and never during Undo or
+  Redo, gives words the look of the paragraph they are in now (`RichText.refit`; a size the person chose
+  stays). A heading is bold by its kind: `Doc.tidied` drops `bold` there, and it is never written `## **x**`.
+  Sizes come from `TextStandard.size(heading:)` (1.5 and 1.25 times, on the quarter-point grid `real` rounds
+  to, or they are read back as sizes nobody chose). Two things Undo needs: `shouldChangeText` puts the style of
+  the words after a join on record first, and `setParagraph` puts a new marker in with the paragraph's own
+  style; without them Undo gave words back in the wrong paragraph's style. The highlighter's colour depends on
+  the look and on a table cell's colour (`RichText.highlightColor(in:)`), so what was chosen is kept as
+  `.noteHighlight` beside it; markers, pictures and line breaks are never highlighted or struck through. The
+  list of headings is a popover (`HeadingsList`), not a menu, so pictures can show it (`MYNOTES_SHEET=headings`).
+  The formatting bar must show whole at 900 points with the folders hidden (`FormatBar.items`,
+  `testTheWholeBarFitsTheNarrowestWindow`): a control added to it has to fit. A borderless Menu takes no
+  notice of a width given to its label. Matt's go-ahead was plain ("Lets work on the following: 8 and 11"),
+  so the looks are Claude's defaults, shown to him in pictures afterwards; his word on them was still to come.
 - Quick notes (Dec 15 2026; Matt: "I really like this", and asked for it in the panel by the clock too): a quick
   note is an ordinary note, made only by `NotesStore.addQuickNote` (the text is written in the same write as the
   new note; nothing in the format changed). Its name and words come from `QuickNote.split` (first line, 60

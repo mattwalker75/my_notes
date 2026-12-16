@@ -24,7 +24,7 @@ Either way the note is laid out for paper:
 
 - its name and where it is are at the top;
 - the words are dark on white, whatever look the window has;
-- lists, checkboxes, tables and pictures are as in the note (pictures only when the note shows them);
+- headings, highlighted and struck-through words, lists, checkboxes, tables and pictures are as in the note (pictures only when the note shows them);
 - the note's name and the page number are at the foot of every page;
 - a web link stays a link in the PDF.
 

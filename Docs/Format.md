@@ -79,9 +79,11 @@ created: "2026-12-07T15:42:10Z"
 modified: "2026-12-07T16:03:55Z"
 pictures: "shown"           # "shown" = pictures are drawn in the note; "links" = they are links
 picture_width: "320"        # how wide they are drawn, in points
-format: "2"                 # how the text below is written (see "Numbered items"); no such line = 1
+format: "3"                 # how the text below is written (see "Numbered items" and "Headings, highlighter
+                            # and strikethrough"); no such line = 1
 body: |2-
-  Every release goes out the same way. **Never skip the backup step**.
+  ## Before you start
+  Every release goes out the same way. **Never skip the backup step**. ==Ask Sam first.==
 
   - [x] Tell the team
   - [ ] Back up the database
@@ -127,17 +129,22 @@ end of a note were not kept.
 | `- text` | a bullet (indent it for a sub-bullet) |
 | `- [ ] text` / `- [x] text` | a checkbox, empty / ticked |
 | `1. text` | a numbered item (indent it for a numbered sub-item); see below |
+| `## text` | a Heading; see below |
+| `### text` | a Subheading; see below |
 | `{center} text` / `{right} text` | a centred / right-aligned paragraph (left-aligned needs nothing) |
 | `---` on a line of its own | a line across the page |
 | `{table widths="200,120"}` … `{/table}` | a table (see below) |
 | `{side-by-side widths="220,220"}` … `{/side-by-side}` | things side by side (see below) |
 | `**bold**`, `*italic*`, `<u>underline</u>` | styles |
+| `==highlighted==`, `~~struck through~~` | words marked with the highlighter, words with a line through them; see below |
 | `<font face="Georgia" size="18">text</font>` | another typeface and / or size (either part may be left out; a size that is not between 1 and 2000 is ignored) |
 | `[name](https://example.com)` | a link |
 | `[name](attachments/file.png)` | an attached file (in the note's `attachments` folder) |
 | `[name](note:6F2C…)` | a link to another note: `note:` and that note's `id` |
 | `\*`, `\[`, `\<`, `\\`, and `\-` or `\{` at the start | a backslash keeps the next character as plain text |
 | `1\. text` | ordinary words that start with a number and a full stop (not a numbered item) |
+| `\## text`, `\# text` | ordinary words that start with one or more `#` and then a space (not a heading) |
+| `a \=\= b`, `\~\~` | `=` or `~` that would stand beside another of its kind (two typed in a row, or one right beside a `==` or `~~` mark); a single one between other characters, as in `a = b`, needs nothing |
 
 #### Numbered items
 
@@ -155,7 +162,37 @@ Four spaces in front make it a sub-item, numbered on its own under the item abov
 - **`format: "2"`** says the text is written this way. A note file without that line is from before numbered
   lists (version 1.1.0 or earlier): in it, a line such as `2. Call the bank` is exactly those words, and the app
   shows it as such. The line is added the next time the note's text is saved by the app. If you write a note file
-  by hand and want numbered items in it, put `format: "2"` above `body`.
+  by hand and want numbered items in it, put `format: "2"` (or `"3"`, see below) above `body`.
+
+#### Headings, highlighter and strikethrough
+
+```
+## Before you start
+### What to check
+Keep the ==spare key== in the drawer. ~~Ask at the desk~~ The desk is closed now.
+```
+
+- A line that starts with exactly two `#` and a space is a **Heading**; three `#` and a space is a **Subheading**.
+  The mark stands where a list mark would: after the indent and after `{center}` or `{right}`
+  (`{center} ## Title`). `##` alone on a line is an empty heading. One `#`, or four, are words.
+- A heading is not also a list item. Its words may be italic, underlined, highlighted, struck through, in another
+  typeface or size, or a link; they are never written bold, because a heading is shown bold anyway.
+- `==words==` are marked with the highlighter, `~~words~~` have a line through them. Like `**bold**` they may cover
+  part of a line, and may be combined with the other styles. Written by the app, the marks open in the order
+  `<font>`, `<u>`, `==`, `~~`, `**`, `*` and close in the reverse order.
+- Headings work in table cells and in things side by side too.
+- Words that would otherwise read as one of these marks get a backslash: `\## Steps` is the words "## Steps", and
+  `a \=\= b` is "a == b". A single `=` or `~` between other characters (`a = b`, `x ~ y`) is written as it is.
+- **`format: "3"`** says the text is written this way (and with numbered items, as in format 2). A note file that
+  says `format: "2"`, or nothing, is from before (version 1.4.0 or earlier): in it, `## Steps`, `==words==` and
+  `~~words~~` are exactly those characters, and the app shows them as such. The line becomes `"3"` the next time
+  the app saves the note's text; a note that is only opened and read is not written again. Words like `## Steps`
+  in such a note stay words when that happens: they are then written `\## Steps`.
+- **An older version of the app** (1.4.0 or earlier) reading a format 3 note shows the marks as typed characters:
+  `## Before you start`, `==spare key==`. No words are lost. If that older version then saves the note, the marks
+  are saved as typed characters too, and stay characters when the note is opened in this version again.
+- If you write a note file by hand and want headings, highlighting or strikethrough in it, put `format: "3"` above
+  `body`.
 
 #### Links to other notes
 

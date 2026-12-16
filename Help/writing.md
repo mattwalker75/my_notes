@@ -8,16 +8,18 @@ Click in the note and type. The note saves itself a moment after you stop, and w
 
 | | In the formatting bar | What it does |
 |---|---|---|
-| 1 | Typeface and size menus | Change the selected text, or what you type next |
-| 2 | **B**, *I*, U | Bold, italic and underline (⌘B, ⌘I, ⌘U) |
-| 3 | List menu | Turns the lines into bullets, numbered items or checkboxes, or back into plain text. See [Lists and checklists](lists.md) |
-| 4 | Move out, Move in | One level of indent less, or more (⌘\[ and ⌘\]) |
-| 5 | Left, Centre, Right menu | Lines the paragraph up on the left, in the middle or on the right. The menu shows how it is lined up now |
-| 6 | Link | A web address with a friendly name, or a link to another note. See [Links](links.md) |
-| 7 | Paperclip | Attaches files. See [Files and pictures](files-and-pictures.md) |
-| 8 | Picture, and its slider | Shows pictures inside this note, or as links. The slider sets their size |
-| 9 | Clock | Earlier versions of this note. See [Saving and earlier versions](saving-and-versions.md) |
-| 10 | **+** | Adds a line across the page, a table, or things side by side. See [Lines, tables and things side by side](tables.md) |
+| 1 | Style menu | Makes the paragraph a Heading, a Subheading or ordinary text. The menu shows what it is now. See [Headings, the highlighter and strikethrough](headings.md) |
+| 2 | Headings | Lists the note's headings. Click one to go there |
+| 3 | Typeface and size menus | Change the selected text, or what you type next |
+| 4 | **B**, *I*, U, S and the highlighter | Bold, italic, underline (⌘B, ⌘I, ⌘U), a line through the words (⇧⌘X) and yellow behind them (⇧⌘H) |
+| 5 | List menu | Turns the lines into bullets, numbered items or checkboxes, or back into plain text. See [Lists and checklists](lists.md) |
+| 6 | Move out, Move in | One level of indent less, or more (⌘\[ and ⌘\]) |
+| 7 | Left, Centre, Right menu | Lines the paragraph up on the left, in the middle or on the right. The menu shows how it is lined up now |
+| 8 | Link | A web address with a friendly name, or a link to another note. See [Links](links.md) |
+| 9 | Paperclip | Attaches files. See [Files and pictures](files-and-pictures.md) |
+| 10 | Picture, and its slider | Shows pictures inside this note, or as links. The slider sets their size |
+| 11 | Clock | Earlier versions of this note. See [Saving and earlier versions](saving-and-versions.md) |
+| 12 | **+** | Adds a line across the page, a table, or things side by side. See [Lines, tables and things side by side](tables.md) |
 
 Most of these are also in the **Format** menu, each with its key beside it.
 

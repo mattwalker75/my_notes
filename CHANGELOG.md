@@ -1,5 +1,25 @@
 # Changelog
 
+## After 1.4.0 (no version number yet)
+
+- **Headings, a highlighter and strikethrough** (Dec 15 2026). A paragraph can now be a **Heading** or a smaller
+  **Subheading**: choose it from the new first menu in the formatting bar, which always says what the line is,
+  or press ⌥⌘1 and ⌥⌘2 (⌥⌘0 makes it Ordinary Text again). The button beside that menu lists the note's
+  headings; click one to go there. After B, I and U there are two new buttons: **strikethrough** (⇧⌘X), a line
+  through the words, and the **highlighter** (⇧⌘H), yellow behind them (a deep amber in the dark looks, so the
+  words stay easy to read). All of it is in the Format menu too, works in tables and in things side by side, and
+  comes out in a PDF and on paper. A heading is always bold, and Return at its end starts ordinary text again.
+  In the note file these are written the way other programs write them, `## Heading`, `### Subheading`,
+  `==highlighted==` and `~~struck through~~`, and the file says `format: "3"`. **Your existing notes are read
+  exactly as before**: a note written earlier keeps characters such as `## ` and `==` as the words they are, and
+  it is written in the new form only the next time you change its text. An older copy of the app shows the new
+  marks as typed characters and loses no words. Docs/Format.md has the details.
+  To make room, the formatting bar is a little tighter (it still shows whole in the narrowest window with the
+  folders hidden, and a test now keeps it so); a note's own window opens 980 points wide instead of 840, so its
+  whole bar shows beside Done; and on paper the note's name is larger when the text is, so it stays above a
+  Heading. The guide has a new page, "Headings, the highlighter and strikethrough", its pictures of the window
+  and of the bar were taken again, and the example notes have one more, "Garden plans".
+
 ## 1.4.0 — Dec 15 2026
 
 A user guide inside the app, a quick note from any app, every note with one colour code or tag in one list, and

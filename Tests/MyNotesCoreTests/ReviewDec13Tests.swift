@@ -157,7 +157,7 @@ final class ReviewDec13Tests: XCTestCase {
         let list = Doc(paras: asAList)
         XCTAssertEqual(list.markup, "1. Milk")
         XCTAssertTrue(try s.store.saveNote(note, body: list.markup, showPictures: false, pictureWidth: 320, keepVersions: 5), "written")
-        XCTAssertTrue(s.read(path).hasSuffix("format: \"2\"\nbody: |2-\n  1. Milk\n"), s.read(path))
+        XCTAssertTrue(s.read(path).hasSuffix("format: \"3\"\nbody: |2-\n  1. Milk\n"), s.read(path))
         XCTAssertEqual(try s.store.readNote(note).doc.paras, asAList)
         // what it said before is kept as an earlier version, still read as the words it was
         XCTAssertEqual(s.store.versions(of: note).map { s.store.readVersion($0).doc.paras }, [asWords])

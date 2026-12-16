@@ -36,13 +36,19 @@ enum NotePrinter {
         return info
     }
 
+    /// The size the note's name has on paper: the largest thing on the sheet, so larger than a Heading in its text
+    /// (which is 1.5 times the text's size), and never smaller than the 22 points it always had.
+    static func nameSize(textSize: Double) -> Double {
+        max(22, (TextStandard(face: "", size: textSize, scale: 1).size(heading: 1) * 1.2).rounded())
+    }
+
     /// The note laid out for the sheet. `place` = where the note is ("My work › project 1"), said under its name.
     static func page(title: String, place: String, doc: Doc, face: String, size: Double, pictureWidth: Int, pictures: ((String) -> NSImage?)?, on info: NSPrintInfo) -> PrintTextView {
         let width = max(200, info.paperSize.width - info.leftMargin - info.rightMargin)
         let standard = TextStandard(face: face, size: size, scale: 1)
         let text = NSMutableAttributedString()
         let top = NSMutableParagraphStyle(); top.paragraphSpacing = 2
-        text.append(NSAttributedString(string: title + "\n", attributes: [.font: RichText.font(face: face, size: 22, bold: true, italic: false), .foregroundColor: NSColor.labelColor, .paragraphStyle: top]))
+        text.append(NSAttributedString(string: title + "\n", attributes: [.font: RichText.font(face: face, size: nameSize(textSize: size), bold: true, italic: false), .foregroundColor: NSColor.labelColor, .paragraphStyle: top]))
         let under = NSMutableParagraphStyle(); under.paragraphSpacing = 14
         text.append(NSAttributedString(string: (place.isEmpty ? " " : place) + "\n", attributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: under]))
         // pictures are never wider than the sheet
@@ -58,6 +64,14 @@ enum NotePrinter {
             guard attributes[.attachment] == nil else { return }   // a picture is not underlined
             text.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
             if web { text.addAttribute(.foregroundColor, value: linkBlue, range: range) }
+        }
+
+        // highlighted words on paper: the light yellow, whatever look the window has (in a coloured table cell
+        // the colour that shows on that cell, as on screen)
+        text.enumerateAttribute(.noteHighlight, in: NSRange(location: 0, length: text.length)) { on, range, _ in
+            guard on != nil else { return }
+            let cell = RichText.block(of: text.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)?.backgroundColor
+            text.addAttribute(.backgroundColor, value: cell.map(RichText.highlightColor(onCell:)) ?? RichText.highlightOnPaper, range: range)
         }
 
         // (a table or side-by-side columns wider than the sheet need nothing special: the Mac's text tables

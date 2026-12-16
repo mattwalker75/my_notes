@@ -69,7 +69,7 @@ MYNOTES_HOME=/tmp/mn MYNOTES_SAMPLE=1 .build/debug/MyNotes
 | Variable | Does |
 |---|---|
 | `MYNOTES_HOME=<folder>` | the app's own folder; notes then go in `<folder>/Notes`. The hooks below work only with it. |
-| `MYNOTES_SAMPLE=1` | fills an empty notes folder with an example (with colour codes on some notes) |
+| `MYNOTES_SAMPLE=1` | fills an empty notes folder with an example (with colour codes on some notes; "Garden plans", in Home, has headings, highlighted and struck-through words) |
 | `MYNOTES_LOOK=light\|dark` | the look for this run |
 | `MYNOTES_THEME=<name>` | the colour theme (standard, paper, sky, mint, rose, midnight, forest, graphite, plum) |
 | `MYNOTES_PAGE=1\|0` | page view or plain view |
@@ -83,7 +83,7 @@ MYNOTES_HOME=/tmp/mn MYNOTES_SAMPLE=1 .build/debug/MyNotes
 | `MYNOTES_TAG_TYPED=<words>` | with `MYNOTES_SHEET=tags`: the tags sheet as if those words had been typed and Return pressed |
 | `MYNOTES_UNSAVED=1` | every save fails as if the disk said no (no file is touched), so the open note shows "Not saved yet. Trying again." |
 | `MYNOTES_PDF=<file>` | exports the open note as a PDF there (what File › Export as PDF… writes); with `MYNOTES_SHEET=pdfPreview` the window that follows an export is shown too |
-| `MYNOTES_SHEET=versions\|link\|noteLink\|newNote\|tags\|find\|recent\|noteWindow\|noteWindowEdit\|missingFolder\|quickNote\|menubar\|preview\|previewClose` | opens that sheet or window (`noteLink` = the link sheet at "To another note"; `find` = the find bar over the open note; `recent` = the list of recent notes; `noteWindowEdit` = the open note in its own window with Edit already pressed; `missingFolder` = the window as it is when the notes folder is not where it was (no file is touched); `quickNote` = the Quick Note window; `menubar` = the menu bar panel in a plain window; `previewClose` opens a picture's preview and closes it again) |
+| `MYNOTES_SHEET=versions\|link\|noteLink\|newNote\|tags\|find\|recent\|noteWindow\|noteWindowEdit\|headings\|missingFolder\|quickNote\|menubar\|preview\|previewClose` | opens that sheet or window (`noteLink` = the link sheet at "To another note"; `find` = the find bar over the open note; `recent` = the list of recent notes; `noteWindowEdit` = the open note in its own window with Edit already pressed; `headings` = the formatting bar's list of the open note's headings, open (its picture is a window of its own); `missingFolder` = the window as it is when the notes folder is not where it was (no file is touched); `quickNote` = the Quick Note window; `menubar` = the menu bar panel in a plain window; `previewClose` opens a picture's preview and closes it again) |
 | `MYNOTES_SHEET=help` | opens the Help window (Help › My Notes Help) |
 | `MYNOTES_HELP=<folder>` | reads the help pages from that folder (for example the repo's `Help`) instead of the app's own |
 | `MYNOTES_HELP_TOPIC=<topic>` | with `MYNOTES_SHEET=help`: opens at that page (`keys`, `the-window`, …) |
@@ -107,8 +107,11 @@ starts the debug build on a scratch home with the example notes once per picture
 (`MYNOTES_SNAP`) and cuts out the part the guide shows. Two pictures carry numbers that are drawn on afterwards,
 `the-window.png` and `formatting-bar.png`; the numbers match the list in `Help/the-window.md` and the table in
 `Help/writing.md`, and their places are written in `make.sh`, so when the window's layout changes, move them
-there and look at the result. The script needs a screen of at least 1180 × 1000 points and takes about two
-minutes; the app's windows flash up while it runs.
+there and look at the result. One picture is put together from two: `headings-list.png` (the list of headings
+is a popover, which the app draws into a picture of its own; `paste.swift` puts it back under its button). A whole
+window is taken 1160 points wide, the narrowest at which all of the formatting bar shows beside the folder tree.
+The script needs a screen of at least 1180 × 1000 points and takes about two minutes; the app's windows flash up
+while it runs.
 
 ## Rules
 

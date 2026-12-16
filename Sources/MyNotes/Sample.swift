@@ -11,7 +11,7 @@ enum Sample {
         do {
             let work = try model.library.tabs.first?.url ?? store.createTab(title: "My work")
             let workURL = try store.rename(work, to: "My work")
-            _ = try store.createTab(title: "Home"); _ = try store.createTab(title: "Ideas"); _ = try store.createTab(title: "Bolt LLM")
+            let home = try store.createTab(title: "Home"); _ = try store.createTab(title: "Ideas"); _ = try store.createTab(title: "Bolt LLM")
             let p1 = try store.createDirectory(title: "project 1", in: workURL)
             let info = try store.createDirectory(title: "deployment information", in: p1)
             let note = try store.createNote(title: "How I do a deployment", in: info)
@@ -77,6 +77,23 @@ enum Sample {
             try store.setColorCode("Current work", of: p2.appendingPathComponent("Kickoff_note"))
             try store.setColorCode("Done", of: p2.appendingPathComponent("Budget_note"))
             try store.setColorCode("Urgent", of: workURL.appendingPathComponent("Quick_thoughts_note"))
+            // headings, the highlighter and strikethrough (the list of headings is worth opening here), last in Home
+            let garden = Doc(paras: [
+                Para(runs: [Run("What to do in the garden this year. The "), Run("last frost", highlight: true), Run(" is usually in the middle of April, so nothing goes out before then.")]),
+                Para(kind: .heading(1), runs: [Run("Spring")]),
+                Para(runs: [Run("Start the seeds indoors in March, on the kitchen windowsill, and turn the trays every day.")]),
+                Para(kind: .heading(2), runs: [Run("Seeds to buy")]),
+                Para(kind: .bullet, runs: [Run("Tomatoes, two kinds")]),
+                Para(kind: .bullet, runs: [Run("Basil and parsley")]),
+                Para(kind: .bullet, runs: [Run("Courgettes", strike: true), Run(" (plenty left from last year)")]),
+                Para(kind: .bullet, runs: [Run("Sweet peas for the fence")]),
+                Para(kind: .heading(2), runs: [Run("Jobs")]),
+                Para(kind: .check(true), runs: [Run("Clean the greenhouse glass")]),
+                Para(kind: .check(false), runs: [Run("Mend the fence by the shed")]),
+                Para(kind: .check(false), runs: [Run("Buy a new hose", strike: true), Run(" the old one only needed a new washer")]),
+                Para(runs: [Run("Water in the "), Run("early morning", highlight: true), Run(", never in full sun.")]),
+            ])
+            try store.saveNote(try store.createNote(title: "Garden plans", in: home), body: garden.markup, showPictures: true, pictureWidth: 320, keepVersions: 5)
             model.reload()
             if let n = model.library.all.first(where: { $0.title == "How I do a deployment" }) { model.reveal(n.id) }
         } catch { model.problem = error.localizedDescription }
