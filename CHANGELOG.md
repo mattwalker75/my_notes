@@ -2,6 +2,12 @@
 
 ## After 1.4.0 (no version number yet)
 
+- **Underlined words followed at once by an accent are read back right** (Dec 15 2026). An accent can be a
+  character of its own that joins the letter before it. When underlined words, or words in another typeface or
+  size, were followed at once by such an accent, the note came back with the mark typed in its text (`</u>`) and
+  the underline running to the end of the line. No words were lost; only the styling was read wrong. It takes
+  unusual pasted text to meet it. A checker's generated notes found it while the new headings were being
+  tested, and the fault was as old as the app.
 - **Backups that are checked** (Dec 15 2026). After My Notes makes a backup, by hand or automatically, it opens
   it again and checks it: every file in it is whole, the attached files too, and every note in it can be read. A
   backup made by hand then says "The backup was saved as … and checked: all 12 notes in it can be read."

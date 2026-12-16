@@ -783,11 +783,16 @@ public struct Doc: Equatable, Sendable {
                 k += 2; continue
             }
             if ch == "<" {
-                let tail = str(chars[k...])
-                if tail.hasPrefix("<u>") { flush(); cur.underline = true; k += 3; continue }
-                if tail.hasPrefix("</u>") { flush(); cur.underline = false; k += 4; continue }
-                if tail.hasPrefix("</font>") { flush(); cur.face = nil; cur.size = nil; k += 7; continue }
-                if tail.hasPrefix("<font"), let end = chars[k...].firstIndex(of: ">") {
+                // (scalar by scalar: the ">" of a mark and an accent right after it are one Character to Swift,
+                // so "</u>" + accent does not START WITH "</u>" as a String, and the mark was read as words)
+                func here(_ mark: String) -> Bool {
+                    let want = Array(mark.unicodeScalars)
+                    return k + want.count <= chars.count && chars[k..<(k + want.count)].elementsEqual(want)
+                }
+                if here("<u>") { flush(); cur.underline = true; k += 3; continue }
+                if here("</u>") { flush(); cur.underline = false; k += 4; continue }
+                if here("</font>") { flush(); cur.face = nil; cur.size = nil; k += 7; continue }
+                if here("<font"), let end = chars[k...].firstIndex(of: ">") {
                     let tag = str(chars[k..<end])
                     flush()
                     cur.face = Doc.attribute("face", in: tag)

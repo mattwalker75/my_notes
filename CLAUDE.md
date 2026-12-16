@@ -77,7 +77,8 @@ the person sees.
     save over it keeps the bytes as found (`versions/…_as-found.yaml`). Don't add a "missing id → write" path that
     skips `sound`.
   - Note text and YAML indentation are handled per Unicode scalar / byte, never per Character (a space + accent is
-    one Character and hid indentation and markup).
+    one Character and hid indentation and markup). That goes for looking for a mark too: `String.hasPrefix`
+    compares Characters, so `</u>` followed by an accent was read as words until Dec 15 2026 (`AccentAfterMarkTests`).
   - In the editor, a change of marker characters and a change of paragraph style are two `shouldChangeText` steps
     (`setParagraph`), or Undo corrupts the text. Changes to several paragraphs go through `changeParagraphs`.
   - Losing focus only saves (`AppDelegate.save`); only really leaving the note (`leaveOpenNote`) removes unused
