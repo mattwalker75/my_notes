@@ -107,6 +107,24 @@ crop "$(shot colours Settings)" "$out/colour-codes-settings.png" 0 0 640 342
 take appearance home MYNOTES_SETTINGS=appearance
 crop "$(shot appearance Settings)" "$out/themes.png" 0 0 640 346
 
+echo "Settings › Backups: how automatic backups stand (from settings written by hand: a picture run makes no backup)"
+# dates are seconds since 1 January 2001, as the app writes them: today at 09:12, then twelve and eleven days ago
+at() { echo $(( $(date "$@" +%s) - 978307200 )); }
+mkdir -p "$work/home-backups-good" "$work/home-backups-stopped"
+cat > "$work/home-backups-good/settings.json" <<EOF
+{ "look" : "light", "autoBackup" : true, "backupFolder" : "/Volumes/Backup disk/My Notes backups",
+  "lastAutoBackup" : $(at -v9H -v12M -v0S), "lastBackupNotes" : 412 }
+EOF
+cat > "$work/home-backups-stopped/settings.json" <<EOF
+{ "look" : "light", "autoBackup" : true, "backupFolder" : "/Volumes/Backup disk/My Notes backups",
+  "lastAutoBackup" : $(at -v-12d -v9H -v12M -v0S), "lastBackupNotes" : 412, "backupTroubleSince" : $(at -v-11d -v9H -v15M -v0S),
+  "backupTrouble" : "The folder for backups, “/Volumes/Backup disk/My Notes backups”, is on the disk “Backup disk”, which is not plugged in. Plug the disk in, or choose another folder for backups." }
+EOF
+take backupsgood home-backups-good MYNOTES_SETTINGS=backups
+crop "$(shot backupsgood Settings)" "$out/backups-checked.png" 32 368 580 40
+take backupsstopped home-backups-stopped MYNOTES_SETTINGS=backups
+crop "$(shot backupsstopped Settings)" "$out/backups-stopped.png" 32 368 580 108
+
 echo "A note that could not be saved"
 take unsaved home MYNOTES_UNSAVED=1 MYNOTES_WINDOW=900x560
 crop "$(shot unsaved "$main")" "$out/not-saved.png" 262 150 638 86

@@ -13,7 +13,8 @@ Sources/MyNotesCore/     no UI — everything about the notes on disk
   Search.swift           search across the library, and the notes with one colour code or tag
   QuickNote.swift        a quick note's name and words, and the tab it goes in
   Links.swift            web addresses: finding one in pasted words, tidying a typed one
-  Backup.swift           zip backups, the restore modes, automatic backups
+  Backup.swift           zip backups, their check (Backup.check), the restore modes, automatic backups, and the
+                         words Settings › Backups shows about them (BackupStatus)
   Settings.swift         the app's own folder, AppSettings, settings.json
   Version.swift          the version (BUILD_APP.sh reads it)
   HelpBook.swift         the help pages: reading Help/index.md, splitting a page into blocks, search, problems()
@@ -91,6 +92,35 @@ MYNOTES_HOME=/tmp/mn MYNOTES_SAMPLE=1 .build/debug/MyNotes
 | `MYNOTES_HELP_WINDOW=<width>x<height>` | with `MYNOTES_SHEET=help`: the Help window's size; it may be taller than the screen, so a whole long page fits in one picture |
 | `MYNOTES_SETTINGS=1\|quickNotes\|appearance\|colours\|backups` | shows the Settings view (that pane) in a plain window |
 | `MYNOTES_SNAP=<folder>` | after a moment draws each of the app's own windows into a PNG there, then quits (`MYNOTES_SNAP_WAIT=<seconds>`) |
+
+## Pictures of Settings › Backups
+
+A run with `MYNOTES_SNAP` never starts an automatic backup and never puts a message over the picture
+(`AppModel.runsAutomaticBackups`), so the line at the top of Automatic backups shows exactly what a hand-written
+`settings.json` in the scratch home says. Dates in that file are seconds since 1 January 2001 (UTC), as the app
+writes them. Name a backup folder that says nothing about this Mac, such as `/Volumes/Backup disk/My Notes backups`
+(nothing is made there: the folder is only shown).
+
+| State | Keys in settings.json |
+|---|---|
+| off | `"autoBackup": false` |
+| none yet | `"autoBackup": true`, no `lastAutoBackup` |
+| good | `"autoBackup": true`, `"lastAutoBackup": <date>`, `"lastBackupNotes": 412` (leave `lastBackupNotes` out for a backup made before backups were checked) |
+| stopped | as good, plus `"backupTrouble": "<why, as the app says it>"` and `"backupTroubleSince": <date>` |
+
+```
+MYNOTES_HOME=/tmp/mn MYNOTES_SAMPLE=1 MYNOTES_SETTINGS=backups MYNOTES_SNAP=/tmp/mn-pictures .build/debug/MyNotes
+```
+
+with, for example, this `/tmp/mn/settings.json` for "stopped":
+
+```
+{ "notesFolder": "/tmp/mn/Notes", "autoBackup": true, "backupFolder": "/Volumes/Backup disk/My Notes backups",
+  "lastAutoBackup": 818068320, "lastBackupNotes": 412, "backupTroubleSince": 818154900,
+  "backupTrouble": "The folder for backups, “/Volumes/Backup disk/My Notes backups”, is on the disk “Backup disk”, which is not plugged in. Plug the disk in, or choose another folder for backups." }
+```
+
+Add `MYNOTES_LOOK=dark` (and `MYNOTES_THEME=…`) for the dark look.
 
 ## The help pages
 

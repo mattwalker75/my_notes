@@ -2,6 +2,25 @@
 
 ## After 1.4.0 (no version number yet)
 
+- **Backups that are checked** (Dec 15 2026). After My Notes makes a backup, by hand or automatically, it opens
+  it again and checks it: every file in it is whole, the attached files too, and every note in it can be read. A
+  backup made by hand then says "The backup was saved as … and checked: all 12 notes in it can be read."
+  Settings › Backups has a new line at the top of Automatic backups that always says how they stand: "Last
+  backup: today at 9:12 AM. Checked: all 412 notes in it can be read.", or that none has been made yet, or that
+  they are off, or **"Backups have stopped"**, with when the last good one was made, since when they have failed
+  and why in plain words (the disk for backups is not plugged in, there is not enough room, the folder can't be
+  written to, the backup could not be read back). When automatic backups stop, the message window now comes up
+  once when the trouble starts and once each time the app is opened while it lasts; it used to come up every
+  hour. The app goes on trying every hour, and a newly chosen folder is tried at once.
+  A new backup that fails its check never pushes out a good one: the oldest backups are removed only after the
+  new one has passed, and the one that failed is set aside in the folder for backups under a name that begins
+  "Could not be read back" (one such file at most; it goes when a backup works again). Found and fixed on the
+  way: two automatic backups made in the same second no longer share a name (the second used to replace the
+  first); a note deleted while a backup is being made no longer makes the backup fail; Show in Finder no longer
+  tries to make the backups folder on a disk that is not plugged in; and making a backup no longer writes
+  anything into the notes folder. The check does not unpack attached files, so a notes folder with gigabytes of
+  pictures is checked in a moment (2,000 notes and a 300 MB file: under two seconds). The guide's page on
+  backups says all this, with two new pictures.
 - **Headings, a highlighter and strikethrough** (Dec 15 2026). A paragraph can now be a **Heading** or a smaller
   **Subheading**: choose it from the new first menu in the formatting bar, which always says what the line is,
   or press ⌥⌘1 and ⌥⌘2 (⌥⌘0 makes it Ordinary Text again). The button beside that menu lists the note's

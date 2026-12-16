@@ -43,7 +43,9 @@ My Notes/                                   the notes folder you choose in Setti
   deleted goes to the Mac's Trash.
 - **A note as a PDF or on paper.** Export any note as a PDF to send or keep, or print it.
 - **Backup and restore.** Back up everything, or one tab, directory or note, as an ordinary .zip file; optionally
-  on a schedule. Restoring never replaces anything: put back only what is missing, or bring the backup in as a copy.
+  on a schedule. Every backup is opened again and checked, and Settings says how automatic backups stand, or
+  that they have stopped and why. Restoring never replaces anything: put back only what is missing, or bring the
+  backup in as a copy.
 - **Light and dark looks**, an accent colour, a size control for reading notes larger or smaller, and a note open in
   a window of its own when you want two side by side.
 - **An optional item by the clock** in the menu bar: search your notes, reopen a recent one, start a new one or

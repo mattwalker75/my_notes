@@ -46,4 +46,4 @@ Your colour codes and their names, and whether directories show the colours insi
 
 ## Backups
 
-Backing up now, restoring, and automatic backups. See [Backups and restoring](backups.md).
+Backing up now, restoring, automatic backups, and a line that says how automatic backups stand. See [Backups and restoring](backups.md).

@@ -462,7 +462,6 @@ private struct ThemeSwatch: View {
 private struct BackupsPane: View {
     @EnvironmentObject var model: AppModel
     @State private var scope = ""
-    private static let time: DateFormatter = { let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short; f.doesRelativeDateFormatting = true; return f }()
 
     private var places: [(id: String, label: String)] {
         model.library.all.map { n in (n.id, model.library.trail(to: n.id).map(\.title).joined(separator: " › ")) }
@@ -494,6 +493,7 @@ private struct BackupsPane: View {
             SectionLabel("Automatic backups")
             Card {
                 VStack(alignment: .leading, spacing: 10) {
+                    BackupStatusLine(status: BackupStatus(model.settings))
                     Toggle("Back up everything automatically", isOn: $model.settings.autoBackup)
                     HStack {
                         Picker("How often", selection: $model.settings.backupEvery) {
@@ -513,10 +513,7 @@ private struct BackupsPane: View {
                         Text(model.backupFolder.path).font(DS.mono).textSelection(.enabled).lineLimit(2)
                         HStack {
                             Button("Choose Folder…") { model.chooseBackupFolder() }
-                            Button("Show in Finder") {
-                                try? FileManager.default.createDirectory(at: model.backupFolder, withIntermediateDirectories: true)
-                                NSWorkspace.shared.activateFileViewerSelecting([model.backupFolder])
-                            }
+                            Button("Show in Finder") { model.showBackupFolder() }
                             Button("Back Up Now") { model.runAutomaticBackupIfDue(force: true) }
                         }
                     }
@@ -528,8 +525,38 @@ private struct BackupsPane: View {
     }
 
     private var status: String {
-        let count = model.automaticBackups.count
-        let last = model.settings.lastAutoBackup.map { "The last one was made \(BackupsPane.time.string(from: $0))." } ?? "None has been made yet."
-        return "Made while the app is open, when one is due. \(last) \(count == 1 ? "1 is" : "\(count) are") in the folder; the oldest are removed beyond the number kept. A good folder is one on another disk or in a cloud folder."
+        // (the backups on a disk that is not plugged in can't be counted: none is said to be there)
+        BackupStatus.hint(inFolder: Backup.missingDisk(for: model.backupFolder) == nil ? model.automaticBackups.count : nil)
+    }
+}
+
+/// The line at the top of Settings › Backups › Automatic backups: a symbol and how automatic backups stand.
+struct BackupStatusLine: View {
+    let status: BackupStatus
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(colour).font(.system(size: 14, weight: .semibold))
+            Text(status.words).foregroundStyle(status.state == .off || status.state == .noneYet ? .secondary : .primary)
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var symbol: String {
+        switch status.state {
+        case .off: return "pause.circle"
+        case .noneYet: return "clock"
+        case .good: return "checkmark.circle.fill"
+        case .trouble: return "exclamationmark.triangle.fill"
+        }
+    }
+
+    private var colour: Color {
+        switch status.state {
+        case .off, .noneYet: return .secondary
+        case .good: return .green
+        case .trouble: return .orange
+        }
     }
 }

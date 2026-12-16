@@ -131,7 +131,16 @@ final class AppModel: ObservableObject {
     private var lastNoteInTab: [String: String] = [:]
     private var pictures: [String: NSImage] = [:]
     private var backupTimer: Timer?
-    private var warnedAboutBackupFolder = false
+    /// The person has been told this run that automatic backups have stopped (told once when the trouble starts,
+    /// and once more each time the app is started while it lasts; the hourly tries say nothing more).
+    private var toldAboutBackupTrouble = false
+    /// An automatic backup is being made and checked right now.
+    private(set) var backingUp = false
+    /// Whether automatic backups run by themselves. Never in a run that only takes pictures (it must not make a
+    /// backup, or put a message over the picture).
+    let runsAutomaticBackups: Bool = (ProcessInfo.processInfo.environment["MYNOTES_SNAP"] ?? "").isEmpty
+    /// Set by tests: runs on a new automatic backup between making it and checking it (to damage it).
+    var backupBeforeCheck: ((URL) throws -> Void)?
     /// Set by tests: nothing is asked, the answer is yes.
     var confirm: (String, String, String) -> Bool = { Ask.confirm($0, $1, button: $2) }
 
@@ -1370,17 +1379,35 @@ final class AppModel: ObservableObject {
         p.title = node == nil ? "Back Up Everything" : "Back Up “\(node!.title)”"; p.prompt = "Back Up"
         p.message = "A backup is an ordinary .zip file with the same folders inside as your notes folder."
         guard p.runModal() == .OK, let dest = p.url else { return }
-        let root = store.root, item = node?.url ?? store.root
+        backUp(node?.url ?? store.root, to: dest)
+    }
+
+    /// Makes the backup of `item` at `dest`, then opens it again and checks it; says how that went. A backup that
+    /// fails its check is left where the person put it.
+    func backUp(_ item: URL, to dest: URL) {
+        guard missingFolder == nil else { problem = AppModel.nothingToBackUp; return }
+        let root = store.root
         busy = "Backing up…"
         Task.detached {
-            let result = Result { try Backup.make(of: item, root: root, to: dest) }
+            let made = Result { try Backup.make(of: item, root: root, to: dest) }
+            let checked: Result<BackupCheck, Error>? = (try? made.get()) == nil ? nil : Result { try Backup.check(dest, against: root) }
             await MainActor.run {
                 self.busy = nil
-                switch result {
-                case .success: self.notice = "The backup was saved as “\(dest.lastPathComponent)”."
-                case .failure(let e): self.problem = "The backup could not be made. " + e.localizedDescription
-                }
+                if case .failure(let e) = made { self.problem = "The backup could not be made. " + e.localizedDescription; return }
+                let said = AppModel.backupWords(saved: dest.lastPathComponent, checked: checked!)
+                self.notice = said.notice; self.problem = said.problem
             }
+        }
+    }
+
+    /// What is said after a backup made by hand was saved and checked: a notice when it reads back, a problem when not.
+    static func backupWords(saved name: String, checked: Result<BackupCheck, Error>) -> (notice: String?, problem: String?) {
+        switch checked {
+        case .success(let c): return ("The backup was saved as “\(name)” and checked: \(Backup.readWords(c.notes)).", nil)
+        case .failure(let e):
+            let what: String
+            if case BackupError.unreadable(let w) = e { what = w } else { what = e.localizedDescription }
+            return (nil, "The backup was saved as “\(name)”, but it could not be read back: \(what). Try again, or save it somewhere else.")
         }
     }
 
@@ -1427,8 +1454,15 @@ final class AppModel: ObservableObject {
         p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
         p.title = "Folder for Automatic Backups"; p.prompt = "Use This Folder"
         guard p.runModal() == .OK, let url = p.url else { return }
+        useBackupFolder(url)
+    }
+
+    /// Makes `url` the folder for automatic backups. While they are failing, the next one is tried there at once, so
+    /// Settings › Backups does not go on naming the folder that was left (until the next hourly try).
+    func useBackupFolder(_ url: URL) {
         if let why = backupFolderProblem(url) { problem = why; return }
         settings.backupFolder = url.path
+        if settings.backupTrouble != nil { runAutomaticBackupIfDue() }
     }
 
     /// Why a folder can't hold the automatic backups (nil = it can): inside the notes folder every backup would
@@ -1437,8 +1471,10 @@ final class AppModel: ObservableObject {
         Paths.isInside(url, store.root) ? "Backups can't go inside the notes folder: every backup would hold all the earlier ones. Choose a folder somewhere else — another disk or a cloud folder is best." : nil
     }
 
-    /// Runs the automatic backup when one is due; called at launch and every hour after.
+    /// Runs the automatic backup when one is due; called at launch and every hour after (a backup that failed
+    /// stays due, so it is tried again every hour). Not in a run that only takes pictures.
     func startAutomaticBackups() {
+        guard runsAutomaticBackups else { return }
         runAutomaticBackupIfDue()
         backupTimer?.invalidate()
         backupTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
@@ -1446,24 +1482,62 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Makes the automatic backup when one is due (`force`: Settings › Back Up Now, which always says what happened),
+    /// checks it, and keeps in the settings how that went: the last good one and what its check read, or why they
+    /// have stopped and since when (Settings › Backups shows it).
     func runAutomaticBackupIfDue(force: Bool = false) {
         // no backup of a notes folder that is not where it was: it would fail, or back up nothing
         guard missingFolder == nil else { if force { problem = AppModel.nothingToBackUp }; return }
-        guard force || Backup.isDue(settings) else { return }
-        if let why = backupFolderProblem(backupFolder) { if force || !warnedAboutBackupFolder { problem = why; warnedAboutBackupFolder = true }; return }
+        guard force || (runsAutomaticBackups && Backup.isDue(settings)) else { return }
+        guard !backingUp else { if force { notice = "A backup is being made at this moment." }; return }
+        if let why = backupFolderProblem(backupFolder) { backupFailed(why, force: force); return }
         saveEverything()
-        let root = store.root, folder = backupFolder, keep = settings.backupsToKeep
+        let root = store.root, folder = backupFolder, keep = settings.backupsToKeep, now = Date()
+        let beforeCheck = backupBeforeCheck ?? { _ in }
+        backingUp = true
         Task.detached {
-            let result = Result { try Backup.runAutomatic(root: root, folder: folder, keep: keep) }
+            let result = Result { try Backup.runAutomatic(root: root, folder: folder, keep: keep, now: now, beforeCheck: beforeCheck) }
             await MainActor.run {
+                self.backingUp = false
                 switch result {
-                case .success(let url):
-                    self.settings.lastAutoBackup = Date()
-                    if force { self.notice = "The backup was saved as “\(url.lastPathComponent)”." }
-                case .failure(let e): self.problem = "The automatic backup could not be made. " + e.localizedDescription
+                case .success(let made): self.backupWorked(made, at: now, force: force)
+                case .failure(let e): self.backupFailed(Backup.reason(for: e, folder: folder), force: force)
                 }
             }
         }
+    }
+
+    /// A good automatic backup: kept as the last one, and any trouble cleared quietly.
+    private func backupWorked(_ made: AutomaticBackup, at when: Date, force: Bool) {
+        var s = settings
+        s.lastAutoBackup = when; s.lastBackupNotes = made.notes
+        s.backupTrouble = nil; s.backupTroubleSince = nil
+        settings = s
+        toldAboutBackupTrouble = false
+        if force { notice = "The backup was saved as “\(made.file.lastPathComponent)” and checked: \(Backup.readWords(made.notes))." }
+    }
+
+    /// An automatic backup that did not work: why, and since when, kept for Settings; told once (Back Up Now: always).
+    private func backupFailed(_ why: String, force: Bool) {
+        var s = settings
+        if s.backupTrouble == nil || s.backupTroubleSince == nil { s.backupTroubleSince = Date() }
+        s.backupTrouble = why
+        settings = s
+        if force { problem = why }
+        else if !toldAboutBackupTrouble { problem = "Automatic backups have stopped. \(why) My Notes tries again every hour; Settings › Backups shows how it stands." }
+        toldAboutBackupTrouble = true
+    }
+
+    /// Settings › Backups › Show in Finder: the folder for automatic backups (made when it is not there yet, but
+    /// never on a disk that is not plugged in).
+    func showBackupFolder() {
+        let folder = backupFolder
+        if let disk = Backup.missingDisk(for: folder) {
+            problem = "The folder for backups is on the disk “\(disk)”, which is not plugged in. Plug the disk in, or choose another folder for backups."
+            return
+        }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSWorkspace.shared.activateFileViewerSelecting([folder])
     }
 
     var automaticBackups: [URL] { Backup.automatic(in: backupFolder) }

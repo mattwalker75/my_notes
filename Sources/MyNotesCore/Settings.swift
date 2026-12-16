@@ -111,7 +111,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var backupsToKeep = 10
     /// Where automatic backups go; nil = "Backups" in the app's own folder.
     public var backupFolder: String?
+    /// When the last automatic backup that passed its check was made (before Dec 2026: the last one made).
     public var lastAutoBackup: Date?
+    /// How many notes the check of that backup read back; nil for one made before backups were checked.
+    public var lastBackupNotes: Int?
+    /// Why the last automatic backup did not work, in plain words; nil once one works again.
+    public var backupTrouble: String?
+    /// When automatic backups started failing (the first try that failed since the last good one).
+    public var backupTroubleSince: Date?
 
     /// What the window was showing, so it opens the same way.
     public var expanded: [String] = []
@@ -157,6 +164,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         backupsToKeep = AppSettings.clamp((try? c.decodeIfPresent(Int.self, forKey: .backupsToKeep)) ?? d.backupsToKeep, AppSettings.backupsRange)
         backupFolder = try? c.decodeIfPresent(String.self, forKey: .backupFolder)
         lastAutoBackup = try? c.decodeIfPresent(Date.self, forKey: .lastAutoBackup)
+        lastBackupNotes = try? c.decodeIfPresent(Int.self, forKey: .lastBackupNotes)
+        backupTrouble = try? c.decodeIfPresent(String.self, forKey: .backupTrouble)
+        backupTroubleSince = try? c.decodeIfPresent(Date.self, forKey: .backupTroubleSince)
         expanded = (try? c.decodeIfPresent([String].self, forKey: .expanded)) ?? []
         lastTab = try? c.decodeIfPresent(String.self, forKey: .lastTab)
         lastNote = try? c.decodeIfPresent(String.self, forKey: .lastNote)

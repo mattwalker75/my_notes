@@ -182,6 +182,22 @@ the person sees.
   reaches only its onSubmit, never the sheet's default button, so the sheet's `add()` also means Use while it is
   asking and Save when the box is empty. A toolbar draws a Menu's symbol in its own grey whatever colour it is
   given: the filter button shows that it is on with a background behind it.
+- Backups that are checked (Dec 15 2026): `Backup.check` is the zip's own test for every file (`unzip -tq`), then
+  only the small `.yaml` files are taken out (never a note's `attachments/` or `versions/`: gigabytes of pictures
+  must not be unpacked every day) and read with a store that writes nothing. With the notes folder given, a
+  note that does not read is never the backup's fault (the zip's test has proved its bytes), and a count a
+  little different from `_backup.yaml` passes (a note added or removed meanwhile): no false alarms.
+  `Backup.runAutomatic` is make → check → only then remove the oldest. A new backup that fails is renamed
+  (`Backup.asidePrefix`; one such file at most, removed once a backup works again) and never goes to the Trash:
+  a check failing every hour would fill the disk with full-size backups. `Backup.make` only reads the notes
+  folder (`writesIDs = false`) and takes zip's exit 18 as made when its only complaint is a file gone
+  meanwhile. Automatic backups never share a name (`_2`), never run in a `MYNOTES_SNAP` run
+  (`AppModel.runsAutomaticBackups`), and nothing is ever made under a `/Volumes/<disk>` that is not there
+  (`Backup.missingDisk`). `AppSettings.lastAutoBackup` is the last GOOD one; `backupTrouble` and
+  `backupTroubleSince` are set exactly while tries fail, and `BackupStatus` makes the line in Settings from the
+  settings alone (so its pictures come from a hand-written settings file: Docs/Development.md). The message
+  about a failure is shown once per trouble and once per launch (`toldAboutBackupTrouble`); Back Up Now always
+  says what happened. Every backup and restore path still looks at `missingFolder` first.
 - Headings, the highlighter and strikethrough (Dec 15 2026; **format 3**). A Heading / Subheading is
   `ParaKind.heading(1|2)`, written `## ` / `### ` where a list mark stands; `Run.highlight` is `==…==` and
   `Run.strike` is `~~…~~`. They are read only from a file whose `format:` is 3 or more: in an older file those
